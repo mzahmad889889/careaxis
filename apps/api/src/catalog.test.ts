@@ -95,7 +95,10 @@ describe('catalog and orders',()=>{
   expect(stored.tests).toEqual(order.tests);
   expect(stored.total).toBe(800);
   // Existing orders still move through the workflow after their test is deactivated.
-  expect((await request(app).patch('/api/orders/'+order.id).set('Cookie',cookie).send({status:'Collected'})).status).toBe(200);
+  const collected=await request(app).post('/api/samples/'+order.sampleIds[0]+'/collect').set('Cookie',cookie).send({});
+  expect(collected.status).toBe(200);
+  expect(collected.body).toMatchObject({sample:{sampleType:'Demo sample'},order:{status:'Collected'}});
+  expect((await request(app).patch('/api/orders/'+order.id).set('Cookie',cookie).send({status:'Processing'})).status).toBe(200);
  });
 });
 

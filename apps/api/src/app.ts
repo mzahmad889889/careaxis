@@ -3,6 +3,7 @@ import { randomBytes,randomUUID,scryptSync,timingSafeEqual } from 'node:crypto';
 import { MemoryStore,type Store } from './store.js';
 import { registerResults } from './results.js';
 import { registerCatalog,orderableTests } from './catalog.js';
+import { registerSamples,createSamples,allSamplesCollected } from './samples.js';
 type Config={email:string;password:string;tenant:string;demo?:boolean};
 export function createApp(store:Store=new MemoryStore(),config:Config={email:'',password:randomBytes(32).toString('hex'),tenant:'unconfigured'}){
  const app=express(),sessions=new Map<string,number>(),attempts=new Map<string,{count:number;until:number}>();
@@ -25,6 +26,7 @@ export function createApp(store:Store=new MemoryStore(),config:Config={email:'',
  app.post('/api/logout',(req,res)=>{sessions.delete(tokenOf(req));res.clearCookie('careaxis',{path:'/'}).json({ok:true});});
  app.get('/api/me',(_req,res)=>{res.json({name:'Workspace Administrator'});});
  registerCatalog(app,store,config.tenant,config.email);
+ registerSamples(app,store,config.tenant,config.email);
  app.get('/api/patients',async(_req,res)=>{res.json((await store.list('patients',config.tenant)).map(({dedupe,...p})=>p));});
  app.post('/api/patients',async(req,res)=>{
   const {name,phone,age,sex}=req.body||{};
@@ -37,11 +39,17 @@ export function createApp(store:Store=new MemoryStore(),config:Config={email:'',
   if(!patient||!Array.isArray(testIds)||!testIds.length||testIds.length>20||new Set(testIds).size!==testIds.length||testIds.some(id=>typeof id!=='string')){res.status(400).json({error:'Select an existing patient and valid, distinct tests.'});return;}
   // Orders keep a snapshot of each test (name, sample, price…) taken from the current catalog.
   const resolved=await orderableTests(store,config.tenant,testIds);if(!resolved.tests){res.status(400).json({error:resolved.error});return;}
-  const tests=resolved.tests,id=randomUUID();res.status(201).json(await store.add('orders',config.tenant,{id,number:'LAB-'+id.slice(0,8).toUpperCase(),patientId,patientName:patient.name,tests,total:tests.reduce((s,t)=>s+t.price,0),status:'Ordered',createdAt:new Date().toISOString(),history:[{status:'Ordered',at:new Date().toISOString()}]}));
+  const tests=resolved.tests,id=randomUUID(),at=new Date().toISOString();
+  // Samples are created first: if this request fails part-way, unused samples point at an order that does not exist and cannot be collected.
+  const sampleIds=await createSamples(store,config.tenant,id,tests,at);
+  res.status(201).json(await store.add('orders',config.tenant,{id,number:'LAB-'+id.slice(0,8).toUpperCase(),patientId,patientName:patient.name,tests,total:tests.reduce((s,t)=>s+t.price,0),status:'Ordered',createdAt:at,sampleTracking:true,sampleIds,history:[{status:'Ordered',at,actor:config.email}]}));
  });
  app.patch('/api/orders/:id',async(req,res)=>{
   const order=(await store.list('orders',config.tenant)).find(o=>o.id===req.params.id);if(!order){res.status(404).json({error:'Order not found.'});return;}
   const next:Record<string,string>={Ordered:'Collected',Collected:'Processing'};if(next[order.status]!==req.body?.status){res.status(order.status===req.body?.status?409:400).json({error:'Invalid transition. Refresh the order to see its current stage.'});return;}
+  // Sample-tracked orders reach Collected only through sample collection. Orders created before
+  // sample tracking (no sampleTracking flag) keep the original manual step.
+  if(order.sampleTracking&&order.status==='Ordered'&&!(await allSamplesCollected(store,config.tenant,order))){res.status(409).json({error:'Collect each sample first. The order moves to Collected when its last sample is collected.'});return;}
   const updated=await store.update('orders',config.tenant,order.id,{status:req.body.status,history:[...order.history,{status:req.body.status,at:new Date().toISOString(),actor:config.email}]},order.status);
   if(!updated){res.status(409).json({error:'This order changed. Refresh before continuing.'});return;}res.json(updated);
  });

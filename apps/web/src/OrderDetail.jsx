@@ -1,5 +1,6 @@
 import React,{useState} from 'react';
 import {Icon,Dialog,Badge,date,money,stages,stageLabel,api} from './ui.jsx';
+import SampleSection from './SampleSection.jsx';
 
 // No units, reference limits or other clinical values are ever prefilled.
 const blankRow=testId=>({testId,parameter:'',type:'numeric',value:'',unit:'',low:'',high:''});
@@ -17,8 +18,8 @@ const hasLimit=v=>v!==null&&v!==undefined;
 const referenceText=r=>hasLimit(r.low)&&hasLimit(r.high)?`${r.low} – ${r.high}`:hasLimit(r.low)?`≥ ${r.low}`:hasLimit(r.high)?`≤ ${r.high}`:'No reference limit provided';
 const isAbnormal=r=>r.flag==='Low'||r.flag==='High';
 
-export default function OrderDetail({order,patient,demo,onClose,onChanged}){
- const [tab,setTab]=useState('Results'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[dirty,setDirty]=useState(false),[confirm,setConfirm]=useState(false);
+export default function OrderDetail({order,patient,demo,initialTab,onClose,onChanged}){
+ const [tab,setTab]=useState(()=>initialTab||(order.sampleTracking&&order.status==='Ordered'?'Samples':'Results')),[busy,setBusy]=useState(false),[error,setError]=useState(''),[dirty,setDirty]=useState(false),[confirm,setConfirm]=useState(false);
  const [reviewed,setReviewed]=useState(false),[returning,setReturning]=useState(false),[reason,setReason]=useState('');
  const [rows,setRows]=useState(()=>rowsFrom(order));
  const mutate=async(fn,message,after)=>{setBusy(true);setError('');try{const updated=await fn();setDirty(false);setConfirm(false);setReviewed(false);setReturning(false);setReason('');after?.(updated);onChanged(updated,message);}catch(e){setError(e.message);}finally{setBusy(false);}};
@@ -30,15 +31,16 @@ export default function OrderDetail({order,patient,demo,onClose,onChanged}){
   if(bad>=0){setError(`Parameter ${bad+1}: the lower limit cannot be above the upper limit.`);return;}
   setError('');setConfirm(true);
  };
- return <Dialog title={order.number} description="Order details · results · activity" onClose={onClose} dirty={dirty} busy={busy} wide>
+ return <Dialog title={order.number} description="Order details · samples · results · activity" onClose={onClose} dirty={dirty} busy={busy} wide>
   <div className="order-detail">
    <section className="patient-strip"><div className="patient-avatar">{order.patientName.slice(0,2).toUpperCase()}</div><div><h3>{order.patientName}</h3><p>{patient?.mrn||'Patient record'} · {patient?`${patient.age} years / ${patient.sex}`:'—'}</p></div><Badge status={order.status}/></section>
    <ol className="stage-line">{stages.map((s,i)=><li key={s} className={i<=stageIndex?'reached':''}><span>{i<stageIndex?<Icon name="check" size={13}/>:i+1}</span>{s}</li>)}</ol>
    <div className="detail-meta"><div><span>Registered</span><strong>{date(order.createdAt)}</strong></div><div><span>Investigations</span><strong>{order.tests.length} test{order.tests.length!==1?'s':''}</strong></div><div><span>Order value</span><strong>{money(order.total)}</strong></div></div>
-   <div className="detail-tabs" role="tablist" aria-label="Order details">{['Results','Activity'].map(t=><button type="button" role="tab" aria-selected={tab===t} key={t} className={tab===t?'active':''} onClick={()=>setTab(t)}>{t==='Results'?<Icon name="report" size={16}/>:<Icon name="clock" size={16}/>} {t}</button>)}</div>
+   <div className="detail-tabs" role="tablist" aria-label="Order details">{['Samples','Results','Activity'].map(t=><button type="button" role="tab" aria-selected={tab===t} key={t} className={tab===t?'active':''} onClick={()=>setTab(t)}><Icon name={t==='Samples'?'lab':t==='Results'?'report':'clock'} size={16}/> {t}</button>)}</div>
    {error&&<div className="error" role="alert">{error}</div>}
-   {tab==='Activity'?<ol className="activity-list">{order.history.map((event,i)=><li key={i}><span className="event-dot"/><div><strong>{event.action||stageLabel[event.status]||event.status}</strong>{event.reason&&<p>Reason: {event.reason}</p>}<p>{event.actor||'Workspace administrator'}</p><small>{date(event.at)}</small></div></li>)}</ol>:<>
-    {['Ordered','Collected'].includes(order.status)&&<div className="order-next"><div className="next-icon"><Icon name="lab" size={30}/></div><h3>{order.status==='Ordered'?'Ready for sample collection':'Sample collected. Ready to process.'}</h3><p>{order.tests.map(t=>`${t.name} (${t.sample})`).join(' · ')}</p><button className="primary" disabled={busy} onClick={()=>mutate(()=>api('orders/'+order.id,{status:order.status==='Ordered'?'Collected':'Processing'},'PATCH'),'Order moved to the next stage.')}><Icon name="check" size={17}/>{busy?'Updating…':order.status==='Ordered'?'Mark sample collected':'Start processing'}</button></div>}
+   {tab==='Samples'?<SampleSection order={order} patient={patient} demo={demo} onOrderChanged={onChanged}/>:tab==='Activity'?<ol className="activity-list">{order.history.map((event,i)=><li key={i}><span className="event-dot"/><div><strong>{event.action||stageLabel[event.status]||event.status}</strong>{event.reason&&<p>Reason: {event.reason}</p>}<p>{event.actor||'Workspace administrator'}</p><small>{date(event.at)}</small></div></li>)}</ol>:<>
+    {order.sampleTracking&&order.status==='Ordered'&&<div className="order-next"><div className="next-icon"><Icon name="lab" size={30}/></div><h3>Awaiting sample collection</h3><p>Each investigation has its own labelled sample. Results can be entered once every sample is collected and processing has started.</p><button className="primary" onClick={()=>setTab('Samples')}><Icon name="lab" size={17}/>Open samples</button></div>}
+    {(order.status==='Collected'||(order.status==='Ordered'&&!order.sampleTracking))&&<div className="order-next"><div className="next-icon"><Icon name="lab" size={30}/></div><h3>{order.status==='Ordered'?'Ready for sample collection':'Sample collected. Ready to process.'}</h3><p>{order.tests.map(t=>`${t.name} (${t.sample})`).join(' · ')}</p><button className="primary" disabled={busy} onClick={()=>mutate(()=>api('orders/'+order.id,{status:order.status==='Ordered'?'Collected':'Processing'},'PATCH'),'Order moved to the next stage.')}><Icon name="check" size={17}/>{busy?'Updating…':order.status==='Ordered'?'Mark sample collected':'Start processing'}</button></div>}
     {canEdit&&<form onSubmit={requestSubmit}>
      {order.lastReturn&&<div className="notice" role="status"><strong>Returned for correction</strong><p>Reason: {order.lastReturn.reason}</p><p>{order.lastReturn.actor} · {date(order.lastReturn.at)}. The previously submitted values are kept in the activity history.</p></div>}
      <div className="result-intro"><h3>{order.lastReturn?'Correct and resubmit results':'Enter laboratory results'}</h3><p>Record each parameter as a numeric or text (qualitative) result. Units and reference limits are optional: enter only limits your laboratory has defined, on one or both sides. Flags are calculated only from limits you enter. No clinical limits are prefilled.</p></div>

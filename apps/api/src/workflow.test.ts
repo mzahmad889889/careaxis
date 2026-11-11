@@ -18,7 +18,11 @@ it('protects patient records, rejects duplicates and prevents invalid sample tra
   expect(order.status).toBe(201);
   expect(order.body.total).toBe(800);
   expect((await request(app).patch('/api/orders/'+order.body.id).set('Cookie',cookie).send({status:'Completed'})).status).toBe(400);
-  expect((await request(app).patch('/api/orders/'+order.body.id).set('Cookie',cookie).send({status:'Collected'})).status).toBe(200);
+  // New orders reach Collected through sample collection, not the generic status endpoint.
+  expect((await request(app).patch('/api/orders/'+order.body.id).set('Cookie',cookie).send({status:'Collected'})).status).toBe(409);
+  const collected = await request(app).post('/api/samples/'+order.body.sampleIds[0]+'/collect').set('Cookie',cookie).send({});
+  expect(collected.status).toBe(200);
+  expect(collected.body.order.status).toBe('Collected');
   expect((await request(app).post('/api/orders').set('Cookie',cookie).send({patientId:patient.body.id,testIds:['invalid']})).status).toBe(400);
   expect((await request(app).post('/api/patients').set('Cookie',cookie).send({name:'A',phone:'bad',age:-2,sex:'Female'})).status).toBe(400);
   expect((await request(app).post('/api/orders').set('Cookie',cookie).send({patientId:'other-tenant-patient',testIds:['cbc']})).status).toBe(400);
