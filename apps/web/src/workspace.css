@@ -48,3 +48,10 @@ input,select{width:100%;display:block;border:1px solid #dfe7da;border-radius:7px
 }
 /* Keep visually hidden table headers inside the scrolling table instead of widening the page on phones. */
 .tablewrap{position:relative}
+/* Sample rejection */
+.sample-list li.rejected{background:#faf6f5;border-style:dashed;opacity:.85}
+.rejected-id{display:inline-block;font-size:10px;color:#a3655a;border:1px dashed #d9b3ab;border-radius:5px;padding:12px 8px;text-align:center}
+.status-badge.Rejected{background:#fbefeb;border-color:#f1d9d2;color:#af6d5f}
+.reject-form{width:min(100%,320px)}.reject-form label{width:100%;font-size:11px;text-align:left}.reject-form select,.reject-form input{margin-top:4px}
+.sample-list li:has(.reject-form){grid-template-columns:minmax(150px,200px) minmax(140px,1fr) minmax(240px,300px)}
+@media(max-width:700px){.sample-list li:has(.reject-form){grid-template-columns:1fr}.reject-form{width:100%}}

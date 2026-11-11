@@ -1,5 +1,6 @@
 import type { Express } from 'express';
 import type { Store, Data } from './store.js';
+import { allSamplesCollected } from './samples.js';
 
 // Flags are derived only from limits the laboratory enters with each result.
 // No reference limits, units or defaults are supplied by the system.
@@ -52,6 +53,7 @@ export function registerResults(app:Express,store:Store,tenant:string,actor:stri
  app.put('/api/orders/:id/results',async(req,res)=>{
   const order=await find(String(req.params.id));
   if(order.status!=='Processing')fail('Results can only be submitted while an order is processing.',409);
+  if(order.sampleTracking&&!(await allSamplesCollected(store,tenant,order)))fail('Every investigation needs a collected sample that has not been rejected before results can be submitted.',409);
   const results=validateResults(req.body?.results,order),at=new Date().toISOString();
   const updated=await store.update('orders',tenant,order.id,{results,status:'Review',submittedAt:at,submittedBy:actor,history:[...order.history,{status:'Review',at,actor}]},'Processing');
   if(!updated)changed();res.json(updated);
