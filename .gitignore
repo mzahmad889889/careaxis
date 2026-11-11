@@ -1,0 +1,32 @@
+# Dependencies and build output
+node_modules/
+dist/
+apps/api/dist/
+*.tsbuildinfo
+.vite/
+
+# Environment and credentials (only the example file is tracked)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Logs and test artifacts
+*.log
+npm-debug.log*
+coverage/
+test-results/
+playwright-report/
+
+# Local data exports (patient data must never be committed)
+*.csv
+*.xlsx
+backups/
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.claude/settings.local.json

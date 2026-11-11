@@ -1,0 +1,39 @@
+# CareAxis
+
+Lab-first clinic and laboratory SaaS prototype built with MongoDB, Express, React and Node.js. Development release, November 2026.
+
+## Run locally
+
+Requires Node 22.12+ and npm. Run `npm install`, copy `.env.example` to `.env`, then `npm run dev`. Open http://127.0.0.1:5173.
+
+Demo login: `demo@careaxis.local` / `CareAxis-demo-2026`. Demo records are fictional and held in memory; restarting the server resets them. The API binds to localhost.
+
+For MongoDB persistence, set `DEMO_MODE=false`, `MONGODB_URI`, `ADMIN_EMAIL`, and a strong `ADMIN_PASSWORD` in `.env`. Never commit this file. MongoDB must already be running. This release supports one configured organization and administrator per server; repository queries are tenant-scoped. Full SaaS tenant onboarding, staff permissions and multi-branch access are not yet implemented. Sessions currently expire after eight hours and reset on server restart.
+
+## Implemented
+
+- React workspace with overview, patient search/registration, test catalog and lab-order creation.
+- Express API with HttpOnly cookie authentication, login throttling and validation.
+- MongoDB storage adapter and isolated demo storage adapter.
+- Duplicate patient checks on normalized name + phone. This is a basic duplicate rule; family members can share phones.
+- Server-priced orders and guarded Ordered → Collected → Processing transitions with timestamps.
+- Lab result entry, Review and Verified stages, order activity history, server-calculated flags from entered reference limits, and printable verified reports.
+
+## Next milestones
+
+Result correction from review back to processing is supported, with a required reason and prior-value snapshot in order history. Result entry supports qualitative values and optional one-sided limits; flags are derived only from supplied limits. Sample barcode generation/scanning, catalog administration and configurable report identity remain future lab milestones. Analyzer integrations require device specifications. The prototype does not generate clinical results, provide clinical decision support, process payments or dispatch reports.
+
+## Scope from the client brief
+
+| Area | Current state |
+| --- | --- |
+| Laboratory workflow | Demo supports patient registration, catalog lookup, priced order creation, collection/processing, results, review, verification and printing. The catalog is seeded, and sample barcodes/analyzer interfaces are not implemented. |
+| Clinic OPD | Appointments, queue, EMR, prescriptions and referrals are roadmap. |
+| Pharmacy | Inventory, dispensing, procurement and controlled-drug records are roadmap. |
+| Billing and finance | Order totals are shown; unified ledger, payments, refunds, shift closing and expense reporting are roadmap. |
+| Employees | Staff profiles, roles, rosters, attendance, leave and payroll are roadmap. |
+| SaaS organization management | One configured organization and administrator per server; tenant onboarding, staff roles and branch access are roadmap. |
+
+This is a development demo, not a production-ready clinical or financial system. See [PROGRESS.md](PROGRESS.md) for the current checkpoint and verification status.
+
+Run `npm test` for API tests and `npm run build` for API compilation and React production bundling. The UI currently uses JavaScript JSX; API uses TypeScript. The compiled web app requires an API reverse proxy to `/api` for deployment. Production deployment, backup/restore, MongoDB integration tests, accessibility review and security review remain outstanding.
