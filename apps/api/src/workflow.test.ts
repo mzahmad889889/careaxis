@@ -9,6 +9,8 @@ it('protects patient records, rejects duplicates and prevents invalid sample tra
   const login = await request(app).post('/api/login').send({email:'admin@example.test',password:'Testing-password-123'});
   const cookie = login.headers['set-cookie'];
   expect(login.status).toBe(200);
+  // The catalog starts empty; add a fictional test before ordering it.
+  expect((await request(app).post('/api/catalog').set('Cookie',cookie).send({code:'cbc',name:'Demo Count',department:'Demo',sample:'Demo sample',price:800,tat:'6 hours'})).status).toBe(201);
   const patient = await request(app).post('/api/patients').set('Cookie',cookie).send({name:'Example Patient',phone:'03001234567',age:32,sex:'Female'});
   expect(patient.status).toBe(201);
   expect((await request(app).post('/api/patients').set('Cookie',cookie).send({name:'Example Patient',phone:'03001234567',age:32,sex:'Female'})).status).toBe(409);

@@ -8,7 +8,7 @@ export interface Store {
 export class MemoryStore implements Store {
  private rows=new Map<string,Data[]>();
  async list(kind:string,tenant:string){return structuredClone(this.rows.get(tenant+':'+kind)||[]);}
- async add(kind:string,tenant:string,data:Data){const key=tenant+':'+kind;const rows=this.rows.get(key)||[];if(data.dedupe&&rows.some(r=>r.dedupe===data.dedupe))throw Object.assign(new Error('Patient already registered.'),{status:409});rows.push(structuredClone(data));this.rows.set(key,rows);return data;}
+ async add(kind:string,tenant:string,data:Data){const key=tenant+':'+kind;const rows=this.rows.get(key)||[];if(rows.some(r=>r.id===data.id))throw Object.assign(new Error('Duplicate record.'),{status:409});if(data.dedupe&&rows.some(r=>r.dedupe===data.dedupe))throw Object.assign(new Error('Patient already registered.'),{status:409});rows.push(structuredClone(data));this.rows.set(key,rows);return data;}
  async update(kind:string,tenant:string,id:string,changes:object,expectedStatus?:string){const row=(this.rows.get(tenant+':'+kind)||[]).find(r=>r.id===id);if(!row||(expectedStatus!==undefined&&row.status!==expectedStatus))return null;Object.assign(row,changes);return structuredClone(row);}
 }
 const schema=new mongoose.Schema({kind:String,tenant:String,id:String,dedupe:String,data:mongoose.Schema.Types.Mixed});

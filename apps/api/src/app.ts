@@ -2,12 +2,7 @@ import express from 'express';
 import { randomBytes,randomUUID,scryptSync,timingSafeEqual } from 'node:crypto';
 import { MemoryStore,type Store } from './store.js';
 import { registerResults } from './results.js';
-export const catalog=[
- {id:'cbc',name:'Complete Blood Count',department:'Hematology',sample:'EDTA blood',price:800,tat:'6 hours'},
- {id:'glucose',name:'Fasting Blood Glucose',department:'Biochemistry',sample:'Fluoride blood',price:350,tat:'4 hours'},
- {id:'lft',name:'Liver Function Panel',department:'Biochemistry',sample:'Serum',price:1500,tat:'12 hours'},
- {id:'thyroid',name:'Thyroid Profile',department:'Immunology',sample:'Serum',price:2400,tat:'24 hours'}
-];
+import { registerCatalog,orderableTests } from './catalog.js';
 type Config={email:string;password:string;tenant:string;demo?:boolean};
 export function createApp(store:Store=new MemoryStore(),config:Config={email:'',password:randomBytes(32).toString('hex'),tenant:'unconfigured'}){
  const app=express(),sessions=new Map<string,number>(),attempts=new Map<string,{count:number;until:number}>();
@@ -29,7 +24,7 @@ export function createApp(store:Store=new MemoryStore(),config:Config={email:'',
  app.use('/api',(req,res,next)=>{if((sessions.get(tokenOf(req))||0)<Date.now()){res.status(401).json({error:'Please sign in.'});return;}if(!['GET','HEAD'].includes(req.method)&&req.headers['sec-fetch-site']==='cross-site'){res.status(403).json({error:'Cross-site request rejected.'});return;}next();});
  app.post('/api/logout',(req,res)=>{sessions.delete(tokenOf(req));res.clearCookie('careaxis',{path:'/'}).json({ok:true});});
  app.get('/api/me',(_req,res)=>{res.json({name:'Workspace Administrator'});});
- app.get('/api/catalog',(_req,res)=>{res.json(catalog);});
+ registerCatalog(app,store,config.tenant,config.email);
  app.get('/api/patients',async(_req,res)=>{res.json((await store.list('patients',config.tenant)).map(({dedupe,...p})=>p));});
  app.post('/api/patients',async(req,res)=>{
   const {name,phone,age,sex}=req.body||{};
@@ -39,8 +34,10 @@ export function createApp(store:Store=new MemoryStore(),config:Config={email:'',
  app.get('/api/orders',async(_req,res)=>{res.json(await store.list('orders',config.tenant));});
  app.post('/api/orders',async(req,res)=>{
   const {patientId,testIds}=req.body||{},patient=(await store.list('patients',config.tenant)).find(p=>p.id===patientId);
-  if(!patient||!Array.isArray(testIds)||!testIds.length||testIds.length>20||new Set(testIds).size!==testIds.length||testIds.some(id=>!catalog.some(t=>t.id===id))){res.status(400).json({error:'Select an existing patient and valid, distinct tests.'});return;}
-  const tests=catalog.filter(t=>testIds.includes(t.id)),id=randomUUID();res.status(201).json(await store.add('orders',config.tenant,{id,number:'LAB-'+id.slice(0,8).toUpperCase(),patientId,patientName:patient.name,tests,total:tests.reduce((s,t)=>s+t.price,0),status:'Ordered',createdAt:new Date().toISOString(),history:[{status:'Ordered',at:new Date().toISOString()}]}));
+  if(!patient||!Array.isArray(testIds)||!testIds.length||testIds.length>20||new Set(testIds).size!==testIds.length||testIds.some(id=>typeof id!=='string')){res.status(400).json({error:'Select an existing patient and valid, distinct tests.'});return;}
+  // Orders keep a snapshot of each test (name, sample, price…) taken from the current catalog.
+  const resolved=await orderableTests(store,config.tenant,testIds);if(!resolved.tests){res.status(400).json({error:resolved.error});return;}
+  const tests=resolved.tests,id=randomUUID();res.status(201).json(await store.add('orders',config.tenant,{id,number:'LAB-'+id.slice(0,8).toUpperCase(),patientId,patientName:patient.name,tests,total:tests.reduce((s,t)=>s+t.price,0),status:'Ordered',createdAt:new Date().toISOString(),history:[{status:'Ordered',at:new Date().toISOString()}]}));
  });
  app.patch('/api/orders/:id',async(req,res)=>{
   const order=(await store.list('orders',config.tenant)).find(o=>o.id===req.params.id);if(!order){res.status(404).json({error:'Order not found.'});return;}

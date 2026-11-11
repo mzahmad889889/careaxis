@@ -18,16 +18,17 @@ For MongoDB persistence, set `DEMO_MODE=false`, `MONGODB_URI`, `ADMIN_EMAIL`, an
 - Duplicate patient checks on normalized name + phone. This is a basic duplicate rule; family members can share phones.
 - Server-priced orders and guarded Ordered → Collected → Processing transitions with timestamps.
 - Lab result entry, Review and Verified stages, order activity history, server-calculated flags from entered reference limits, and printable verified reports.
+- Test catalog administration by the single configured administrator: add tests, edit name/department/sample/turnaround/price (whole rupees, 1–1,000,000, validated on the server), and deactivate or reactivate tests. Codes are permanent and tests are never deleted. Inactive tests cannot be ordered; existing orders keep the test details and price recorded when they were created. Price and detail changes are logged on each test. Demo mode seeds four fictional tests; a MongoDB deployment starts with an empty catalog.
 
 ## Next milestones
 
-Result correction from review back to processing is supported, with a required reason and prior-value snapshot in order history. Result entry supports qualitative values and optional one-sided limits; flags are derived only from supplied limits. Sample barcode generation/scanning, catalog administration and configurable report identity remain future lab milestones. Analyzer integrations require device specifications. The prototype does not generate clinical results, provide clinical decision support, process payments or dispatch reports.
+Result correction from review back to processing is supported, with a required reason and prior-value snapshot in order history. Result entry supports qualitative values and optional one-sided limits; flags are derived only from supplied limits. Sample barcode generation/scanning, configurable report identity, role-based catalog permissions and price-change approval remain future lab milestones. Analyzer integrations require device specifications. The prototype does not generate clinical results, provide clinical decision support, process payments or dispatch reports.
 
 ## Scope from the client brief
 
 | Area | Current state |
 | --- | --- |
-| Laboratory workflow | Demo supports patient registration, catalog lookup, priced order creation, collection/processing, results, review, verification and printing. The catalog is seeded, and sample barcodes/analyzer interfaces are not implemented. |
+| Laboratory workflow | Demo supports patient registration, catalog lookup, priced order creation, collection/processing, results, review, verification and printing. The single administrator manages the catalog; sample barcodes and analyzer interfaces are not implemented. |
 | Clinic OPD | Appointments, queue, EMR, prescriptions and referrals are roadmap. |
 | Pharmacy | Inventory, dispensing, procurement and controlled-drug records are roadmap. |
 | Billing and finance | Order totals are shown; unified ledger, payments, refunds, shift closing and expense reporting are roadmap. |
