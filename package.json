@@ -5,6 +5,7 @@
   "version": "0.1.0",
   "scripts": {
     "test": "vitest run",
+    "start": "node apps/api/dist/server.js",
     "dev": "concurrently -k \"npm:dev:api\" \"npm:dev:web\"",
     "dev:api": "tsx watch apps/api/src/server.ts",
     "dev:web": "vite --host 127.0.0.1",
