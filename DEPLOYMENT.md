@@ -11,7 +11,9 @@ Set these runtime environment variables in Coolify (do not commit their values):
 - `ADMIN_PASSWORD`: a strong, unique password.
 - `ORGANIZATION_ID`: a stable identifier for this installation, such as `primary`. Changing it selects a different data partition.
 - `ORGANIZATION_NAME`: the laboratory display name.
-- `NODE_ENV=production`, `DEMO_MODE=false`, `HOST=0.0.0.0`, `PORT=4000` (already supplied by the Dockerfile).
+- `NODE_ENV=production`, `DEMO_MODE=false`, `HOST=0.0.0.0`, `PORT=4000`, `TRUST_PROXY=1` (already supplied by the Dockerfile).
+
+`TRUST_PROXY=1` tells the app that exactly one reverse proxy (Coolify's) sits in front of it, so login throttling counts failed attempts per visitor instead of locking everyone out together. Keep the app reachable only through Coolify's proxy: do not publish or map port 4000 directly to the internet, because a visitor reaching the app without the proxy could then set their own forwarding header. If you add another proxy in front (for example a CDN), increase the number to match the number of proxies.
 
 Health check: HTTP GET `/health` on port 4000. Do not expose MongoDB's port publicly. No application volume is required: records live in MongoDB. Sessions live in memory and users must sign in again after redeploys. Run one application replica until shared session storage is implemented.
 

@@ -11,7 +11,7 @@ This is not a production clinical system and not the complete clinic SaaS in the
 
 ## Verification (this checkpoint)
 
-- `npm test`: 9 files, 52 tests passed (API tests including public configuration, a Code 128 encoding test that decodes the generated bar pattern with an independent checker, and fault-injection tests for rejection recovery).
+- `npm test`: 10 files, 56 tests passed (API tests including public configuration and per-visitor login throttling behind a proxy, a Code 128 encoding test that decodes the generated bar pattern with an independent checker, and fault-injection tests for rejection recovery).
 - Rejection recovery: a test store injects a failure at each write of a rejection (marker, order move, re-check move, final mark, replacement) and runs concurrent repairs, a repair racing a slow original request, and status changes landing mid-rejection. Removing each guard in turn (lease, post-move re-check, marker undo, duplicate-as-success) makes at least one of these tests fail.
 - Rejection recovery UI: the normal rejection flow was re-checked against the demo API; the "rejection in progress" and "replacement missing" states were rendered in the browser with substituted responses (they cannot be produced in demo mode without fault injection), including at a true 375 px width. A bug that hid sample-action error messages after a failed collect/reject/repair was found and fixed.
 - `npm run build`: API TypeScript compilation and Vite production build passed.
