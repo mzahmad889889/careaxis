@@ -4,14 +4,16 @@ import { MemoryStore,type Store } from './store.js';
 import { registerResults } from './results.js';
 import { registerCatalog,orderableTests } from './catalog.js';
 import { registerSamples,createSamples,allSamplesCollected } from './samples.js';
-type Config={email:string;password:string;tenant:string;demo?:boolean};
+type Config={email:string;password:string;tenant:string;demo?:boolean;organizationName?:string};
 export function createApp(store:Store=new MemoryStore(),config:Config={email:'',password:randomBytes(32).toString('hex'),tenant:'unconfigured'}){
  const app=express(),sessions=new Map<string,number>(),attempts=new Map<string,{count:number;until:number}>();
+ const organizationName=config.organizationName?.trim()||'CareAxis Laboratory';
+ if(organizationName.length>100)throw new Error('Organization name must be up to 100 characters.');
  const salt=randomBytes(16),hash=scryptSync(config.password,salt,64);
  app.disable('x-powered-by');app.use(express.json({limit:'32kb'}));
  app.use((_req,res,next)=>{res.set('X-Content-Type-Options','nosniff');res.set('Cache-Control','no-store');next();});
  app.get('/health',(_req,res)=>{res.json({status:'ok'});});
- app.get('/api/config',(_req,res)=>{res.json({demo:!!config.demo});});
+ app.get('/api/config',(_req,res)=>{res.json({demo:!!config.demo,organizationName});});
  const tokenOf=(req:express.Request)=>(req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith('careaxis='))?.slice(9)||'';
  app.post('/api/login',(req,res)=>{
   const now=Date.now(),ip=req.ip||'local';let bucket=attempts.get(ip);if(!bucket||bucket.until<now)bucket={count:0,until:now+900000};attempts.set(ip,bucket);

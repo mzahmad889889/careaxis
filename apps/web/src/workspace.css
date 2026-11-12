@@ -58,3 +58,5 @@ input,select{width:100%;display:block;border:1px solid #dfe7da;border-radius:7px
 .replacement-missing{display:flex;flex-direction:column;align-items:flex-end;gap:6px;border:1px solid #f1d9d2;background:#fff;border-radius:7px;padding:8px}
 .replacement-missing small{color:#a3655a}
 @media(max-width:700px){.replacement-missing{align-items:flex-start}}
+
+.organization-name{min-width:0;overflow-wrap:anywhere}.print-heading h2{overflow-wrap:anywhere}

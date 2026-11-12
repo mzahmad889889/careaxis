@@ -42,3 +42,8 @@ Result correction from review back to processing is supported, with a required r
 This is a development demo, not a production-ready clinical or financial system. See [PROGRESS.md](PROGRESS.md) for the current checkpoint and verification status.
 
 Run `npm test` for API tests and `npm run build` for API compilation and React production bundling. The UI currently uses JavaScript JSX; API uses TypeScript. The compiled web app requires an API reverse proxy to `/api` for deployment. Production deployment, backup/restore, MongoDB integration tests, accessibility review and security review remain outstanding.
+
+## Laboratory display name
+
+Set ORGANIZATION_NAME in your local environment and restart the API to change the workspace name and report header. Blank values use CareAxis Laboratory; names longer than 100 characters are rejected. This display name is public through /api/config. It is current deployment branding, not a historical issuer snapshot: reprinting an older report uses the current configured name.
+

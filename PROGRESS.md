@@ -11,7 +11,7 @@ This is not a production clinical system and not the complete clinic SaaS in the
 
 ## Verification (this checkpoint)
 
-- `npm test`: 8 files, 50 tests passed (API tests, a Code 128 encoding test that decodes the generated bar pattern with an independent checker, and fault-injection tests for rejection recovery).
+- `npm test`: 9 files, 52 tests passed (API tests including public configuration, a Code 128 encoding test that decodes the generated bar pattern with an independent checker, and fault-injection tests for rejection recovery).
 - Rejection recovery: a test store injects a failure at each write of a rejection (marker, order move, re-check move, final mark, replacement) and runs concurrent repairs, a repair racing a slow original request, and status changes landing mid-rejection. Removing each guard in turn (lease, post-move re-check, marker undo, duplicate-as-success) makes at least one of these tests fail.
 - Rejection recovery UI: the normal rejection flow was re-checked against the demo API; the "rejection in progress" and "replacement missing" states were rendered in the browser with substituted responses (they cannot be produced in demo mode without fault injection), including at a true 375 px width. A bug that hid sample-action error messages after a failed collect/reject/repair was found and fixed.
 - `npm run build`: API TypeScript compilation and Vite production build passed.
@@ -66,3 +66,8 @@ This is not a production clinical system and not the complete clinic SaaS in the
 | SaaS tenants and roles | One configured organization/admin per server; no user/role onboarding or branch permissions. |
 
 Do not market the roadmap items above as implemented functionality.
+
+## Laboratory branding update
+
+The workspace and report header now use ORGANIZATION_NAME from deployment configuration, with a CareAxis Laboratory default. The public config response contains only demo mode and the display name. Historical issuer snapshots and editable organization settings remain future work.
+
