@@ -51,6 +51,91 @@ function validateRejection(body:any){
  return {category:category as string,reason:reason.trim()};
 }
 
+/**
+ * Moves an order back to awaiting collection, starting from `order`. Orders in review or verified
+ * are locked and never changed. Results kept from a correction round are cleared, with a copy in history.
+ */
+async function returnOrderToCollection(store:Store,tenant:string,order:Data,event:Record<string,unknown>){
+ let current:Data|undefined=order;
+ for(let attempt=0;current&&current.status!=='Ordered';attempt++){
+  if(current.status==='Verified')fail('This report is verified and locked; its samples cannot be changed.',409);
+  if(current.status==='Review')fail('Results were submitted for this order. Return them for correction before changing its samples.',409);
+  if(attempt>=3||current.status!=='Collected'&&current.status!=='Processing')fail('This order changed. Refresh before continuing.',409);
+  const kept:unknown[]|null=current.results?.length?current.results:null;
+  const changes:Record<string,unknown>={status:'Ordered',...(kept?{results:null}:{}),history:[...current.history,{...event,status:'Ordered',...(kept?{clearedResults:kept}:{})}]};
+  current=(await store.update('orders',tenant,order.id,changes,current.status))||(await store.list('orders',tenant)).find(o=>o.id===order.id);
+ }
+ if(!current)fail('Order not found.',404);
+ return current;
+}
+
+const isReplacementOf=(candidate:Data|undefined,rejected:Data)=>!!candidate&&candidate.replaces===rejected.id&&candidate.orderId===rejected.orderId;
+
+/**
+ * Creates the replacement for a rejected sample if it does not exist yet. The replacement ID is the one
+ * stored on the rejected record, so retries, repairs and concurrent requests can never create a second one.
+ * The replacement carries the original rejection time and actor; a repair adds who restored it and when.
+ */
+export async function ensureReplacement(store:Store,tenant:string,rejected:Data,restoredBy?:string){
+ const findExisting=async()=>(await store.list('samples',tenant)).find(s=>s.id===rejected.replacedBy);
+ const conflict=()=>fail('The replacement ID for this sample is already used by another record. The replacement cannot be issued automatically.',500);
+ const existing=await findExisting();
+ if(existing){if(isReplacementOf(existing,rejected))return {replacement:existing,created:false};conflict();}
+ const replacement={id:rejected.replacedBy,orderId:rejected.orderId,testId:rejected.testId,testName:rejected.testName,sampleType:rejected.sampleType,status:'Pending',attempt:(rejected.attempt||1)+1,replaces:rejected.id,createdAt:rejected.rejectedAt,requestedBy:rejected.rejectedBy,collectedAt:null,collectedBy:null,...(restoredBy?{restoredAt:new Date().toISOString(),restoredBy}:{})};
+ try{await store.add('samples',tenant,replacement);return {replacement,created:true};}
+ catch(e:any){
+  if(e.status!==409)throw e;
+  // Another request created it first: that record is the one replacement.
+  const winner=await findExisting();
+  if(isReplacementOf(winner,rejected))return {replacement:winner!,created:false};
+  return conflict();
+ }
+}
+
+// A rejection is written in steps across the sample and order records, which the stores cannot
+// update in one transaction. The sample is first marked 'Rejecting' (with its reason, actor, time and
+// replacement ID); while marked, it counts as not collected, so later completeness checks cannot advance
+// the order or accept results. A repair may finish a marker only after this lease, so it never overtakes
+// a request that is still running.
+export const REJECTION_LEASE_MS=60_000;
+const LOCKED=['Review','Verified'];
+
+/**
+ * Finishes a rejection whose 'Rejecting' marker is written: moves the order back to collection, confirms
+ * it stayed there, marks the sample Rejected and issues the one replacement. The original request
+ * (ownsMarker) removes its own marker if it cannot finish; a repair never changes a review/verified order.
+ */
+async function completeRejection(store:Store,tenant:string,marked:Data,order:Data,{ownsMarker,restoredBy}:{ownsMarker:boolean;restoredBy?:string}){
+ const event={action:'Sample rejected — recollection requested',sampleId:marked.id,at:marked.rejectedAt,actor:marked.rejectedBy};
+ const findOrder=async()=>(await store.list('orders',tenant)).find(o=>o.id===order.id);
+ let current:Data=order;
+ try{
+  for(let attempt=0;;attempt++){
+   current=await returnOrderToCollection(store,tenant,current,event);
+   // A status change whose sample check finished before the marker was written can still commit; re-check.
+   const latest=await findOrder();
+   if(!latest)fail('Order not found.',404);
+   if(latest.status==='Ordered'){current=latest;break;}
+   if(attempt>=2)fail('This order changed. Refresh before continuing.',409);
+   current=latest;
+  }
+ }catch(e:any){
+  if(ownsMarker&&e.status===409){
+   const undone=await store.update('samples',tenant,marked.id,{status:'Collected',rejectedAt:null,rejectedBy:null,rejectionCategory:null,rejectionReason:null,replacedBy:null},'Rejecting');
+   const now=await findOrder();
+   if(undone&&now&&LOCKED.includes(now.status))fail('The order moved on while this sample was being rejected, so the rejection was undone. Refresh and try again.',409);
+  }
+  throw e;
+ }
+ // Only one request can turn the marker into Rejected; a concurrent repair of the same marker continues
+ // with the record the winner wrote.
+ const rejected=await store.update('samples',tenant,marked.id,{status:'Rejected'},'Rejecting')
+  ||(await store.list('samples',tenant)).find(s=>s.id===marked.id&&s.status==='Rejected'&&s.replacedBy===marked.replacedBy);
+ if(!rejected)fail('This rejection was undone or changed by another request. Refresh to see the sample.',409);
+ const {replacement,created}=await ensureReplacement(store,tenant,rejected,restoredBy);
+ return {rejected,replacement,created,order:current};
+}
+
 export function registerSamples(app:Express,store:Store,tenant:string,actor:string){
  const findOrder=async(id:string)=>(await store.list('orders',tenant)).find(o=>o.id===id);
  const findSample=async(raw:unknown)=>{
@@ -78,6 +163,7 @@ export function registerSamples(app:Express,store:Store,tenant:string,actor:stri
   const {sample,order}=await findSample(req.params.sampleId);
   if(!order.sampleTracking||order.status!=='Ordered')fail('This order is no longer awaiting sample collection.',409);
   if(sample.status==='Rejected')fail(`This sample was rejected. Collect the replacement sample ${sample.replacedBy} instead.`,409);
+  if(sample.status==='Rejecting')fail('A rejection of this sample is in progress.',409);
   if(sample.status==='Collected')fail(`This sample was already collected by ${sample.collectedBy}.`,409);
   const at=new Date().toISOString();
   const collected=await store.update('samples',tenant,sample.id,{status:'Collected',collectedAt:at,collectedBy:actor},'Pending');
@@ -91,35 +177,52 @@ export function registerSamples(app:Express,store:Store,tenant:string,actor:stri
   res.json({sample:collected,order:latest});
  });
 
- // Rejects a collected sample and issues a replacement with a new ID. The rejected record is
- // kept unchanged apart from its rejection details. Only server time and the signed-in actor are recorded.
+
+ // Rejects a collected sample and issues a replacement with a new ID. The rejected record keeps its
+ // collection details; only server time and the signed-in actor are recorded with the rejection.
  app.post('/api/samples/:sampleId/reject',async(req,res)=>{
   const {category,reason}=validateRejection(req.body);
   const {sample,order}=await findSample(req.params.sampleId);
   if(!order.sampleTracking)fail('This order was created before sample tracking.',409);
-  if(sample.status==='Rejected')fail(`This sample was already rejected. Its replacement is ${sample.replacedBy}.`,409);
-  if(sample.status!=='Collected')fail('Only collected samples can be rejected.',409);
-  const recollectable=['Ordered','Collected','Processing'];
-  if(!recollectable.includes(order.status))fail(order.status==='Verified'?'This report is verified and locked; its samples cannot be rejected.':'Results were submitted for this order. Return them for correction before rejecting a sample.',409);
-  const at=new Date().toISOString(),replacementId=newSampleId();
-
-  // 1. Move the order back to collection first, so results cannot be submitted while the
-  //    sample is being rejected. Results kept from a correction round are cleared, with a copy in history.
-  let current=order;
-  for(let attempt=0;current.status!=='Ordered';attempt++){
-   if(attempt>=3||!['Collected','Processing'].includes(current.status))fail('This order changed. Refresh before continuing.',409);
-   const cleared=current.results?.length?{results:null}:{};
-   const event={status:'Ordered',action:'Sample rejected — recollection requested',sampleId:sample.id,at,actor,...(current.results?.length?{clearedResults:current.results}:{})};
-   current=(await store.update('orders',tenant,order.id,{status:'Ordered',...cleared,history:[...current.history,event]},current.status))||(await findOrder(order.id))!;
+  if(sample.status==='Rejecting')fail('A rejection of this sample is already in progress.',409);
+  if(sample.status==='Rejected'){
+   const exists=(await store.list('samples',tenant)).some(s=>s.id===sample.replacedBy);
+   fail(exists?`This sample was already rejected. Its replacement is ${sample.replacedBy}.`:`This sample was already rejected, but its replacement ${sample.replacedBy} was not created. Use "Issue missing replacement" to restore it.`,409);
   }
-
-  // 2. Reject atomically: only one of several simultaneous requests can win.
-  const rejected=await store.update('samples',tenant,sample.id,{status:'Rejected',rejectedAt:at,rejectedBy:actor,rejectionCategory:category,rejectionReason:reason,replacedBy:replacementId},'Collected');
-  if(!rejected)fail('This sample was already rejected. Refresh to see its replacement.',409);
-
-  // 3. Issue the replacement for the same investigation and sample type.
-  const replacement={id:replacementId,orderId:order.id,testId:sample.testId,testName:sample.testName,sampleType:sample.sampleType,status:'Pending',attempt:(sample.attempt||1)+1,replaces:sample.id,createdAt:at,collectedAt:null,collectedBy:null};
-  await store.add('samples',tenant,replacement);
+  if(sample.status!=='Collected')fail('Only collected samples can be rejected.',409);
+  if(order.status==='Verified')fail('This report is verified and locked; its samples cannot be changed.',409);
+  if(order.status==='Review')fail('Results were submitted for this order. Return them for correction before changing its samples.',409);
+  // 1. Write the marker first: from here on the order cannot be advanced on this sample.
+  const marked=await store.update('samples',tenant,sample.id,{status:'Rejecting',rejectedAt:new Date().toISOString(),rejectedBy:actor,rejectionCategory:category,rejectionReason:reason,replacedBy:newSampleId()},'Collected');
+  if(!marked)fail('This sample changed while it was being rejected. Refresh to see its status.',409);
+  // 2–4. Move the order back, mark Rejected and issue the replacement. A failure here leaves a marker
+  //      or a missing replacement that POST /api/samples/:id/replacement completes.
+  const {rejected,replacement,order:current}=await completeRejection(store,tenant,marked,order,{ownsMarker:true});
   res.json({rejected,replacement,order:current});
+ });
+
+ // Repair path for a rejection that a failure left unfinished. Idempotent and safe to call concurrently;
+ // it keeps the original reason, actor and time, issues at most one replacement, and never changes an
+ // order in review or verified.
+ app.post('/api/samples/:sampleId/replacement',async(req,res)=>{
+  const {sample,order}=await findSample(req.params.sampleId);
+  if(!order.sampleTracking)fail('This order was created before sample tracking.',409);
+  if(sample.status==='Rejecting'){
+   if(!(Date.now()-Date.parse(sample.rejectedAt)>=REJECTION_LEASE_MS))fail('A rejection of this sample is still in progress. Try again in a minute.',409);
+   const done=await completeRejection(store,tenant,sample,order,{ownsMarker:false,restoredBy:actor});
+   res.json({replacement:done.replacement,created:done.created,order:done.order});return;
+  }
+  if(sample.status!=='Rejected'||!sample.replacedBy)fail('Only rejected samples have a replacement.',409);
+  const existing=(await store.list('samples',tenant)).find(s=>s.id===sample.replacedBy);
+  if(isReplacementOf(existing,sample)){
+   // The replacement exists. If it is still uncollected while the order sits in collected/processing
+   // (possible after a late status change), return the order to collection so it can be collected.
+   const stuck=existing!.status==='Pending'&&(order.status==='Collected'||order.status==='Processing');
+   const current=stuck?await returnOrderToCollection(store,tenant,order,{action:'Order returned to collection: replacement sample not yet collected',sampleId:sample.id,at:new Date().toISOString(),actor}):order;
+   res.json({replacement:existing,created:false,order:current});return;
+  }
+  const current=await returnOrderToCollection(store,tenant,order,{action:'Order returned to collection to restore a missing replacement sample',sampleId:sample.id,at:new Date().toISOString(),actor});
+  const {replacement,created}=await ensureReplacement(store,tenant,sample,actor);
+  res.json({replacement,created,order:current});
  });
 }

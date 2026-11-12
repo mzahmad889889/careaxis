@@ -50,7 +50,8 @@ function RejectForm({sample,order,busy,onCancel,onSubmit}){
 
 export default function SampleSection({order,patient,demo,onOrderChanged}){
  const [samples,setSamples]=useState(null),[error,setError]=useState(''),[confirming,setConfirming]=useState(''),[rejecting,setRejecting]=useState(''),[busy,setBusy]=useState('');
- const load=async()=>{setError('');try{setSamples(await api('orders/'+order.id+'/samples'));}catch(e){setError(e.message);}};
+ // keepError: refresh the list after a failed action without hiding its message.
+ const load=async(keepError=false)=>{if(!keepError)setError('');try{setSamples(await api('orders/'+order.id+'/samples'));}catch(e){setError(e.message);}};
  useEffect(()=>{if(order.sampleTracking)load();},[order.id,order.status]);
 
  if(!order.sampleTracking)return <div className="notice" role="note"><strong>Created before sample tracking</strong><p>This order has no individual sample records or barcode labels. Collection is recorded for the order as a whole.</p></div>;
@@ -61,7 +62,7 @@ export default function SampleSection({order,patient,demo,onOrderChanged}){
    const res=await api('samples/'+sample.id+'/collect',{});
    setSamples(list=>list.map(s=>s.id===res.sample.id?res.sample:s));setConfirming('');
    onOrderChanged(res.order,res.order.status==='Collected'?'All samples collected. Order ready to process.':`${sample.testName} sample collected.`);
-  }catch(e){setError(e.message);if(e.status===409)load();}
+  }catch(e){setError(e.message);if(e.status===409)load(true);}
   finally{setBusy('');}
  };
  const reject=async(sample,category,reason)=>{
@@ -70,10 +71,21 @@ export default function SampleSection({order,patient,demo,onOrderChanged}){
    const res=await api('samples/'+sample.id+'/reject',{category,reason});
    setRejecting('');await load();
    onOrderChanged(res.order,`Sample rejected. Replacement ${res.replacement.id} is ready to label and collect.`);
-  }catch(e){setError(e.message);if(e.status===409)load();}
+  }catch(e){setError(e.message);if(e.status===409)load(true);}
   finally{setBusy('');}
  };
- const active=samples?.filter(s=>s.status!=='Rejected')??[];
+ // Repair path for a rejection whose replacement was not written. Safe to retry.
+ const restore=async sample=>{
+  setBusy(sample.id);setError('');
+  try{
+   const res=await api('samples/'+sample.id+'/replacement',{});
+   await load();
+   onOrderChanged(res.order,res.created?`Replacement ${res.replacement.id} issued. Label and collect it.`:`Replacement ${res.replacement.id} already exists.`);
+  }catch(e){setError(e.message);load(true);}
+  finally{setBusy('');}
+ };
+ // Samples being rejected are neither printable nor counted as current.
+ const active=samples?.filter(s=>s.status!=='Rejected'&&s.status!=='Rejecting')??[];
  const pending=active.filter(s=>s.status!=='Collected').length;
  const rejectedCount=(samples?.length??0)-active.length;
 
@@ -84,12 +96,24 @@ export default function SampleSection({order,patient,demo,onOrderChanged}){
   </div>
   {error&&<div className="error" role="alert">{error}<button type="button" className="textbutton" onClick={load}>Reload samples</button></div>}
   {order.status==='Ordered'&&pending>0&&<p className="sample-hint">Label each container, then confirm collection for each sample. The order moves to Collected when every sample is collected.</p>}
-  {samples&&<ul className="sample-list">{samples.map(s=><li key={s.id} className={s.status==='Collected'?'collected':s.status==='Rejected'?'rejected':''}>
-   <div className="sample-id">{s.status==='Rejected'?<span className="rejected-id">Label withdrawn</span>:<Barcode value={s.id} className="sample-barcode"/>}<span className="mono">{s.id}</span></div>
+  {samples&&<ul className="sample-list">{samples.map(s=><li key={s.id} className={s.status==='Collected'?'collected':s.status==='Rejected'||s.status==='Rejecting'?'rejected':''}>
+   <div className="sample-id">{s.status==='Rejected'||s.status==='Rejecting'?<span className="rejected-id">Label withdrawn</span>:<Barcode value={s.id} className="sample-barcode"/>}<span className="mono">{s.id}</span></div>
    <div className="sample-info"><strong>{s.testName}</strong><span>{s.sampleType}</span>{s.replaces&&<span>Recollection · attempt {s.attempt} · replaces <span className="mono">{s.replaces}</span></span>}</div>
    <div className="sample-state">
-    {s.status==='Rejected'
-     ?<><span className="status-badge Rejected"><span/>Rejected</span><small>{s.rejectionCategory}: {s.rejectionReason}</small><small>{date(s.rejectedAt)} · {s.rejectedBy}</small>{s.replacedBy&&<small>Replaced by <span className="mono">{s.replacedBy}</span></small>}</>
+    {s.status==='Rejecting'
+     ?<><span className="status-badge Rejected"><span/>Rejection in progress</span><small>{s.rejectionCategory}: {s.rejectionReason}</small><small>{date(s.rejectedAt)} · {s.rejectedBy}</small>
+       <div className="replacement-missing" role="status"><small>If this does not finish (for example after a connection or server error), complete it here. It can be completed one minute after it started.</small>
+        <button type="button" className="secondary" disabled={!!busy} onClick={()=>restore(s)}>{busy===s.id?'Completing…':'Complete rejection'}</button></div></>
+     :s.status==='Rejected'
+     ?<><span className="status-badge Rejected"><span/>Rejected</span><small>{s.rejectionCategory}: {s.rejectionReason}</small><small>{date(s.rejectedAt)} · {s.rejectedBy}</small>
+       {s.replacedBy&&(samples.some(x=>x.id===s.replacedBy)
+        ?<><small>Replaced by <span className="mono">{s.replacedBy}</span></small>
+          {(order.status==='Collected'||order.status==='Processing')&&samples.find(x=>x.id===s.replacedBy)?.status==='Pending'&&
+           <div className="replacement-missing" role="alert"><small>The replacement has not been collected, but the order is {order.status.toLowerCase()}.</small><button type="button" className="secondary" disabled={!!busy} onClick={()=>restore(s)}>{busy===s.id?'Updating…':'Return order to collection'}</button></div>}</>
+        :<div className="replacement-missing" role="alert"><small>Replacement <span className="mono">{s.replacedBy}</span> was not created.</small>
+          {canReject(order.status)
+           ?<button type="button" className="secondary" disabled={!!busy} onClick={()=>restore(s)}>{busy===s.id?'Issuing…':'Issue missing replacement'}</button>
+           :<small>This order is locked at {order.status}; the replacement cannot be issued.</small>}</div>)}</>
      :s.status==='Collected'
       ?rejecting===s.id
        ?<RejectForm sample={s} order={order} busy={busy===s.id} onCancel={()=>setRejecting('')} onSubmit={(category,reason)=>reject(s,category,reason)}/>

@@ -1,4 +1,4 @@
-# CareAxis development checkpoint — 12 November 2026 (sample rejection)
+# CareAxis development checkpoint — 12 November 2026 (rejection recovery)
 
 Primary source project: `C:\Users\HP\Documents\Codex\2026-11-06\hi\outputs\clinic-saas`.
 Repository: private GitHub repo `mzahmad889889/careaxis` (default branch `main`).
@@ -11,7 +11,9 @@ This is not a production clinical system and not the complete clinic SaaS in the
 
 ## Verification (this checkpoint)
 
-- `npm test`: 7 files, 37 tests passed (API tests plus a Code 128 encoding test that decodes the generated bar pattern with an independent checker).
+- `npm test`: 8 files, 50 tests passed (API tests, a Code 128 encoding test that decodes the generated bar pattern with an independent checker, and fault-injection tests for rejection recovery).
+- Rejection recovery: a test store injects a failure at each write of a rejection (marker, order move, re-check move, final mark, replacement) and runs concurrent repairs, a repair racing a slow original request, and status changes landing mid-rejection. Removing each guard in turn (lease, post-move re-check, marker undo, duplicate-as-success) makes at least one of these tests fail.
+- Rejection recovery UI: the normal rejection flow was re-checked against the demo API; the "rejection in progress" and "replacement missing" states were rendered in the browser with substituted responses (they cannot be produced in demo mode without fault injection), including at a true 375 px width. A bug that hid sample-action error messages after a failed collect/reject/repair was found and fixed.
 - `npm run build`: API TypeScript compilation and Vite production build passed.
 - Browser walkthrough in demo mode: order with three investigations (two sharing a sample type) created three separate samples; partial collection kept the order awaiting collection; the generic status endpoint was refused; scanning/typing a sample ID opened the order; collecting the last sample moved the order to Collected. Rendered barcode bars matched the tested encoding.
 - Rejection walkthrough in demo mode: a collected sample was rejected from the Samples tab (category and reason required); the record stayed visible with its reason and replacement link, the order returned to awaiting collection, the replacement label printed with a recollection marker while the rejected label was withdrawn, and collecting the replacement moved the order back to Collected. Checked at a true 375 px width with the reject form open (no horizontal scroll).
@@ -33,7 +35,11 @@ This is not a production clinical system and not the complete clinic SaaS in the
 ## Known limitations of the sample milestone
 
 - A mistaken collection can only be handled by rejecting the sample and recollecting; there is no plain "undo collection".
-- If storage fails after a sample is rejected but before its replacement is created, that investigation has no active sample and the order cannot reach Collected; there is no in-app repair yet.
+- Rejection is not atomic across records. Guarded: a failure at any write leaves either nothing changed, a "rejection in progress" marker, or a rejected sample without its replacement; the repair action completes these, keeps the original reason/actor/time and creates at most one replacement. Remaining limits, stated precisely:
+  - A status change (manual collection step, auto-advance after a collection, or results submission) whose completeness check finished *before* the marker was written can still commit afterwards. If it lands while the rejection is moving the order back, the rejection moves it back again (bounded retries) or, if the order reached review/verified, removes its own marker and returns 409. If such a results submission lands after the rejection finished, the order can be in review with a rejected sample; repair will not change it. Returning the results for correction and then using "Return order to collection" recovers it.
+  - A "rejection in progress" marker blocks the order until the request finishes or a repair completes it after one minute. A request that takes longer than one minute can be completed by a repair in parallel; the steps are idempotent, so this does not create a second replacement.
+  - The guards rely on single-record conditional updates (status checks). The in-memory store is tested; MongoDB conditional updates are used the same way but are not integration-tested.
+  - Lease timing uses the server clock.
 - Rejection reasons are not yet reported or analysed (for example per collector or per category).
 - Labels are laid out for A4 cut-outs, not for a specific label printer or label stock.
 - If an order request fails part-way, unused sample records can remain without an order; they cannot be collected. A tracked order whose sample records are missing cannot reach Collected.
