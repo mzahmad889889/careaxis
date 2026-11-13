@@ -1,6 +1,8 @@
 import type { Express } from 'express';
 import { randomUUID } from 'node:crypto';
 import type { Store, Data } from './store.js';
+import type { Notifier } from './notifications.js';
+import { pendingSuggestion,completeSuggestion } from './clinical.js';
 
 // Pharmacy stock. No medicine list is built in: medicines are added by staff or imported from the
 // laboratory's own list. Money is handled in whole paisa internally to avoid rounding drift.
@@ -41,7 +43,12 @@ function parseMedicine(body:any){
  return Object.fromEntries(CREATE.map(k=>[k,validators[k](body[k])])) as {name:string;strength:string;form:string;price:number;stock:number;reorderLevel:number;expiry:string};
 }
 
-export function registerPharmacy(app:Express,store:Store,tenant:string,actorOf:()=>string){
+export function registerPharmacy(app:Express,store:Store,tenant:string,actorOf:()=>string,notifier?:Notifier){
+ // Pharmacists are told when a medicine drops to its reorder level (only when it crosses it).
+ const checkLow=async(before:Data,after:number)=>{
+  const level=before.reorderLevel||0;
+  if(notifier&&before.active&&level>0&&before.stock>level&&after<=level)await notifier.toRole('pharmacy',{type:'stock.low',params:{medicine:[before.name,before.strength].filter(Boolean).join(' '),stock:after},medicineId:before.id});
+ };
  const medicines=()=>store.list('medicines',tenant);
  const findMedicine=async(id:string)=>{const m=(await medicines()).find(x=>x.id===id);if(!m)fail('Medicine not found.',404);return m;};
  const move=(medicine:Data,type:string,from:number,to:number,reason:string,extra:object={})=>
@@ -100,6 +107,7 @@ export function registerPharmacy(app:Express,store:Store,tenant:string,actorOf:(
   const updated=await store.update('medicines',tenant,m.id,{stock:quantity,rev:rev+1,updatedAt:new Date().toISOString(),updatedBy:actor},undefined,rev);
   if(!updated)fail('This medicine was changed by someone else. Refresh and check the quantity before saving.',409);
   await move(m,'Adjustment',m.stock,quantity,reason);
+  await checkLow(m,quantity);
   res.json(updated);
  });
 
@@ -132,7 +140,7 @@ export function registerPharmacy(app:Express,store:Store,tenant:string,actorOf:(
  // Stock and the sale are separate records with no shared transaction: lines are taken one by one and
  // put back if a later line fails. The sale is saved only after every line succeeded.
  app.post('/api/pharmacy/sales',async(req,res)=>{const actor=actorOf();
-  const items=req.body?.items,patientId=req.body?.patientId;
+  const items=req.body?.items,patientId=req.body?.patientId,suggestionId=req.body?.suggestionId;
   if(!Array.isArray(items)||!items.length||items.length>50)fail('Add between 1 and 50 medicines to the sale.');
   const all=await medicines();
   for(const item of items){
@@ -146,6 +154,7 @@ export function registerPharmacy(app:Express,store:Store,tenant:string,actorOf:(
    if(!patient)fail('Choose a registered patient or leave the patient empty for a walk-in sale.');
    if(patient.archived)fail('This patient is archived. Restore the patient before making a sale.');
   }
+  const suggestion=await pendingSuggestion(store,tenant,suggestionId,'medicines',patient?.id??null);
   const taken:{before:Data;quantity:number}[]=[];
   try{
    for(const item of items){const r=await takeStock(item.medicineId,item.quantity);taken.push({before:r!.before,quantity:item.quantity});}
@@ -156,6 +165,8 @@ export function registerPharmacy(app:Express,store:Store,tenant:string,actorOf:(
   try{await store.add('pharmacySales',tenant,sale);}
   catch(e){for(const t of taken)await putBack(t.before.id,t.quantity);throw e;}
   for(const t of taken)await move(t.before,'Sale',t.before.stock,t.before.stock-t.quantity,'Sale '+sale.number,{saleId:id});
+  await completeSuggestion(store,tenant,suggestion,{saleId:id,saleNumber:sale.number},actor);
+  for(const t of taken)await checkLow(t.before,t.before.stock-t.quantity);
   res.status(201).json(sale);
  });
 }

@@ -1,6 +1,7 @@
 import type { Express } from 'express';
 import type { Store, Data } from './store.js';
 import { allSamplesCollected } from './samples.js';
+import type { Notifier } from './notifications.js';
 
 // Flags are derived only from limits the laboratory enters with each result.
 // No reference limits, units or defaults are supplied by the system.
@@ -47,7 +48,13 @@ function validateReason(input:unknown):string{
  return input.trim();
 }
 
-export function registerResults(app:Express,store:Store,tenant:string,actorOf:()=>string){
+export function registerResults(app:Express,store:Store,tenant:string,actorOf:()=>string,notifier?:Notifier){
+ // Tells the patient's doctor that results are ready for review or verified.
+ const tellDoctor=async(order:Data,type:'results.review'|'results.verified')=>{
+  if(!notifier)return;
+  const patient=(await store.list('patients',tenant)).find(p=>p.id===order.patientId);
+  await notifier.toDoctorOf(patient?.doctorId,{type,params:{patientName:order.patientName,orderNumber:order.number},patientId:order.patientId,orderId:order.id});
+ };
  const find=async(id:string)=>{const order=(await store.list('orders',tenant)).find(o=>o.id===id);if(!order)fail('Order not found.',404);return order;};
  const changed=()=>fail('This order changed. Refresh before continuing.',409);
  app.put('/api/orders/:id/results',async(req,res)=>{const actor=actorOf();
@@ -56,14 +63,14 @@ export function registerResults(app:Express,store:Store,tenant:string,actorOf:()
   if(order.sampleTracking&&!(await allSamplesCollected(store,tenant,order)))fail('Every investigation needs a collected sample that has not been rejected before results can be submitted.',409);
   const results=validateResults(req.body?.results,order),at=new Date().toISOString();
   const updated=await store.update('orders',tenant,order.id,{results,status:'Review',submittedAt:at,submittedBy:actor,history:[...order.history,{status:'Review',at,actor}]},'Processing');
-  if(!updated)changed();res.json(updated);
+  if(!updated)changed();await tellDoctor(updated!,'results.review');res.json(updated);
  });
  app.post('/api/orders/:id/verify',async(req,res)=>{const actor=actorOf();
   const order=await find(String(req.params.id));
   if(order.status!=='Review'||!order.results?.length)fail('Only submitted results awaiting review can be verified.',409);
   const at=new Date().toISOString();
   const updated=await store.update('orders',tenant,order.id,{status:'Verified',verifiedAt:at,verifiedBy:actor,history:[...order.history,{status:'Verified',at,actor}]},'Review');
-  if(!updated)changed();res.json(updated);
+  if(!updated)changed();await tellDoctor(updated!,'results.verified');res.json(updated);
  });
  // Review -> Processing. The submitted values are kept in the history event so the
  // correction leaves an audit trail; they also stay on the order to prefill re-entry.

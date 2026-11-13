@@ -72,6 +72,17 @@ Implemented as described in the README. Known limits:
 - Fixed during checks: the web request helper sent DELETE as GET (delete returned 404); dialogs without a form element did not focus their first field.
 - Known limits: sessions are kept in server memory, so a redeploy or restart signs everyone out; when two people edit the same patient at once the last save wins; delete checks for records and then deletes in two steps, so an order created in that instant could be left without its patient; MongoDB is not covered by integration tests.
 
+## Patient record, doctor suggestions, notifications, dark mode and Urdu (13 November 2026)
+
+- Patient record page with lab history and results, pharmacy history and suggestions; role-shaped data from `GET /api/patients/:id/record`.
+- Doctor suggestions (`suggestions` records, one per tests/medicines part) completed by a lab order or sale created from them; cancel by the doctor.
+- In-app notifications stored per recipient as a type plus parameters, so the text follows the reader's language.
+- Dark theme (system, light, dark) and a full Urdu interface with right-to-left layout.
+- Verification: `npm test` 17 files, 109 tests passed (8 new: suggestions, scoping, completion, cancel, record price hiding, assignment/results/low-stock notifications, read isolation); `tsc` clean; `npm run build` passed.
+- Browser checks (demo mode, local only): doctor suggests a test and a medicine from the record; lab assistant gets the notification, creates the order from the suggestion, and it shows Done; pharmacist dispenses from the suggestion (sale prefilled); Urdu with right-to-left on sign-in, record, notifications and every main page with no script errors; light/dark switch; 375 px phone width in Urdu.
+- Fixed during checks: renaming local variables that would have hidden the translate function; dropdown options whose stored value would have become the Urdu word; language switch defined after the sign-in screen's early return.
+- Known limits: the Urdu wording is machine-written by the developer and needs review by an Urdu speaker; dates use the English format; most server validation messages are English; notifications arrive within about a minute (polling, no push); two people creating an order from the same suggestion at the same instant could both succeed (only one is linked).
+
 ## Remaining / roadmap
 
 - Rejection reporting, label-printer templates, configurable organization/report identity and analyzer integrations.

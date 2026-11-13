@@ -1,10 +1,11 @@
 import React,{useCallback,useEffect,useState} from 'react';
 import {api,Icon,Dialog,Empty,PageHeader,Tabs,money,date,todayISO,useCan} from './ui.jsx';
+import {t} from './i18n.js';
 
 const PAYMENT_METHODS=['Cash','Card','Bank transfer','Mobile wallet','Other'];
 const EXPENSE_CATEGORIES=['Rent','Salaries','Supplies','Utilities','Maintenance','Marketing','Other'];
 const monthStart=()=>todayISO().slice(0,8)+'01';
-const sourceLabel=t=>t==='order'?'Lab order':'Pharmacy sale';
+const sourceLabel=tx=>tx==='order'?t('Lab order'):t('Pharmacy sale');
 
 function PaymentDialog({bill,onClose,onSaved}){
  const [amount,setAmount]=useState(String(bill.due)),[method,setMethod]=useState('Cash'),[noteText,setNote]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -13,16 +14,16 @@ function PaymentDialog({bill,onClose,onSaved}){
   try{onSaved(await api('payments',{sourceType:bill.sourceType,sourceId:bill.id,amount:Number(amount),method,note:noteText}));}
   catch(err){setError(err.message);}finally{setBusy(false);}
  };
- return <Dialog title="Record payment" description={`${sourceLabel(bill.sourceType)} ${bill.number}${bill.patientName?' · '+bill.patientName:''}`} onClose={onClose} busy={busy}>
+ return <Dialog title={t('Record payment')} description={`${sourceLabel(bill.sourceType)} ${bill.number}${bill.patientName?' · '+bill.patientName:''}`} onClose={onClose} busy={busy}>
   <form className="form" onSubmit={submit}>
-   <dl className="facts"><div><dt>Bill total</dt><dd>{money(bill.total)}</dd></div><div><dt>Due</dt><dd><strong>{money(bill.due)}</strong></dd></div></dl>
+   <dl className="facts"><div><dt>{t('Bill total')}</dt><dd>{money(bill.total)}</dd></div><div><dt>{t('Due')}</dt><dd><strong>{money(bill.due)}</strong></dd></div></dl>
    <div className="form-row">
-    <label>Amount (Rs.)<input type="number" min="0.01" step="0.01" max={bill.due} required autoFocus value={amount} onChange={e=>setAmount(e.target.value)}/></label>
-    <label>Method<select value={method} onChange={e=>setMethod(e.target.value)}>{PAYMENT_METHODS.map(m=><option key={m}>{m}</option>)}</select></label>
+    <label>{t('Amount (Rs.)')}<input type="number" min="0.01" step="0.01" max={bill.due} required autoFocus value={amount} onChange={e=>setAmount(e.target.value)}/></label>
+    <label>{t('Method')}<select value={method} onChange={e=>setMethod(e.target.value)}>{PAYMENT_METHODS.map(m=><option key={m} value={m}>{t(m)}</option>)}</select></label>
    </div>
-   <label>Note <span className="optional">Optional</span><input maxLength={200} value={noteText} onChange={e=>setNote(e.target.value)}/></label>
+   <label>{t('Note')} <span className="optional">{t('Optional')}</span><input maxLength={200} value={noteText} onChange={e=>setNote(e.target.value)}/></label>
    {error&&<div className="error" role="alert">{error}</div>}
-   <div className="form-actions"><button type="button" className="secondary" onClick={onClose} disabled={busy}>Cancel</button><button className="primary" disabled={busy||!(Number(amount)>0)||Number(amount)>bill.due}>{busy?'Saving…':'Record payment'}</button></div>
+   <div className="form-actions"><button type="button" className="secondary" onClick={onClose} disabled={busy}>{t('Cancel')}</button><button className="primary" disabled={busy||!(Number(amount)>0)||Number(amount)>bill.due}>{busy?t('Saving…'):t('Record payment')}</button></div>
   </form>
  </Dialog>;
 }
@@ -32,10 +33,10 @@ function VoidDialog({title,description,path,onClose,onSaved}){
  const submit=async e=>{e.preventDefault();setBusy(true);setError('');try{onSaved(await api(path,{reason}));}catch(err){setError(err.message);}finally{setBusy(false);}};
  return <Dialog title={title} description={description} onClose={onClose} busy={busy}>
   <form className="form" onSubmit={submit}>
-   <p className="hint">Voided records stay in the list for audit and no longer count in totals.</p>
-   <label>Reason<input required minLength={2} maxLength={200} autoFocus value={reason} onChange={e=>setReason(e.target.value)}/></label>
+   <p className="hint">{t('Voided records stay in the list for audit and no longer count in totals.')}</p>
+   <label>{t('Reason')}<input required minLength={2} maxLength={200} autoFocus value={reason} onChange={e=>setReason(e.target.value)}/></label>
    {error&&<div className="error" role="alert">{error}</div>}
-   <div className="form-actions"><button type="button" className="secondary" onClick={onClose} disabled={busy}>Cancel</button><button className="danger" disabled={busy||reason.trim().length<2}>{busy?'Voiding…':'Void'}</button></div>
+   <div className="form-actions"><button type="button" className="secondary" onClick={onClose} disabled={busy}>{t('Cancel')}</button><button className="danger" disabled={busy||reason.trim().length<2}>{busy?t('Voiding…'):t('Void')}</button></div>
   </form>
  </Dialog>;
 }
@@ -47,19 +48,19 @@ function ExpenseDialog({onClose,onSaved}){
   setBusy(true);setError('');
   try{onSaved(await api('expenses',{...f,amount:Number(f.amount)}));}catch(err){setError(err.message);}finally{setBusy(false);}
  };
- return <Dialog title="Add expense" onClose={onClose} dirty={dirty} busy={busy}>
+ return <Dialog title={t('Add expense')} onClose={onClose} dirty={dirty} busy={busy}>
   <form className="form" onChange={()=>setDirty(true)} onSubmit={submit}>
    <div className="form-row">
-    <label>Date<input name="date" type="date" required defaultValue={todayISO()} max={todayISO()}/></label>
-    <label>Category<select name="category" required defaultValue=""><option value="" disabled>Choose</option>{EXPENSE_CATEGORIES.map(c=><option key={c}>{c}</option>)}</select></label>
+    <label>{t('Date')}<input name="date" type="date" required defaultValue={todayISO()} max={todayISO()}/></label>
+    <label>{t('Category')}<select name="category" required defaultValue=""><option value="" disabled>{t('Choose')}</option>{EXPENSE_CATEGORIES.map(c=><option key={c} value={c}>{t(c)}</option>)}</select></label>
    </div>
-   <label>Description<input name="description" required minLength={2} maxLength={200} autoComplete="off"/></label>
+   <label>{t('Description')}<input name="description" required minLength={2} maxLength={200} autoComplete="off"/></label>
    <div className="form-row">
-    <label>Amount (Rs.)<input name="amount" type="number" min="0.01" step="0.01" required/></label>
-    <label>Paid by<select name="method" defaultValue="Cash">{PAYMENT_METHODS.map(m=><option key={m}>{m}</option>)}</select></label>
+    <label>{t('Amount (Rs.)')}<input name="amount" type="number" min="0.01" step="0.01" required/></label>
+    <label>{t('Paid by')}<select name="method" defaultValue="Cash">{PAYMENT_METHODS.map(m=><option key={m} value={m}>{t(m)}</option>)}</select></label>
    </div>
    {error&&<div className="error" role="alert">{error}</div>}
-   <div className="form-actions"><button type="button" className="secondary" onClick={onClose} disabled={busy}>Cancel</button><button className="primary" disabled={busy}>{busy?'Saving…':'Add expense'}</button></div>
+   <div className="form-actions"><button type="button" className="secondary" onClick={onClose} disabled={busy}>{t('Cancel')}</button><button className="primary" disabled={busy}>{busy?t('Saving…'):t('Add expense')}</button></div>
   </form>
  </Dialog>;
 }
@@ -78,32 +79,32 @@ function SummaryTab({onPay,refreshKey}){
  },[from,to,refreshKey]);
  return <>
   <div className="toolbar card range-bar">
-   <div className="segmented" role="group" aria-label="Date range">{[['today','Today'],['month','This month'],['custom','Custom']].map(([k,t])=><button key={k} aria-pressed={preset===k} className={preset===k?'active':''} onClick={()=>choose(k)}>{t}</button>)}</div>
-   {preset==='custom'&&<div className="range-inputs"><label>From<input type="date" value={from} max={to} onChange={e=>setFrom(e.target.value)}/></label><label>To<input type="date" value={to} min={from} max={todayISO()} onChange={e=>setTo(e.target.value)}/></label></div>}
+   <div className="segmented" role="group" aria-label={t('Date range')}>{[['today',t('Today')],['month',t('This month')],['custom',t('Custom')]].map(([k,tx])=><button key={k} aria-pressed={preset===k} className={preset===k?'active':''} onClick={()=>choose(k)}>{tx}</button>)}</div>
+   {preset==='custom'&&<div className="range-inputs"><label>{t('From')}<input type="date" value={from} max={to} onChange={e=>setFrom(e.target.value)}/></label><label>{t('To')}<input type="date" value={to} min={from} max={todayISO()} onChange={e=>setTo(e.target.value)}/></label></div>}
   </div>
   {error&&<div className="error" role="alert">{error}</div>}
-  {!data?!error&&<p className="muted" role="status">Loading…</p>:<>
+  {!data?!error&&<p className="muted" role="status">{t('Loading…')}</p>:<>
    <div className="kpis">
-    <div className="kpi"><span>Billed</span><strong>{money(data.income.total)}</strong><small>Lab {money(data.income.lab)} · Pharmacy {money(data.income.pharmacy)}</small></div>
-    <div className="kpi"><span>Received</span><strong>{money(data.received.total)}</strong><small>Payments recorded in range</small></div>
-    <div className="kpi"><span>Expenses</span><strong>{money(data.expenses.total)}</strong><small>Recorded in range</small></div>
-    <div className="kpi"><span>Net cash</span><strong className={data.net<0?'neg':''}>{money(data.net)}</strong><small>Received − expenses</small></div>
-    <div className="kpi warn"><span>Amounts due</span><strong>{money(data.outstanding.total)}</strong><small>All unpaid bills, any date</small></div>
+    <div className="kpi"><span>{t('Billed')}</span><strong>{money(data.income.total)}</strong><small>{t('Lab {lab} · Pharmacy {pharmacy}',{lab:money(data.income.lab),pharmacy:money(data.income.pharmacy)})}</small></div>
+    <div className="kpi"><span>{t('Received')}</span><strong>{money(data.received.total)}</strong><small>{t('Payments recorded in range')}</small></div>
+    <div className="kpi"><span>{t('Expenses')}</span><strong>{money(data.expenses.total)}</strong><small>{t('Recorded in range')}</small></div>
+    <div className="kpi"><span>{t('Net cash')}</span><strong className={data.net<0?'neg':''}>{money(data.net)}</strong><small>{t('Received − expenses')}</small></div>
+    <div className="kpi warn"><span>{t('Amounts due')}</span><strong>{money(data.outstanding.total)}</strong><small>{t('All unpaid bills, any date')}</small></div>
    </div>
    <div className="grid-2">
-    <Breakdown title="Received by method" values={data.received.byMethod} empty="No payments in this range."/>
-    <Breakdown title="Expenses by category" values={data.expenses.byCategory} empty="No expenses in this range."/>
+    <Breakdown title={t('Received by method')} values={data.received.byMethod} empty={t('No payments in this range.')}/>
+    <Breakdown title={t('Expenses by category')} values={data.expenses.byCategory} empty={t('No expenses in this range.')}/>
    </div>
    <section className="card">
-    <div className="card-head"><h2 className="card-title">Amounts due</h2><span className="toolbar-note">Oldest first{data.outstanding.items.length===50?' · first 50 shown':''}</span></div>
-    {!data.outstanding.items.length?<p className="table-empty">Nothing is due. All bills are fully paid.</p>
-    :<div className="tablewrap"><table className="table"><thead><tr><th>Bill</th><th>Type</th><th>Patient</th><th>Date</th><th className="num">Total</th><th className="num">Due</th><th><span className="sr-only">Actions</span></th></tr></thead>
-     <tbody>{data.outstanding.items.map(b=><tr key={b.sourceType+b.id}><td><strong className="mono">{b.number}</strong></td><td>{sourceLabel(b.sourceType)}</td><td>{b.patientName||<span className="muted">Walk-in</span>}</td><td className="nowrap">{date(b.createdAt)}</td><td className="num">{money(b.total)}</td><td className="num"><strong>{money(b.due)}</strong></td><td className="row-actions">{onPay&&<button className="ghost strong" onClick={()=>onPay(b)}>Record payment</button>}</td></tr>)}</tbody></table></div>}
+    <div className="card-head"><h2 className="card-title">{t('Amounts due')}</h2><span className="toolbar-note">{t('Oldest first')}{data.outstanding.items.length===50?' · '+t('first 50 shown'):''}</span></div>
+    {!data.outstanding.items.length?<p className="table-empty">{t('Nothing is due. All bills are fully paid.')}</p>
+    :<div className="tablewrap"><table className="table"><thead><tr><th>{t('Bill')}</th><th>{t('Type')}</th><th>{t('Patient')}</th><th>{t('Date')}</th><th className="num">{t('Total')}</th><th className="num">{t('Due')}</th><th><span className="sr-only">{t('Actions')}</span></th></tr></thead>
+     <tbody>{data.outstanding.items.map(b=><tr key={b.sourceType+b.id}><td><strong className="mono">{b.number}</strong></td><td>{sourceLabel(b.sourceType)}</td><td>{b.patientName||<span className="muted">{t('Walk-in')}</span>}</td><td className="nowrap">{date(b.createdAt)}</td><td className="num">{money(b.total)}</td><td className="num"><strong>{money(b.due)}</strong></td><td className="row-actions">{onPay&&<button className="ghost strong" onClick={()=>onPay(b)}>{t('Record payment')}</button>}</td></tr>)}</tbody></table></div>}
    </section>
    <section className="card">
-    <div className="card-head"><h2 className="card-title">Daily totals</h2></div>
-    {!data.daily.length?<p className="table-empty">No activity in this range.</p>
-    :<div className="tablewrap"><table className="table compact"><thead><tr><th>Date</th><th className="num">Billed</th><th className="num">Received</th><th className="num">Expenses</th><th className="num">Net cash</th></tr></thead>
+    <div className="card-head"><h2 className="card-title">{t('Daily totals')}</h2></div>
+    {!data.daily.length?<p className="table-empty">{t('No activity in this range.')}</p>
+    :<div className="tablewrap"><table className="table compact"><thead><tr><th>{t('Date')}</th><th className="num">{t('Billed')}</th><th className="num">{t('Received')}</th><th className="num">{t('Expenses')}</th><th className="num">{t('Net cash')}</th></tr></thead>
      <tbody>{data.daily.map(d=><tr key={d.date}><td className="nowrap">{d.date}</td><td className="num">{money(d.income)}</td><td className="num">{money(d.received)}</td><td className="num">{money(d.expenses)}</td><td className={'num '+(d.received-d.expenses<0?'neg':'')}>{money(d.received-d.expenses)}</td></tr>)}</tbody></table></div>}
    </section>
   </>}
@@ -115,16 +116,16 @@ function RecordsTab({kind,refreshKey,onVoid,onAdd}){
  useEffect(()=>{api(kind).then(setRows).catch(e=>setError(e.message));},[kind,refreshKey]);
  const payments=kind==='payments';
  return <section className="card">
-  {onAdd&&<div className="card-head"><h2 className="card-title">Expenses</h2><button className="primary" onClick={onAdd}><Icon name="plus" size={16}/>Add expense</button></div>}
+  {onAdd&&<div className="card-head"><h2 className="card-title">{t('Expenses')}</h2><button className="primary" onClick={onAdd}><Icon name="plus" size={16}/>{t('Add expense')}</button></div>}
   {error&&<div className="error" role="alert">{error}</div>}
-  {!rows?<p className="muted pad" role="status">Loading…</p>:!rows.length?<Empty icon="wallet" title={payments?'No payments yet':'No expenses yet'} detail={payments?'Payments recorded from Amounts due or at a pharmacy sale appear here.':'Record rent, salaries, supplies and other costs here.'} action={onAdd?'Add expense':undefined} onAction={onAdd}/>
-  :<div className="tablewrap"><table className="table"><thead><tr><th>Date</th>{payments?<><th>Bill</th><th>Patient</th></>:<><th>Category</th><th>Description</th></>}<th>Method</th><th className="num">Amount</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
+  {!rows?<p className="muted pad" role="status">{t('Loading…')}</p>:!rows.length?<Empty icon="wallet" title={payments?t('No payments yet'):t('No expenses yet')} detail={payments?t('Payments recorded from Amounts due or at a pharmacy sale appear here.'):t('Record rent, salaries, supplies and other costs here.')} action={onAdd?t('Add expense'):undefined} onAction={onAdd}/>
+  :<div className="tablewrap"><table className="table"><thead><tr><th>{t('Date')}</th>{payments?<><th>{t('Bill')}</th><th>{t('Patient')}</th></>:<><th>{t('Category')}</th><th>{t('Description')}</th></>}<th>{t('Method')}</th><th className="num">{t('Amount')}</th><th>{t('Status')}</th><th><span className="sr-only">{t('Actions')}</span></th></tr></thead>
    <tbody>{rows.map(r=><tr key={r.id} className={r.status==='Voided'?'inactive':''}>
     <td className="nowrap">{payments?date(r.at):r.date}</td>
-    {payments?<><td><span className="mono">{r.sourceNumber}</span><span className="sub">{sourceLabel(r.sourceType)}</span></td><td>{r.patientName||<span className="muted">Walk-in</span>}</td></>:<><td>{r.category}</td><td>{r.description}</td></>}
-    <td>{r.method}</td><td className="num">{money(r.amount)}</td>
-    <td>{r.status==='Voided'?<span className="badge badge-neutral" title={r.voidReason}>Voided</span>:<span className="badge badge-success">Recorded</span>}{r.status==='Voided'&&<span className="sub">{r.voidReason}</span>}</td>
-    <td className="row-actions">{r.status==='Recorded'&&onVoid&&<button className="ghost" onClick={()=>onVoid(r)}>Void</button>}</td>
+    {payments?<><td><span className="mono">{r.sourceNumber}</span><span className="sub">{sourceLabel(r.sourceType)}</span></td><td>{r.patientName||<span className="muted">{t('Walk-in')}</span>}</td></>:<><td>{t(r.category)}</td><td>{r.description}</td></>}
+    <td>{t(r.method)}</td><td className="num">{money(r.amount)}</td>
+    <td>{r.status==='Voided'?<span className="badge badge-neutral" title={r.voidReason}>{t('Voided')}</span>:<span className="badge badge-success">{t('Recorded')}</span>}{r.status==='Voided'&&<span className="sub">{r.voidReason}</span>}</td>
+    <td className="row-actions">{r.status==='Recorded'&&onVoid&&<button className="ghost" onClick={()=>onVoid(r)}>{t('Void')}</button>}</td>
    </tr>)}</tbody></table></div>}
  </section>;
 }
@@ -135,13 +136,13 @@ export default function AccountingPage({notify,tab='summary',onTab:setTab}){
  const shown=tabs.some(([k])=>k===tab)?tab:tabs[0]?.[0];
  const changed=useCallback(msg=>{setKey(k=>k+1);notify(msg);},[notify]);
  return <>
-  <PageHeader title="Accounting" description="Billing from lab orders and pharmacy sales, payments received, and expenses."/>
-  <Tabs label="Accounting sections" value={shown} onChange={setTab} tabs={tabs}/>
+  <PageHeader title={t('Accounting')} description={t('Billing from lab orders and pharmacy sales, payments received, and expenses.')}/>
+  <Tabs label={t('Accounting sections')} value={shown} onChange={setTab} tabs={tabs.map(([k,l])=>[k,t(l)])}/>
   {shown==='summary'&&<SummaryTab refreshKey={key} onPay={can('payments.record')?setPaying:undefined}/>}
   {shown==='payments'&&<RecordsTab kind="payments" refreshKey={key} onVoid={can('payments.void')?r=>setVoiding({kind:'payments',record:r}):undefined}/>}
   {shown==='expenses'&&<RecordsTab kind="expenses" refreshKey={key} onVoid={r=>setVoiding({kind:'expenses',record:r})} onAdd={()=>setAddingExpense(true)}/>}
-  {paying&&<PaymentDialog bill={paying} onClose={()=>setPaying(null)} onSaved={p=>{setPaying(null);changed(`${money(p.amount)} received for ${p.sourceNumber}.`);}}/>}
-  {voiding&&<VoidDialog title={voiding.kind==='payments'?'Void payment':'Void expense'} description={`${money(voiding.record.amount)} · ${voiding.kind==='payments'?voiding.record.sourceNumber:voiding.record.description}`} path={`${voiding.kind}/${voiding.record.id}/void`} onClose={()=>setVoiding(null)} onSaved={()=>{setVoiding(null);changed(voiding.kind==='payments'?'Payment voided. The amount is due again.':'Expense voided.');}}/>}
-  {addingExpense&&<ExpenseDialog onClose={()=>setAddingExpense(false)} onSaved={e=>{setAddingExpense(false);changed(`Expense of ${money(e.amount)} added.`);}}/>}
+  {paying&&<PaymentDialog bill={paying} onClose={()=>setPaying(null)} onSaved={p=>{setPaying(null);changed(t('{amount} received for {number}.',{amount:money(p.amount),number:p.sourceNumber}));}}/>}
+  {voiding&&<VoidDialog title={voiding.kind==='payments'?t('Void payment'):t('Void expense')} description={`${money(voiding.record.amount)} · ${voiding.kind==='payments'?voiding.record.sourceNumber:voiding.record.description}`} path={`${voiding.kind}/${voiding.record.id}/void`} onClose={()=>setVoiding(null)} onSaved={()=>{setVoiding(null);changed(voiding.kind==='payments'?t('Payment voided. The amount is due again.'):t('Expense voided.'));}}/>}
+  {addingExpense&&<ExpenseDialog onClose={()=>setAddingExpense(false)} onSaved={e=>{setAddingExpense(false);changed(t('Expense of {amount} added.',{amount:money(e.amount)}));}}/>}
  </>;
 }

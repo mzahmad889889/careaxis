@@ -9,7 +9,8 @@ const wrong={email:'admin@example.test',password:'wrong-password'};
 const failTenTimes=async(app:any,forwardedFor:string)=>{for(let i=0;i<10;i++)expect((await request(app).post('/api/login').set('X-Forwarded-For',forwardedFor).send(wrong)).status).toBe(401);};
 const loginStatus=async(app:any,forwardedFor:string,body:object=wrong)=>(await request(app).post('/api/login').set('X-Forwarded-For',forwardedFor).send(body)).status;
 
-describe('login throttling behind a reverse proxy',()=>{
+// Each failed login runs the password hash (timing protection), so these many-login tests get more time.
+describe('login throttling behind a reverse proxy',{timeout:30_000},()=>{
  it('throttles each visitor separately when one proxy hop is trusted',async()=>{
   const app=createApp(new MemoryStore(),{...base,trustProxy:1});
   await failTenTimes(app,'198.51.100.7');

@@ -10,14 +10,14 @@ export const ROLE_LABELS:Record<Role,string>={admin:'Administrator',reception:'R
 const ALL=['patients.view','patients.edit','patients.delete','doctors.view','doctors.manage','catalog.view','catalog.manage',
  'orders.view','orders.create','orders.process','samples.collect','samples.reject','results.enter','results.review',
  'medicines.view','medicines.manage','sales.view','sales.create','payments.view','payments.record','payments.void',
- 'expenses.manage','accounting.view','users.manage'] as const;
+ 'expenses.manage','accounting.view','users.manage','suggestions.create','suggestions.view'] as const;
 export type Capability=typeof ALL[number];
 export const CAPABILITIES:Record<Role,readonly Capability[]>={
  admin:ALL,
- reception:['patients.view','patients.edit','doctors.view','catalog.view','orders.view','orders.create','samples.collect','payments.view','payments.record'],
- lab:['patients.view','doctors.view','catalog.view','orders.view','orders.create','orders.process','samples.collect','samples.reject','results.enter'],
- doctor:['patients.view','doctors.view','catalog.view','orders.view','results.review'],
- pharmacy:['patients.view','doctors.view','medicines.view','medicines.manage','sales.view','sales.create','payments.view','payments.record'],
+ reception:['patients.view','patients.edit','doctors.view','catalog.view','orders.view','orders.create','samples.collect','payments.view','payments.record','suggestions.view'],
+ lab:['patients.view','doctors.view','catalog.view','orders.view','orders.create','orders.process','samples.collect','samples.reject','results.enter','suggestions.view'],
+ doctor:['patients.view','doctors.view','catalog.view','orders.view','results.review','medicines.view','suggestions.view','suggestions.create'],
+ pharmacy:['patients.view','doctors.view','medicines.view','medicines.manage','sales.view','sales.create','payments.view','payments.record','suggestions.view'],
  accounts:['patients.view','doctors.view','orders.view','sales.view','payments.view','payments.record','payments.void','expenses.manage','accounting.view'],
 };
 export const can=(user:SessionUser,cap:Capability)=>CAPABILITIES[user.role].includes(cap);
@@ -27,6 +27,9 @@ const R=(method:string,pattern:string,cap:Capability|null):[string,RegExp,Capabi
 const ID='[^/]+';
 export const ROUTE_RULES:[string,RegExp,Capability|null][]=[
  R('GET','me',null),R('POST','me/password',null),R('POST','logout',null),
+ R('GET','notifications',null),R('POST','notifications/read',null),
+ R('GET',`patients/${ID}/record`,'patients.view'),R('POST',`patients/${ID}/suggestions`,'suggestions.create'),
+ R('GET','suggestions','suggestions.view'),R('POST',`suggestions/${ID}/cancel`,'suggestions.create'),
  R('GET','patients',          'patients.view'),
  R('POST','patients',         'patients.edit'),R('PUT',`patients/${ID}`,'patients.edit'),R('PATCH',`patients/${ID}`,'patients.edit'),
  R('DELETE',`patients/${ID}`, 'patients.delete'),R('POST',`patients/${ID}/(archive|restore)`,'patients.delete'),

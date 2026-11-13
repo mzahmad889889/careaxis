@@ -9,6 +9,8 @@ import { parsePatient } from './patients.js';
 import { registerPharmacy } from './pharmacy.js';
 import { registerAccounting } from './accounting.js';
 import { registerUsers,verifyPassword,hashPassword,validPassword,sessionUserOf } from './users.js';
+import { createNotifier,registerNotifications } from './notifications.js';
+import { registerClinical,pendingSuggestion,completeSuggestion } from './clinical.js';
 import { CAPABILITIES,ROLE_LABELS,can,currentActor,currentUser,requiredCapability,runAs,type SessionUser } from './access.js';
 function fail(message:string,status=400):never{throw Object.assign(new Error(message),{status});}
 const fail409=(message:string):never=>fail(message,409);
@@ -82,6 +84,11 @@ export function createApp(store:Store=new MemoryStore(),config:Config={email:'',
 
  // Doctors see only patients assigned to them, and those patients' orders.
  const doctorPatientIds=async()=>{const u=currentUser();if(u.role!=='doctor')return null;return new Set((await store.list('patients',tenant)).filter(p=>p.doctorId&&p.doctorId===u.doctorId).map(p=>p.id as string));};
+ // The same scoping for one patient's record, suggestions and edits.
+ app.use('/api/patients/:id',async(req,res,next)=>{
+  const mine=await doctorPatientIds();if(!mine||mine.has(String(req.params.id))){next();return;}
+  res.status(404).json({error:'Patient not found.'});
+ });
  app.use('/api/orders/:id',async(req,res,next)=>{
   const mine=await doctorPatientIds();if(!mine){next();return;}
   const order=(await store.list('orders',tenant)).find(o=>o.id===req.params.id);
@@ -89,12 +96,15 @@ export function createApp(store:Store=new MemoryStore(),config:Config={email:'',
   next();
  });
 
- const actorOf=currentActor;
+ const actorOf=currentActor,notifier=createNotifier(store,tenant);
+ const assigned=(patient:Data)=>notifier.toDoctorOf(patient.doctorId,{type:'patient.assigned',params:{patientName:patient.name,mrn:patient.mrn},patientId:patient.id});
+ registerNotifications(app,store,tenant);
+ registerClinical(app,store,tenant,notifier,doctorPatientIds);
  registerUsers(app,store,tenant,config.email,revokeSessions);
  registerCatalog(app,store,tenant,actorOf);
  registerSamples(app,store,tenant,actorOf);
  registerDoctors(app,store,tenant,actorOf);
- registerPharmacy(app,store,tenant,actorOf);
+ registerPharmacy(app,store,tenant,actorOf,notifier);
  registerAccounting(app,store,tenant,actorOf);
 
  const strip=({dedupe,...p}:Data)=>p;
@@ -113,6 +123,7 @@ export function createApp(store:Store=new MemoryStore(),config:Config={email:'',
   await checkDuplicates(fields);
   const id=randomUUID();
   const patient=await store.add('patients',tenant,{id,mrn:'CA-'+id.slice(0,8).toUpperCase(),...fields,doctorId,createdAt:new Date().toISOString(),createdBy:currentActor(),...(fields.phone?{dedupe:fields.name.toLowerCase()+':'+fields.phone}:{})});
+  if(patient.doctorId)await assigned(patient);
   res.status(201).json(strip(patient));
  });
  // Edits every registration field except the MR number and registration date; each change is recorded.
@@ -128,6 +139,7 @@ export function createApp(store:Store=new MemoryStore(),config:Config={email:'',
   if(!Object.keys(changes).length){res.json(strip(patient));return;}
   const at=new Date().toISOString(),actor=currentActor();
   const updated=await store.update('patients',tenant,patient.id,{...next,dedupe:fields.phone?fields.name.toLowerCase()+':'+fields.phone:null,updatedAt:at,updatedBy:actor,history:[...(patient.history||[]),{at,actor,changes}]});
+  if(updated?.doctorId&&changes.doctorId)await assigned(updated);
   res.json(strip(updated!));
  });
  // Only the assigned doctor changes here (used by the quick "Assign doctor" action).
@@ -136,7 +148,9 @@ export function createApp(store:Store=new MemoryStore(),config:Config={email:'',
   if(Object.keys(body).length!==1||!('doctorId' in body)){res.status(400).json({error:'Only the assigned doctor can be changed.'});return;}
   const patient=await findPatient(String(req.params.id));
   const doctorId=await resolveDoctorId(store,tenant,body.doctorId);
-  res.json(strip((await store.update('patients',tenant,patient.id,{doctorId,doctorAssignedAt:new Date().toISOString(),updatedBy:currentActor()}))!));
+  const updated=(await store.update('patients',tenant,patient.id,{doctorId,doctorAssignedAt:new Date().toISOString(),updatedBy:currentActor()}))!;
+  if(doctorId&&doctorId!==patient.doctorId)await assigned(updated);
+  res.json(strip(updated));
  });
  // Permanent delete only for patients registered by mistake: no lab orders, pharmacy sales or payments.
  // Patients with records are archived instead, so medical and accounting history is kept.
@@ -160,15 +174,18 @@ export function createApp(store:Store=new MemoryStore(),config:Config={email:'',
 
  app.get('/api/orders',async(_req,res)=>{const mine=await doctorPatientIds();res.json((await store.list('orders',tenant)).filter(o=>!mine||mine.has(o.patientId)));});
  app.post('/api/orders',async(req,res)=>{
-  const {patientId,testIds}=req.body||{},patient=(await store.list('patients',tenant)).find(p=>p.id===patientId);
+  const {patientId,testIds,suggestionId}=req.body||{},patient=(await store.list('patients',tenant)).find(p=>p.id===patientId);
   if(!patient||!Array.isArray(testIds)||!testIds.length||testIds.length>20||new Set(testIds).size!==testIds.length||testIds.some(id=>typeof id!=='string')){res.status(400).json({error:'Select an existing patient and valid, distinct tests.'});return;}
   if(patient.archived){res.status(400).json({error:'This patient is archived. Restore the patient before creating an order.'});return;}
   // Orders keep a snapshot of each test (name, sample, price…) taken from the current catalog.
+  const suggestion=await pendingSuggestion(store,tenant,suggestionId,'tests',patient.id);
   const resolved=await orderableTests(store,tenant,testIds);if(!resolved.tests){res.status(400).json({error:resolved.error});return;}
   const tests=resolved.tests,id=randomUUID(),at=new Date().toISOString();
   // Samples are created first: if this request fails part-way, unused samples point at an order that does not exist and cannot be collected.
   const sampleIds=await createSamples(store,tenant,id,tests,at);
-  res.status(201).json(await store.add('orders',tenant,{id,number:'LAB-'+id.slice(0,8).toUpperCase(),patientId,patientName:patient.name,tests,total:tests.reduce((s,t)=>s+t.price,0),status:'Ordered',createdAt:at,sampleTracking:true,sampleIds,history:[{status:'Ordered',at,actor:currentActor()}]}));
+  const order=await store.add('orders',tenant,{id,number:'LAB-'+id.slice(0,8).toUpperCase(),patientId,patientName:patient.name,tests,total:tests.reduce((s,t)=>s+t.price,0),status:'Ordered',createdAt:at,sampleTracking:true,sampleIds,...(suggestion?{suggestionId:suggestion.id}:{}),history:[{status:'Ordered',at,actor:currentActor()}]});
+  await completeSuggestion(store,tenant,suggestion,{orderId:order.id,orderNumber:order.number},currentActor());
+  res.status(201).json(order);
  });
  app.patch('/api/orders/:id',async(req,res)=>{
   const order=(await store.list('orders',tenant)).find(o=>o.id===req.params.id);if(!order){res.status(404).json({error:'Order not found.'});return;}
@@ -179,6 +196,6 @@ export function createApp(store:Store=new MemoryStore(),config:Config={email:'',
   const updated=await store.update('orders',tenant,order.id,{status:req.body.status,history:[...order.history,{status:req.body.status,at:new Date().toISOString(),actor:currentActor()}]},order.status);
   if(!updated){res.status(409).json({error:'This order changed. Refresh before continuing.'});return;}res.json(updated);
  });
- registerResults(app,store,tenant,actorOf);
+ registerResults(app,store,tenant,actorOf,notifier);
  app.use((error:any,_req:express.Request,res:express.Response,_next:express.NextFunction)=>{res.status(error.status||500).json({error:error.status?error.message:'An unexpected error occurred.'});});return app;
 }
