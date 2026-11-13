@@ -1,0 +1,58 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
+// Who is making the current request, and what each role may do. The server enforces these
+// permissions on every route; hiding buttons in the web app is only a convenience.
+export type SessionUser={id:string;name:string;email:string;role:Role;doctorId:string|null;owner:boolean};
+export const ROLES=['admin','reception','lab','doctor','pharmacy','accounts'] as const;
+export type Role=typeof ROLES[number];
+export const ROLE_LABELS:Record<Role,string>={admin:'Administrator',reception:'Receptionist',lab:'Lab assistant',doctor:'Doctor',pharmacy:'Pharmacist',accounts:'Accountant'};
+
+const ALL=['patients.view','patients.edit','patients.delete','doctors.view','doctors.manage','catalog.view','catalog.manage',
+ 'orders.view','orders.create','orders.process','samples.collect','samples.reject','results.enter','results.review',
+ 'medicines.view','medicines.manage','sales.view','sales.create','payments.view','payments.record','payments.void',
+ 'expenses.manage','accounting.view','users.manage'] as const;
+export type Capability=typeof ALL[number];
+export const CAPABILITIES:Record<Role,readonly Capability[]>={
+ admin:ALL,
+ reception:['patients.view','patients.edit','doctors.view','catalog.view','orders.view','orders.create','samples.collect','payments.view','payments.record'],
+ lab:['patients.view','doctors.view','catalog.view','orders.view','orders.create','orders.process','samples.collect','samples.reject','results.enter'],
+ doctor:['patients.view','doctors.view','catalog.view','orders.view','results.review'],
+ pharmacy:['patients.view','doctors.view','medicines.view','medicines.manage','sales.view','sales.create','payments.view','payments.record'],
+ accounts:['patients.view','doctors.view','orders.view','sales.view','payments.view','payments.record','payments.void','expenses.manage','accounting.view'],
+};
+export const can=(user:SessionUser,cap:Capability)=>CAPABILITIES[user.role].includes(cap);
+
+// Route → required capability. Routes not listed here are administrator-only.
+const R=(method:string,pattern:string,cap:Capability|null):[string,RegExp,Capability|null]=>[method,new RegExp('^/api/'+pattern+'$'),cap];
+const ID='[^/]+';
+export const ROUTE_RULES:[string,RegExp,Capability|null][]=[
+ R('GET','me',null),R('POST','me/password',null),R('POST','logout',null),
+ R('GET','patients',          'patients.view'),
+ R('POST','patients',         'patients.edit'),R('PUT',`patients/${ID}`,'patients.edit'),R('PATCH',`patients/${ID}`,'patients.edit'),
+ R('DELETE',`patients/${ID}`, 'patients.delete'),R('POST',`patients/${ID}/(archive|restore)`,'patients.delete'),
+ R('GET','doctors','doctors.view'),R('POST','doctors','doctors.manage'),R('PATCH',`doctors/${ID}`,'doctors.manage'),
+ R('GET','catalog','catalog.view'),R('POST','catalog','catalog.manage'),R('PATCH',`catalog/${ID}`,'catalog.manage'),
+ R('GET','orders','orders.view'),R('POST','orders','orders.create'),R('PATCH',`orders/${ID}`,'orders.process'),
+ R('GET',`orders/${ID}/samples`,'orders.view'),
+ R('GET',`samples/${ID}`,'samples.collect'),R('POST',`samples/${ID}/collect`,'samples.collect'),
+ R('POST',`samples/${ID}/(reject|replacement)`,'samples.reject'),
+ R('PUT',`orders/${ID}/results`,'results.enter'),R('POST',`orders/${ID}/(verify|return)`,'results.review'),
+ R('GET','medicines','medicines.view'),R('GET',`medicines/${ID}/movements`,'medicines.view'),
+ R('POST','medicines','medicines.manage'),R('POST','medicines/import','medicines.manage'),R('PATCH',`medicines/${ID}`,'medicines.manage'),R('PUT',`medicines/${ID}/stock`,'medicines.manage'),
+ R('GET','pharmacy/sales','sales.view'),R('POST','pharmacy/sales','sales.create'),
+ R('GET','payments','payments.view'),R('POST','payments','payments.record'),R('POST',`payments/${ID}/void`,'payments.void'),
+ R('GET','expenses','expenses.manage'),R('POST','expenses','expenses.manage'),R('POST',`expenses/${ID}/void`,'expenses.manage'),
+ R('GET','accounting/summary','accounting.view'),
+];
+/** The capability a request needs, undefined when no rule matches (then only administrators may proceed). */
+export function requiredCapability(method:string,path:string):Capability|null|undefined{
+ const m=method==='HEAD'?'GET':method;
+ const rule=ROUTE_RULES.find(([rm,re])=>rm===m&&re.test(path));
+ return rule?rule[2]:undefined;
+}
+
+const context=new AsyncLocalStorage<SessionUser>();
+export const runAs=<T>(user:SessionUser,fn:()=>T)=>context.run(user,fn);
+export function currentUser():SessionUser{const u=context.getStore();if(!u)throw new Error('No signed-in user for this request.');return u;}
+/** Email recorded on everything the current user does. */
+export const currentActor=()=>currentUser().email;

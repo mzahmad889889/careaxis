@@ -41,28 +41,28 @@ function parseMedicine(body:any){
  return Object.fromEntries(CREATE.map(k=>[k,validators[k](body[k])])) as {name:string;strength:string;form:string;price:number;stock:number;reorderLevel:number;expiry:string};
 }
 
-export function registerPharmacy(app:Express,store:Store,tenant:string,actor:string){
+export function registerPharmacy(app:Express,store:Store,tenant:string,actorOf:()=>string){
  const medicines=()=>store.list('medicines',tenant);
  const findMedicine=async(id:string)=>{const m=(await medicines()).find(x=>x.id===id);if(!m)fail('Medicine not found.',404);return m;};
  const move=(medicine:Data,type:string,from:number,to:number,reason:string,extra:object={})=>
-  store.add('stockMovements',tenant,{id:randomUUID(),medicineId:medicine.id,type,from,to,change:to-from,reason,at:new Date().toISOString(),actor,...extra});
+  store.add('stockMovements',tenant,{id:randomUUID(),medicineId:medicine.id,type,from,to,change:to-from,reason,at:new Date().toISOString(),actor:actorOf(),...extra});
  const create=async(m:ReturnType<typeof parseMedicine>)=>{
   const at=new Date().toISOString();
-  const record=await store.add('medicines',tenant,{id:randomUUID(),...m,active:true,rev:0,createdAt:at,updatedAt:at,updatedBy:actor});
+  const record=await store.add('medicines',tenant,{id:randomUUID(),...m,active:true,rev:0,createdAt:at,updatedAt:at,updatedBy:actorOf()});
   await move(record,'Opening stock',0,m.stock,'Added to catalog');
   return record;
  };
 
- app.get('/api/medicines',async(_req,res)=>{res.json((await medicines()).sort((a,b)=>String(a.name).localeCompare(String(b.name))||String(a.strength).localeCompare(String(b.strength))));});
+ app.get('/api/medicines',async(_req,res)=>{const actor=actorOf();res.json((await medicines()).sort((a,b)=>String(a.name).localeCompare(String(b.name))||String(a.strength).localeCompare(String(b.strength))));});
 
- app.post('/api/medicines',async(req,res)=>{
+ app.post('/api/medicines',async(req,res)=>{const actor=actorOf();
   const m=parseMedicine(req.body);
   if((await medicines()).some(x=>key(x as any)===key(m)))fail('This medicine (same name, strength and form) is already in stock. Edit its quantity instead.',409);
   res.status(201).json(await create(m));
  });
 
  // Imports up to 100 rows per request; the web app sends larger lists in batches.
- app.post('/api/medicines/import',async(req,res)=>{
+ app.post('/api/medicines/import',async(req,res)=>{const actor=actorOf();
   const rows=req.body?.rows;
   if(!Array.isArray(rows)||!rows.length||rows.length>100)fail('Send between 1 and 100 rows per import request.');
   const existing=new Set((await medicines()).map(x=>key(x as any)));
@@ -75,7 +75,7 @@ export function registerPharmacy(app:Express,store:Store,tenant:string,actor:str
   res.json({created,skipped,errors});
  });
 
- app.patch('/api/medicines/:id',async(req,res)=>{
+ app.patch('/api/medicines/:id',async(req,res)=>{const actor=actorOf();
   const body=req.body&&typeof req.body==='object'?req.body:{};
   const keys=Object.keys(body);
   if(!keys.length)fail('Send at least one field to change.');
@@ -90,7 +90,7 @@ export function registerPharmacy(app:Express,store:Store,tenant:string,actor:str
  });
 
  // Sets the counted quantity. With expectedRev (the revision the user saw), a concurrent change is refused.
- app.put('/api/medicines/:id/stock',async(req,res)=>{
+ app.put('/api/medicines/:id/stock',async(req,res)=>{const actor=actorOf();
   const quantity=validators.stock(req.body?.quantity);
   const reason=text('Reason',2,200)(req.body?.reason);
   const seen=req.body?.expectedRev;
@@ -103,7 +103,7 @@ export function registerPharmacy(app:Express,store:Store,tenant:string,actor:str
   res.json(updated);
  });
 
- app.get('/api/medicines/:id/movements',async(req,res)=>{
+ app.get('/api/medicines/:id/movements',async(req,res)=>{const actor=actorOf();
   const m=await findMedicine(String(req.params.id));
   res.json((await store.list('stockMovements',tenant)).filter(x=>x.medicineId===m.id).sort((a,b)=>String(a.at).localeCompare(String(b.at))));
  });
@@ -127,11 +127,11 @@ export function registerPharmacy(app:Express,store:Store,tenant:string,actor:str
   }
  };
 
- app.get('/api/pharmacy/sales',async(_req,res)=>{res.json((await store.list('pharmacySales',tenant)).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))));});
+ app.get('/api/pharmacy/sales',async(_req,res)=>{const actor=actorOf();res.json((await store.list('pharmacySales',tenant)).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))));});
 
  // Stock and the sale are separate records with no shared transaction: lines are taken one by one and
  // put back if a later line fails. The sale is saved only after every line succeeded.
- app.post('/api/pharmacy/sales',async(req,res)=>{
+ app.post('/api/pharmacy/sales',async(req,res)=>{const actor=actorOf();
   const items=req.body?.items,patientId=req.body?.patientId;
   if(!Array.isArray(items)||!items.length||items.length>50)fail('Add between 1 and 50 medicines to the sale.');
   const all=await medicines();
@@ -144,6 +144,7 @@ export function registerPharmacy(app:Express,store:Store,tenant:string,actor:str
   if(patientId!==undefined&&patientId!==null&&patientId!==''){
    patient=(await store.list('patients',tenant)).find(p=>p.id===patientId);
    if(!patient)fail('Choose a registered patient or leave the patient empty for a walk-in sale.');
+   if(patient.archived)fail('This patient is archived. Restore the patient before making a sale.');
   }
   const taken:{before:Data;quantity:number}[]=[];
   try{

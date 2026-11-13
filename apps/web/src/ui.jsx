@@ -41,7 +41,7 @@ export function Dialog({title,description,children,onClose,dirty=false,busy=fals
  // form's first editable field instead so staff can type straight away.
  useEffect(()=>{
   const el=ref.current;el.showModal();
-  el.querySelector(':scope > form :is(input:not([type=hidden]):not([readonly]):not([disabled]),select:not([disabled]),textarea:not([disabled]))')?.focus();
+  el.querySelector(':scope > :is(form,.form) :is(input:not([type=hidden]):not([readonly]):not([disabled]),select:not([disabled]),textarea:not([disabled]))')?.focus();
   return()=>el.close();
  },[]);
  const close=()=>{if(busy)return;if(dirty)setConfirm(true);else onClose();};
@@ -52,7 +52,8 @@ export function Dialog({title,description,children,onClose,dirty=false,busy=fals
 }
 
 export async function api(path,body,method='POST'){
- const r=await fetch('/api/'+path,{credentials:'same-origin',...(body!==undefined?{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
+ // GET when there is no body unless a method is given (DELETE has no body).
+ const r=await fetch('/api/'+path,{credentials:'same-origin',...(body!==undefined?{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:method!=='POST'?{method}:{})});
  const contentType=r.headers.get('content-type')||'';let data=null;
  if(contentType.includes('application/json')){try{data=await r.json();}catch{data=null;}}
  else {const text=(await r.text()).trim();if(text&&!text.startsWith('<'))data={message:text.slice(0,240)};}
@@ -75,3 +76,8 @@ export function ageText(p){
  if(m)return plural(m,'month')+(d&&m<3?` ${plural(d,'day')}`:'');
  return plural(d,'day');
 }
+
+// Permission check for the signed-in user, provided by App. The server enforces the same rules;
+// screens use this only to hide actions the user cannot take.
+export const CanContext=React.createContext(()=>true);
+export const useCan=()=>React.useContext(CanContext);

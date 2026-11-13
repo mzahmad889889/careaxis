@@ -49,10 +49,10 @@ export async function orderableTests(store:Store,tenant:string,testIds:string[])
  return {tests:tests.map(t=>snapshotOf(t!))};
 }
 
-export function registerCatalog(app:Express,store:Store,tenant:string,actor:string){
- app.get('/api/catalog',async(_req,res)=>{res.json((await store.list('catalog',tenant)).sort(byName));});
+export function registerCatalog(app:Express,store:Store,tenant:string,actorOf:()=>string){
+ app.get('/api/catalog',async(_req,res)=>{const actor=actorOf();res.json((await store.list('catalog',tenant)).sort(byName));});
 
- app.post('/api/catalog',async(req,res)=>{
+ app.post('/api/catalog',async(req,res)=>{const actor=actorOf();
   const body=req.body&&typeof req.body==='object'?req.body:{};
   const unknown=Object.keys(body).filter(k=>k!=='code'&&!(EDITABLE as readonly string[]).includes(k));
   if(unknown.length)fail(`Unknown fields: ${unknown.join(', ')}.`);
@@ -67,7 +67,7 @@ export function registerCatalog(app:Express,store:Store,tenant:string,actor:stri
   catch(e:any){if(e.status===409)fail('A test with this code already exists. Codes cannot be reused.',409);throw e;}
  });
 
- app.patch('/api/catalog/:id',async(req,res)=>{
+ app.patch('/api/catalog/:id',async(req,res)=>{const actor=actorOf();
   const body=req.body&&typeof req.body==='object'?req.body:{};
   const keys=Object.keys(body);
   if(!keys.length)fail('Send at least one field to change.');

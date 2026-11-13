@@ -24,16 +24,16 @@ const validDate=(v:unknown,label:string)=>{
  return v;
 };
 
-export function registerAccounting(app:Express,store:Store,tenant:string,actor:string){
+export function registerAccounting(app:Express,store:Store,tenant:string,actorOf:()=>string){
  const sources=async()=>({orders:await store.list('orders',tenant),sales:await store.list('pharmacySales',tenant)});
  const payments=async()=>store.list('payments',tenant);
  const paidPaisa=(list:Data[],type:string,id:string)=>list.filter(p=>p.status==='Recorded'&&p.sourceType===type&&p.sourceId===id).reduce((s,p)=>s+toPaisa(p.amount),0);
 
- app.get('/api/payments',async(_req,res)=>{res.json((await payments()).sort((a,b)=>String(b.at).localeCompare(String(a.at))));});
+ app.get('/api/payments',async(_req,res)=>{const actor=actorOf();res.json((await payments()).sort((a,b)=>String(b.at).localeCompare(String(a.at))));});
 
  // Checks the amount due when the payment is recorded. Two payments entered at the same instant
  // for the same bill could together exceed it; void one if that happens.
- app.post('/api/payments',async(req,res)=>{
+ app.post('/api/payments',async(req,res)=>{const actor=actorOf();
   const b=req.body||{};
   const sourceType=choice(b.sourceType,['order','sale'],'bill type');
   const amount=amountOf(b.amount),method=choice(b.method,PAYMENT_METHODS,'payment method'),memo=note(b.note,'Note',0,200);
@@ -45,7 +45,7 @@ export function registerAccounting(app:Express,store:Store,tenant:string,actor:s
   res.status(201).json(await store.add('payments',tenant,{id:randomUUID(),sourceType,sourceId:source.id,sourceNumber:source.number,patientName:source.patientName??null,amount,method,note:memo,status:'Recorded',at:new Date().toISOString(),actor}));
  });
 
- const voidRoute=(kind:string,label:string)=>app.post(`/api/${kind}/:id/void`,async(req,res)=>{
+ const voidRoute=(kind:string,label:string)=>app.post(`/api/${kind}/:id/void`,async(req,res)=>{const actor=actorOf();
   const reason=note(req.body?.reason,'Reason',2,200);
   const record=(await store.list(kind,tenant)).find(x=>x.id===String(req.params.id));
   if(!record)fail(`${label} not found.`,404);
@@ -55,8 +55,8 @@ export function registerAccounting(app:Express,store:Store,tenant:string,actor:s
  });
  voidRoute('payments','Payment');
 
- app.get('/api/expenses',async(_req,res)=>{res.json((await store.list('expenses',tenant)).sort((a,b)=>String(b.date).localeCompare(String(a.date))||String(b.at).localeCompare(String(a.at))));});
- app.post('/api/expenses',async(req,res)=>{
+ app.get('/api/expenses',async(_req,res)=>{const actor=actorOf();res.json((await store.list('expenses',tenant)).sort((a,b)=>String(b.date).localeCompare(String(a.date))||String(b.at).localeCompare(String(a.at))));});
+ app.post('/api/expenses',async(req,res)=>{const actor=actorOf();
   const b=req.body||{};
   const expense={date:validDate(b.date,'Date'),category:choice(b.category,EXPENSE_CATEGORIES,'category'),description:note(b.description,'Description',2,200),amount:amountOf(b.amount),method:choice(b.method,PAYMENT_METHODS,'payment method')};
   res.status(201).json(await store.add('expenses',tenant,{id:randomUUID(),...expense,status:'Recorded',at:new Date().toISOString(),actor}));
@@ -64,7 +64,7 @@ export function registerAccounting(app:Express,store:Store,tenant:string,actor:s
  voidRoute('expenses','Expense');
 
  // from/to are calendar dates in the viewer's time zone; tzOffset is the browser's getTimezoneOffset().
- app.get('/api/accounting/summary',async(req,res)=>{
+ app.get('/api/accounting/summary',async(req,res)=>{const actor=actorOf();
   const from=validDate(req.query.from,'From'),to=validDate(req.query.to,'To');
   const tzOffset=req.query.tzOffset===undefined?0:Number(req.query.tzOffset);
   if(!Number.isInteger(tzOffset)||tzOffset<-840||tzOffset>840)fail('tzOffset must be minutes between -840 and 840.');

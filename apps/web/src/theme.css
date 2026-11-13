@@ -470,3 +470,18 @@ label>:is(input,select,textarea,.password-field){margin-top:6px}
 label>:is(small,.hint,.field-error,.check-label){display:flex;margin-top:4px}
 .inline-select,.check-label,.choice,.range-inputs label,.addon{display:flex}
 .inline-select>select,.range-inputs label>input,.addon>input,.check-label>input,.choice>input{margin-top:0}
+
+/* Users: role picker */
+.role-picker{border:1px solid var(--border);border-radius:var(--radius);padding:10px;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px}
+.role-picker legend{font-weight:600;font-size:13px;padding:0 4px;color:var(--text-2)}
+.role-option{display:flex!important;flex-direction:row!important;gap:10px;align-items:flex-start;padding:10px;border:1px solid var(--border);border-radius:var(--radius-sm);cursor:pointer;background:var(--surface)}
+.role-option:hover{border-color:var(--border-strong)}
+.role-option.chosen{border-color:var(--primary);background:var(--primary-soft)}
+.role-option input{width:auto!important;flex:0 0 auto;margin:3px 0 0;accent-color:var(--primary)}
+.role-option span{display:flex;flex-direction:column;gap:2px}
+.role-option strong{font-size:14px;color:var(--text)}
+.role-option small{font-size:12px;color:var(--muted);font-weight:400;line-height:1.4}
+.small-link{background:none;border:0;padding:0;color:var(--primary);font:inherit;font-size:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+.small-link:hover{color:var(--primary-hover)}
+.danger-text{color:var(--danger)!important}
+.danger-text:hover{background:var(--danger-soft)!important}

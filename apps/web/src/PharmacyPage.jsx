@@ -1,5 +1,5 @@
 import React,{useEffect,useMemo,useState} from 'react';
-import {api,Icon,Dialog,Empty,PageHeader,Tabs,money,date} from './ui.jsx';
+import {api,Icon,Dialog,Empty,PageHeader,Tabs,money,date,useCan} from './ui.jsx';
 
 const FORMS=['Tablet','Capsule','Syrup','Suspension','Injection','Infusion','Cream','Ointment','Gel','Drops','Inhaler','Sachet','Suppository','Other'];
 const ADJUST_REASONS=['Physical count','New stock received','Damaged or expired removed','Returned to supplier','Correction'];
@@ -148,33 +148,34 @@ function MovementsDialog({medicine,onClose}){
 }
 
 function StockTab({medicines,onSaved,onImported,startImport,onImportClosed}){
+ const manage=useCan()('medicines.manage');
  const [query,setQuery]=useState(''),[filter,setFilter]=useState('all'),[editing,setEditing]=useState(null),[setting,setSetting]=useState(null),[history,setHistory]=useState(null),[importing,setImporting]=useState(!!startImport),[busyId,setBusyId]=useState(''),[error,setError]=useState('');
  const q=query.trim().toLowerCase();
  const shown=medicines.filter(m=>(filter==='all'?m.active:filter==='low'?isLow(m):!m.active)&&label(m).toLowerCase().includes(q));
  const low=medicines.filter(isLow).length;
  const toggle=async m=>{setBusyId(m.id);setError('');try{onSaved(await api('medicines/'+m.id,{active:!m.active},'PATCH'),m.active?`${m.name} hidden from sales.`:`${m.name} available again.`);}catch(e){setError(e.message);}finally{setBusyId('');}};
  return <>
-  <div className="page-subactions"><button className="secondary" onClick={()=>setImporting(true)}><Icon name="upload" size={16}/>Import CSV</button><button className="primary" onClick={()=>setEditing('new')}><Icon name="plus" size={16}/>Add medicine</button></div>
+  {manage&&<div className="page-subactions"><button className="secondary" onClick={()=>setImporting(true)}><Icon name="upload" size={16}/>Import CSV</button><button className="primary" onClick={()=>setEditing('new')}><Icon name="plus" size={16}/>Add medicine</button></div>}
   {error&&<div className="error" role="alert">{error}</div>}
   <section className="card">
    <div className="toolbar">
     <div className="search"><Icon name="search" size={16}/><input aria-label="Search medicines" placeholder="Search by name, strength or form" value={query} onChange={e=>setQuery(e.target.value)}/></div>
     <div className="segmented" role="group" aria-label="Filter medicines">{[['all','In use'],['low',`Low stock (${low})`],['inactive','Inactive']].map(([k,t])=><button key={k} aria-pressed={filter===k} className={filter===k?'active':''} onClick={()=>setFilter(k)}>{t}</button>)}</div>
    </div>
-   {!medicines.length?<Empty icon="pill" title="No medicines yet" detail="Import your pharmacy’s medicine list from a CSV file, or add medicines one by one." action="Import CSV" onAction={()=>setImporting(true)}/>
+   {!medicines.length?<Empty icon="pill" title="No medicines yet" detail={manage?'Import your pharmacy’s medicine list from a CSV file, or add medicines one by one.':'The pharmacist adds medicines to stock.'} action={manage?'Import CSV':undefined} onAction={()=>setImporting(true)}/>
    :<div className="tablewrap"><table className="table"><thead><tr><th>Medicine</th><th>Form</th><th className="num">Price</th><th className="num">In stock</th><th className="num">Reorder at</th><th>Expiry</th><th><span className="sr-only">Actions</span></th></tr></thead>
     <tbody>{shown.map(m=><tr key={m.id} className={m.active?'':'inactive'}>
      <td><strong>{m.name}</strong>{m.strength&&<span className="sub">{m.strength}</span>}</td>
      <td>{m.form}</td><td className="num">{money(m.price)}</td>
      <td className="num"><span className={isLow(m)?'stock-low':''}>{m.stock}</span>{isLow(m)&&<span className="badge badge-warning" style={{marginLeft:8}}>Low</span>}</td>
      <td className="num muted">{m.reorderLevel||'—'}</td><td className="nowrap">{m.expiry||<span className="muted">—</span>}</td>
-     <td className="row-actions"><button className="ghost strong" onClick={()=>setSetting(m)}>Set quantity</button><button className="ghost" onClick={()=>setEditing(m)}>Edit</button><button className="ghost" onClick={()=>setHistory(m)}>History</button><button className="ghost" disabled={busyId===m.id} onClick={()=>toggle(m)}>{m.active?'Deactivate':'Reactivate'}</button></td>
+     <td className="row-actions">{manage&&<><button className="ghost strong" onClick={()=>setSetting(m)}>Set quantity</button><button className="ghost" onClick={()=>setEditing(m)}>Edit</button></>}<button className="ghost" onClick={()=>setHistory(m)}>History</button>{manage&&<button className="ghost" disabled={busyId===m.id} onClick={()=>toggle(m)}>{m.active?'Deactivate':'Reactivate'}</button>}</td>
     </tr>)}</tbody></table>{!shown.length&&<p className="table-empty">No medicines in this view.</p>}</div>}
   </section>
   {editing&&<MedicineForm medicine={editing==='new'?null:editing} onClose={()=>setEditing(null)} onSaved={(m,msg)=>{setEditing(null);onSaved(m,msg);}}/>}
   {setting&&<QuantityDialog medicine={setting} onClose={()=>setSetting(null)} onSaved={(m,msg)=>{setSetting(null);onSaved(m,msg);}}/>}
   {history&&<MovementsDialog medicine={history} onClose={()=>setHistory(null)}/>}
-  {importing&&<ImportDialog onClose={()=>{setImporting(false);onImportClosed?.();}} onDone={onImported}/>}
+  {importing&&manage&&<ImportDialog onClose={()=>{setImporting(false);onImportClosed?.();}} onDone={onImported}/>}
  </>;
 }
 
@@ -252,12 +253,13 @@ function SalesTab({refreshKey}){
 }
 
 export default function PharmacyPage({medicines,patients,onMedicineSaved,onReload,notify,tab:routeTab='stock',onTab,presetPatient}){
- const [salesKey,setSalesKey]=useState(0);
- const tab=routeTab==='import'?'stock':routeTab,setTab=onTab;
+ const can=useCan(),[salesKey,setSalesKey]=useState(0);
+ const tabs=[can('medicines.view')&&['stock','Stock'],can('sales.create')&&['sell','Sell'],can('sales.view')&&['sales','Sales history']].filter(Boolean);
+ const wanted=routeTab==='import'?'stock':routeTab,tab=tabs.some(([k])=>k===wanted)?wanted:tabs[0]?.[0],setTab=onTab;
  const low=useMemo(()=>medicines.filter(isLow).length,[medicines]);
  return <>
   <PageHeader title="Pharmacy" description={`${medicines.filter(m=>m.active).length} medicines in use${low?` · ${low} at or below reorder level`:''}`}/>
-  <Tabs label="Pharmacy sections" value={tab} onChange={setTab} tabs={[['stock','Stock'],['sell','Sell'],['sales','Sales history']]}/>
+  <Tabs label="Pharmacy sections" value={tab} onChange={setTab} tabs={tabs}/>
   {tab==='stock'&&<StockTab key={routeTab} startImport={routeTab==='import'} onImportClosed={()=>onTab('stock')} medicines={medicines} onSaved={onMedicineSaved} onImported={n=>{onReload();if(n)notify(`${n} medicine${n!==1?'s':''} imported.`);}}/>}
   {tab==='sell'&&<SellTab key={presetPatient||'sell'} presetPatient={presetPatient} medicines={medicines} patients={patients} onSold={msg=>{onReload();setSalesKey(k=>k+1);notify(msg);}}/>}
   {tab==='sales'&&<SalesTab refreshKey={salesKey}/>}

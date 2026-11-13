@@ -63,10 +63,19 @@ Implemented as described in the README. Known limits:
 - Patients can be edited from All patients → Edit (every registration field except the MR number and registration date). Each edit records the changed fields, old and new values, the user and the time. Existing lab orders and reports keep the patient name they were created with. Two people saving the same patient at the same moment: the later save wins (both are in the change history).
 - Browser checks: registration with date of birth, duplicate-name warning, "same as phone" WhatsApp, CNIC formatting, next-step actions, every sidebar link, analytics, and 375 px width.
 
+## Users, roles and patient delete (13 November 2026)
+
+- Staff accounts with six roles and server-side permissions per route (routes without a rule are administrator-only). Doctor users get a linked doctor record and see only their assigned patients and orders. Actions record the signed-in user.
+- Patient delete only when the patient has no lab orders or pharmacy sales; otherwise archive and restore.
+- Verification: `npm test` 16 files, 101 tests passed (including role permissions, doctor scoping, session revocation on role/status/password changes, delete/archive/restore); `tsc` clean; `npm run build` passed.
+- Browser checks (demo mode, local only): add a Doctor user and see them in All doctors; lab assistant, pharmacist and doctor sign-ins show only their areas; Users page blocked for non-admins; archive a patient with an order, restore it, permanently delete an unused patient; change password; 375 px width of the Add user dialog.
+- Fixed during checks: the web request helper sent DELETE as GET (delete returned 404); dialogs without a form element did not focus their first field.
+- Known limits: sessions are kept in server memory, so a redeploy or restart signs everyone out; when two people edit the same patient at once the last save wins; delete checks for records and then deletes in two steps, so an order created in that instant could be left without its patient; MongoDB is not covered by integration tests.
+
 ## Remaining / roadmap
 
 - Rejection reporting, label-printer templates, configurable organization/report identity and analyzer integrations.
-- Multiple users, role-based permissions (for example separate collection, technician and pathologist roles), organization onboarding, branch controls and production-ready audit operations.
+- Finer roles (for example separate collection, technician and pathologist roles), organization onboarding, branch controls and production-ready audit operations.
 - Clinic OPD/appointments/EMR, pharmacy stock and dispensing, unified billing/ledger/refunds/cash closing, and employee/attendance/payroll features from the supplied brief.
 - Deployment hardening, backup/restore, MongoDB integration coverage, accessibility review and a production security review.
 

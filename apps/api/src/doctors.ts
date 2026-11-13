@@ -22,10 +22,10 @@ export async function resolveDoctorId(store:Store,tenant:string,value:unknown){
  return doctor.id as string;
 }
 
-export function registerDoctors(app:Express,store:Store,tenant:string,actor:string){
- app.get('/api/doctors',async(_req,res)=>{res.json((await store.list('doctors',tenant)).sort((a,b)=>String(a.name).localeCompare(String(b.name))));});
+export function registerDoctors(app:Express,store:Store,tenant:string,actorOf:()=>string){
+ app.get('/api/doctors',async(_req,res)=>{const actor=actorOf();res.json((await store.list('doctors',tenant)).sort((a,b)=>String(a.name).localeCompare(String(b.name))));});
 
- app.post('/api/doctors',async(req,res)=>{
+ app.post('/api/doctors',async(req,res)=>{const actor=actorOf();
   const body=req.body&&typeof req.body==='object'?req.body:{};
   const unknown=Object.keys(body).filter(k=>!(FIELDS as readonly string[]).includes(k)||k==='active');
   if(unknown.length)fail(`Unknown fields: ${unknown.join(', ')}.`);
@@ -35,7 +35,7 @@ export function registerDoctors(app:Express,store:Store,tenant:string,actor:stri
   res.status(201).json(await store.add('doctors',tenant,{id:randomUUID(),...doctor,active:true,createdAt:at,updatedAt:at,updatedBy:actor}));
  });
 
- app.patch('/api/doctors/:id',async(req,res)=>{
+ app.patch('/api/doctors/:id',async(req,res)=>{const actor=actorOf();
   const body=req.body&&typeof req.body==='object'?req.body:{};
   const keys=Object.keys(body);
   if(!keys.length)fail('Send at least one field to change.');

@@ -94,3 +94,28 @@ describe('editing a patient',()=>{
   expect((await request(app).put('/api/patients/'+p.id).send(base)).status).toBe(401);
  });
 });
+
+describe('deleting and archiving patients',()=>{
+ const del=(id:string)=>request(app).delete('/api/patients/'+id).set('Cookie',cookie);
+ const call=(p:string,b:object={})=>request(app).post('/api/'+p).set('Cookie',cookie).send(b);
+ it('permanently deletes a patient with no orders, sales or payments',async()=>{
+  const p=(await register(base)).body;
+  expect((await del(p.id)).status).toBe(200);
+  expect((await request(app).get('/api/patients').set('Cookie',cookie)).body.find((x:any)=>x.id===p.id)).toBeUndefined();
+  expect((await del(p.id)).status).toBe(404);
+ });
+
+ it('refuses to delete a patient with records, offers archive, and blocks new orders while archived',async()=>{
+  await call('catalog',{code:'demo-test',name:'Demo Test',department:'Demo',sample:'Demo sample',price:100,tat:'1 hour'});
+  const p=(await register(base)).body;
+  expect((await call('orders',{patientId:p.id,testIds:['demo-test']})).status).toBe(201);
+  const refused=await del(p.id);
+  expect(refused.status).toBe(409);
+  expect(refused.body.error).toMatch(/archive/i);
+  const archived=await call(`patients/${p.id}/archive`,{reason:'Duplicate registration'});
+  expect(archived.body).toMatchObject({archived:true,archivedBy:'admin@example.test',archiveReason:'Duplicate registration'});
+  expect((await call('orders',{patientId:p.id,testIds:['demo-test']})).status).toBe(400);
+  expect((await call(`patients/${p.id}/restore`)).body.archived).toBe(false);
+  expect((await call('orders',{patientId:p.id,testIds:['demo-test']})).status).toBe(201);
+ });
+});

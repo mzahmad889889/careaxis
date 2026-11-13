@@ -1,5 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {api,Icon,date} from './ui.jsx';
+import {api,Icon,date,useCan} from './ui.jsx';
 import {renderBarcode} from './barcode.js';
 
 export function Barcode({value,className}){
@@ -35,7 +35,7 @@ function printLabels(){
 
 // Operational categories only, matching the server list; they describe the specimen, not the patient.
 const REJECTION_CATEGORIES=['Insufficient volume','Wrong container','Labelling error','Damaged or leaking','Delayed transport','Other'];
-const canReject=status=>['Ordered','Collected','Processing'].includes(status);
+const canRejectAt=status=>['Ordered','Collected','Processing'].includes(status);
 
 function RejectForm({sample,order,busy,onCancel,onSubmit}){
  const [category,setCategory]=useState(''),[reason,setReason]=useState('');
@@ -49,6 +49,8 @@ function RejectForm({sample,order,busy,onCancel,onSubmit}){
 }
 
 export default function SampleSection({order,patient,demo,onOrderChanged}){
+ const can=useCan(),mayCollect=can('samples.collect'),mayReject=can('samples.reject');
+ const canReject=status=>mayReject&&canRejectAt(status);
  const [samples,setSamples]=useState(null),[error,setError]=useState(''),[confirming,setConfirming]=useState(''),[rejecting,setRejecting]=useState(''),[busy,setBusy]=useState('');
  // keepError: refresh the list after a failed action without hiding its message.
  const load=async(keepError=false)=>{if(!keepError)setError('');try{setSamples(await api('orders/'+order.id+'/samples'));}catch(e){setError(e.message);}};
@@ -100,15 +102,15 @@ export default function SampleSection({order,patient,demo,onOrderChanged}){
    <div className="sample-id">{s.status==='Rejected'||s.status==='Rejecting'?<span className="rejected-id">Label withdrawn</span>:<Barcode value={s.id} className="sample-barcode"/>}<span className="mono">{s.id}</span></div>
    <div className="sample-info"><strong>{s.testName}</strong><span>{s.sampleType}</span>{s.replaces&&<span>Recollection · attempt {s.attempt} · replaces <span className="mono">{s.replaces}</span></span>}</div>
    <div className="sample-state">
-    {s.status==='Rejecting'
+    {s.status==='Rejecting'&&mayReject
      ?<><span className="status-badge Rejected"><span/>Rejection in progress</span><small>{s.rejectionCategory}: {s.rejectionReason}</small><small>{date(s.rejectedAt)} · {s.rejectedBy}</small>
        <div className="replacement-missing" role="status"><small>If this does not finish (for example after a connection or server error), complete it here. It can be completed one minute after it started.</small>
         <button type="button" className="secondary" disabled={!!busy} onClick={()=>restore(s)}>{busy===s.id?'Completing…':'Complete rejection'}</button></div></>
-     :s.status==='Rejected'
+     :s.status==='Rejected'||s.status==='Rejecting'
      ?<><span className="status-badge Rejected"><span/>Rejected</span><small>{s.rejectionCategory}: {s.rejectionReason}</small><small>{date(s.rejectedAt)} · {s.rejectedBy}</small>
        {s.replacedBy&&(samples.some(x=>x.id===s.replacedBy)
         ?<><small>Replaced by <span className="mono">{s.replacedBy}</span></small>
-          {(order.status==='Collected'||order.status==='Processing')&&samples.find(x=>x.id===s.replacedBy)?.status==='Pending'&&
+          {mayReject&&(order.status==='Collected'||order.status==='Processing')&&samples.find(x=>x.id===s.replacedBy)?.status==='Pending'&&
            <div className="replacement-missing" role="alert"><small>The replacement has not been collected, but the order is {order.status.toLowerCase()}.</small><button type="button" className="secondary" disabled={!!busy} onClick={()=>restore(s)}>{busy===s.id?'Updating…':'Return order to collection'}</button></div>}</>
         :<div className="replacement-missing" role="alert"><small>Replacement <span className="mono">{s.replacedBy}</span> was not created.</small>
           {canReject(order.status)
@@ -118,7 +120,7 @@ export default function SampleSection({order,patient,demo,onOrderChanged}){
       ?rejecting===s.id
        ?<RejectForm sample={s} order={order} busy={busy===s.id} onCancel={()=>setRejecting('')} onSubmit={(category,reason)=>reject(s,category,reason)}/>
        :<><span className="status-badge Verified"><span/>Collected</span><small>{date(s.collectedAt)} · {s.collectedBy}</small>{canReject(order.status)&&<button type="button" className="textbutton" disabled={!!busy} onClick={()=>{setRejecting(s.id);setConfirming('');setError('');}} aria-label={`Reject ${s.testName} sample ${s.id}`}>Reject sample</button>}</>
-      :order.status!=='Ordered'?<span className="status-badge"><span/>Not collected</span>
+      :order.status!=='Ordered'||!mayCollect?<span className="status-badge"><span/>Not collected</span>
       :confirming===s.id
        ?<div className="sample-confirm"><small>Confirm the container is labelled {s.id} and collected?</small><div><button type="button" className="secondary" disabled={!!busy} onClick={()=>setConfirming('')}>Cancel</button><button type="button" className="primary" disabled={!!busy} onClick={()=>collect(s)}>{busy===s.id?'Saving…':'Confirm collection'}</button></div></div>
        :<button type="button" className="primary" disabled={!!busy} onClick={()=>{setConfirming(s.id);setRejecting('');}} aria-label={`Mark ${s.testName} sample ${s.id} collected`}><Icon name="check" size={15}/>Mark collected</button>}

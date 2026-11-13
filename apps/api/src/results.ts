@@ -47,10 +47,10 @@ function validateReason(input:unknown):string{
  return input.trim();
 }
 
-export function registerResults(app:Express,store:Store,tenant:string,actor:string){
+export function registerResults(app:Express,store:Store,tenant:string,actorOf:()=>string){
  const find=async(id:string)=>{const order=(await store.list('orders',tenant)).find(o=>o.id===id);if(!order)fail('Order not found.',404);return order;};
  const changed=()=>fail('This order changed. Refresh before continuing.',409);
- app.put('/api/orders/:id/results',async(req,res)=>{
+ app.put('/api/orders/:id/results',async(req,res)=>{const actor=actorOf();
   const order=await find(String(req.params.id));
   if(order.status!=='Processing')fail('Results can only be submitted while an order is processing.',409);
   if(order.sampleTracking&&!(await allSamplesCollected(store,tenant,order)))fail('Every investigation needs a collected sample that has not been rejected before results can be submitted.',409);
@@ -58,7 +58,7 @@ export function registerResults(app:Express,store:Store,tenant:string,actor:stri
   const updated=await store.update('orders',tenant,order.id,{results,status:'Review',submittedAt:at,submittedBy:actor,history:[...order.history,{status:'Review',at,actor}]},'Processing');
   if(!updated)changed();res.json(updated);
  });
- app.post('/api/orders/:id/verify',async(req,res)=>{
+ app.post('/api/orders/:id/verify',async(req,res)=>{const actor=actorOf();
   const order=await find(String(req.params.id));
   if(order.status!=='Review'||!order.results?.length)fail('Only submitted results awaiting review can be verified.',409);
   const at=new Date().toISOString();
@@ -67,7 +67,7 @@ export function registerResults(app:Express,store:Store,tenant:string,actor:stri
  });
  // Review -> Processing. The submitted values are kept in the history event so the
  // correction leaves an audit trail; they also stay on the order to prefill re-entry.
- app.post('/api/orders/:id/return',async(req,res)=>{
+ app.post('/api/orders/:id/return',async(req,res)=>{const actor=actorOf();
   const order=await find(String(req.params.id));
   if(order.status!=='Review'||!order.results?.length)fail('Only submitted results awaiting review can be returned for correction.',409);
   const reason=validateReason(req.body?.reason),at=new Date().toISOString();

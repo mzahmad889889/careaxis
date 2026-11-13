@@ -136,7 +136,7 @@ async function completeRejection(store:Store,tenant:string,marked:Data,order:Dat
  return {rejected,replacement,created,order:current};
 }
 
-export function registerSamples(app:Express,store:Store,tenant:string,actor:string){
+export function registerSamples(app:Express,store:Store,tenant:string,actorOf:()=>string){
  const findOrder=async(id:string)=>(await store.list('orders',tenant)).find(o=>o.id===id);
  const findSample=async(raw:unknown)=>{
   const id=normalizeId(raw),sample=(await store.list('samples',tenant)).find(s=>s.id===id);
@@ -147,19 +147,19 @@ export function registerSamples(app:Express,store:Store,tenant:string,actor:stri
  };
  const summary=(o:Data)=>({id:o.id,number:o.number,patientName:o.patientName,status:o.status});
 
- app.get('/api/orders/:id/samples',async(req,res)=>{
+ app.get('/api/orders/:id/samples',async(req,res)=>{const actor=actorOf();
   const order=await findOrder(String(req.params.id));
   if(!order)fail('Order not found.',404);
   res.json(await samplesForOrder(store,tenant,order));
  });
 
- app.get('/api/samples/:sampleId',async(req,res)=>{
+ app.get('/api/samples/:sampleId',async(req,res)=>{const actor=actorOf();
   const {sample,order}=await findSample(req.params.sampleId);
   res.json({sample,order:summary(order)});
  });
 
  // The request body is ignored: only the signed-in actor and server time are recorded.
- app.post('/api/samples/:sampleId/collect',async(req,res)=>{
+ app.post('/api/samples/:sampleId/collect',async(req,res)=>{const actor=actorOf();
   const {sample,order}=await findSample(req.params.sampleId);
   if(!order.sampleTracking||order.status!=='Ordered')fail('This order is no longer awaiting sample collection.',409);
   if(sample.status==='Rejected')fail(`This sample was rejected. Collect the replacement sample ${sample.replacedBy} instead.`,409);
@@ -180,7 +180,7 @@ export function registerSamples(app:Express,store:Store,tenant:string,actor:stri
 
  // Rejects a collected sample and issues a replacement with a new ID. The rejected record keeps its
  // collection details; only server time and the signed-in actor are recorded with the rejection.
- app.post('/api/samples/:sampleId/reject',async(req,res)=>{
+ app.post('/api/samples/:sampleId/reject',async(req,res)=>{const actor=actorOf();
   const {category,reason}=validateRejection(req.body);
   const {sample,order}=await findSample(req.params.sampleId);
   if(!order.sampleTracking)fail('This order was created before sample tracking.',409);
@@ -204,7 +204,7 @@ export function registerSamples(app:Express,store:Store,tenant:string,actor:stri
  // Repair path for a rejection that a failure left unfinished. Idempotent and safe to call concurrently;
  // it keeps the original reason, actor and time, issues at most one replacement, and never changes an
  // order in review or verified.
- app.post('/api/samples/:sampleId/replacement',async(req,res)=>{
+ app.post('/api/samples/:sampleId/replacement',async(req,res)=>{const actor=actorOf();
   const {sample,order}=await findSample(req.params.sampleId);
   if(!order.sampleTracking)fail('This order was created before sample tracking.',409);
   if(sample.status==='Rejecting'){

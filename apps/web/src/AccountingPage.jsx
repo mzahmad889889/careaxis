@@ -1,5 +1,5 @@
 import React,{useCallback,useEffect,useState} from 'react';
-import {api,Icon,Dialog,Empty,PageHeader,Tabs,money,date,todayISO} from './ui.jsx';
+import {api,Icon,Dialog,Empty,PageHeader,Tabs,money,date,todayISO,useCan} from './ui.jsx';
 
 const PAYMENT_METHODS=['Cash','Card','Bank transfer','Mobile wallet','Other'];
 const EXPENSE_CATEGORIES=['Rent','Salaries','Supplies','Utilities','Maintenance','Marketing','Other'];
@@ -98,7 +98,7 @@ function SummaryTab({onPay,refreshKey}){
     <div className="card-head"><h2 className="card-title">Amounts due</h2><span className="toolbar-note">Oldest first{data.outstanding.items.length===50?' · first 50 shown':''}</span></div>
     {!data.outstanding.items.length?<p className="table-empty">Nothing is due. All bills are fully paid.</p>
     :<div className="tablewrap"><table className="table"><thead><tr><th>Bill</th><th>Type</th><th>Patient</th><th>Date</th><th className="num">Total</th><th className="num">Due</th><th><span className="sr-only">Actions</span></th></tr></thead>
-     <tbody>{data.outstanding.items.map(b=><tr key={b.sourceType+b.id}><td><strong className="mono">{b.number}</strong></td><td>{sourceLabel(b.sourceType)}</td><td>{b.patientName||<span className="muted">Walk-in</span>}</td><td className="nowrap">{date(b.createdAt)}</td><td className="num">{money(b.total)}</td><td className="num"><strong>{money(b.due)}</strong></td><td className="row-actions"><button className="ghost strong" onClick={()=>onPay(b)}>Record payment</button></td></tr>)}</tbody></table></div>}
+     <tbody>{data.outstanding.items.map(b=><tr key={b.sourceType+b.id}><td><strong className="mono">{b.number}</strong></td><td>{sourceLabel(b.sourceType)}</td><td>{b.patientName||<span className="muted">Walk-in</span>}</td><td className="nowrap">{date(b.createdAt)}</td><td className="num">{money(b.total)}</td><td className="num"><strong>{money(b.due)}</strong></td><td className="row-actions">{onPay&&<button className="ghost strong" onClick={()=>onPay(b)}>Record payment</button>}</td></tr>)}</tbody></table></div>}
    </section>
    <section className="card">
     <div className="card-head"><h2 className="card-title">Daily totals</h2></div>
@@ -124,20 +124,22 @@ function RecordsTab({kind,refreshKey,onVoid,onAdd}){
     {payments?<><td><span className="mono">{r.sourceNumber}</span><span className="sub">{sourceLabel(r.sourceType)}</span></td><td>{r.patientName||<span className="muted">Walk-in</span>}</td></>:<><td>{r.category}</td><td>{r.description}</td></>}
     <td>{r.method}</td><td className="num">{money(r.amount)}</td>
     <td>{r.status==='Voided'?<span className="badge badge-neutral" title={r.voidReason}>Voided</span>:<span className="badge badge-success">Recorded</span>}{r.status==='Voided'&&<span className="sub">{r.voidReason}</span>}</td>
-    <td className="row-actions">{r.status==='Recorded'&&<button className="ghost" onClick={()=>onVoid(r)}>Void</button>}</td>
+    <td className="row-actions">{r.status==='Recorded'&&onVoid&&<button className="ghost" onClick={()=>onVoid(r)}>Void</button>}</td>
    </tr>)}</tbody></table></div>}
  </section>;
 }
 
 export default function AccountingPage({notify,tab='summary',onTab:setTab}){
- const [key,setKey]=useState(0),[paying,setPaying]=useState(null),[voiding,setVoiding]=useState(null),[addingExpense,setAddingExpense]=useState(false);
+ const can=useCan(),[key,setKey]=useState(0),[paying,setPaying]=useState(null),[voiding,setVoiding]=useState(null),[addingExpense,setAddingExpense]=useState(false);
+ const tabs=[can('accounting.view')&&['summary','Summary'],can('payments.view')&&['payments','Payments'],can('expenses.manage')&&['expenses','Expenses']].filter(Boolean);
+ const shown=tabs.some(([k])=>k===tab)?tab:tabs[0]?.[0];
  const changed=useCallback(msg=>{setKey(k=>k+1);notify(msg);},[notify]);
  return <>
   <PageHeader title="Accounting" description="Billing from lab orders and pharmacy sales, payments received, and expenses."/>
-  <Tabs label="Accounting sections" value={tab} onChange={setTab} tabs={[['summary','Summary'],['payments','Payments'],['expenses','Expenses']]}/>
-  {tab==='summary'&&<SummaryTab refreshKey={key} onPay={setPaying}/>}
-  {tab==='payments'&&<RecordsTab kind="payments" refreshKey={key} onVoid={r=>setVoiding({kind:'payments',record:r})}/>}
-  {tab==='expenses'&&<RecordsTab kind="expenses" refreshKey={key} onVoid={r=>setVoiding({kind:'expenses',record:r})} onAdd={()=>setAddingExpense(true)}/>}
+  <Tabs label="Accounting sections" value={shown} onChange={setTab} tabs={tabs}/>
+  {shown==='summary'&&<SummaryTab refreshKey={key} onPay={can('payments.record')?setPaying:undefined}/>}
+  {shown==='payments'&&<RecordsTab kind="payments" refreshKey={key} onVoid={can('payments.void')?r=>setVoiding({kind:'payments',record:r}):undefined}/>}
+  {shown==='expenses'&&<RecordsTab kind="expenses" refreshKey={key} onVoid={r=>setVoiding({kind:'expenses',record:r})} onAdd={()=>setAddingExpense(true)}/>}
   {paying&&<PaymentDialog bill={paying} onClose={()=>setPaying(null)} onSaved={p=>{setPaying(null);changed(`${money(p.amount)} received for ${p.sourceNumber}.`);}}/>}
   {voiding&&<VoidDialog title={voiding.kind==='payments'?'Void payment':'Void expense'} description={`${money(voiding.record.amount)} · ${voiding.kind==='payments'?voiding.record.sourceNumber:voiding.record.description}`} path={`${voiding.kind}/${voiding.record.id}/void`} onClose={()=>setVoiding(null)} onSaved={()=>{setVoiding(null);changed(voiding.kind==='payments'?'Payment voided. The amount is due again.':'Expense voided.');}}/>}
   {addingExpense&&<ExpenseDialog onClose={()=>setAddingExpense(false)} onSaved={e=>{setAddingExpense(false);changed(`Expense of ${money(e.amount)} added.`);}}/>}
