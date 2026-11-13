@@ -147,8 +147,8 @@ function MovementsDialog({medicine,onClose}){
  </Dialog>;
 }
 
-function StockTab({medicines,onSaved,onImported}){
- const [query,setQuery]=useState(''),[filter,setFilter]=useState('all'),[editing,setEditing]=useState(null),[setting,setSetting]=useState(null),[history,setHistory]=useState(null),[importing,setImporting]=useState(false),[busyId,setBusyId]=useState(''),[error,setError]=useState('');
+function StockTab({medicines,onSaved,onImported,startImport,onImportClosed}){
+ const [query,setQuery]=useState(''),[filter,setFilter]=useState('all'),[editing,setEditing]=useState(null),[setting,setSetting]=useState(null),[history,setHistory]=useState(null),[importing,setImporting]=useState(!!startImport),[busyId,setBusyId]=useState(''),[error,setError]=useState('');
  const q=query.trim().toLowerCase();
  const shown=medicines.filter(m=>(filter==='all'?m.active:filter==='low'?isLow(m):!m.active)&&label(m).toLowerCase().includes(q));
  const low=medicines.filter(isLow).length;
@@ -174,15 +174,15 @@ function StockTab({medicines,onSaved,onImported}){
   {editing&&<MedicineForm medicine={editing==='new'?null:editing} onClose={()=>setEditing(null)} onSaved={(m,msg)=>{setEditing(null);onSaved(m,msg);}}/>}
   {setting&&<QuantityDialog medicine={setting} onClose={()=>setSetting(null)} onSaved={(m,msg)=>{setSetting(null);onSaved(m,msg);}}/>}
   {history&&<MovementsDialog medicine={history} onClose={()=>setHistory(null)}/>}
-  {importing&&<ImportDialog onClose={()=>setImporting(false)} onDone={onImported}/>}
+  {importing&&<ImportDialog onClose={()=>{setImporting(false);onImportClosed?.();}} onDone={onImported}/>}
  </>;
 }
 
 // --- Sales ------------------------------------------------------------------------------------
-function SellTab({medicines,patients,onSold}){
+function SellTab({medicines,patients,onSold,presetPatient}){
  const available=medicines.filter(m=>m.active&&m.stock>0);
  const blank=()=>({key:Math.random(),medicineId:'',quantity:'1'});
- const [patientId,setPatientId]=useState(''),[lines,setLines]=useState([blank()]),[method,setMethod]=useState('Cash'),[paid,setPaid]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[receipt,setReceipt]=useState(null);
+ const [patientId,setPatientId]=useState(presetPatient||''),[lines,setLines]=useState([blank()]),[method,setMethod]=useState('Cash'),[paid,setPaid]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[receipt,setReceipt]=useState(null);
  const priced=lines.map(l=>{const m=medicines.find(x=>x.id===l.medicineId);const q=Number(l.quantity);return {...l,m,q,line:m&&Number.isInteger(q)&&q>0?Math.round(m.price*100)*q:0};});
  const totalPaisa=priced.reduce((s,l)=>s+l.line,0),total=totalPaisa/100;
  useEffect(()=>{setPaid(total?String(total):'');},[total]);
@@ -251,14 +251,15 @@ function SalesTab({refreshKey}){
  </section>;
 }
 
-export default function PharmacyPage({medicines,patients,onMedicineSaved,onReload,notify}){
- const [tab,setTab]=useState('stock'),[salesKey,setSalesKey]=useState(0);
+export default function PharmacyPage({medicines,patients,onMedicineSaved,onReload,notify,tab:routeTab='stock',onTab,presetPatient}){
+ const [salesKey,setSalesKey]=useState(0);
+ const tab=routeTab==='import'?'stock':routeTab,setTab=onTab;
  const low=useMemo(()=>medicines.filter(isLow).length,[medicines]);
  return <>
   <PageHeader title="Pharmacy" description={`${medicines.filter(m=>m.active).length} medicines in use${low?` · ${low} at or below reorder level`:''}`}/>
   <Tabs label="Pharmacy sections" value={tab} onChange={setTab} tabs={[['stock','Stock'],['sell','Sell'],['sales','Sales history']]}/>
-  {tab==='stock'&&<StockTab medicines={medicines} onSaved={onMedicineSaved} onImported={n=>{onReload();if(n)notify(`${n} medicine${n!==1?'s':''} imported.`);}}/>}
-  {tab==='sell'&&<SellTab medicines={medicines} patients={patients} onSold={msg=>{onReload();setSalesKey(k=>k+1);notify(msg);}}/>}
+  {tab==='stock'&&<StockTab key={routeTab} startImport={routeTab==='import'} onImportClosed={()=>onTab('stock')} medicines={medicines} onSaved={onMedicineSaved} onImported={n=>{onReload();if(n)notify(`${n} medicine${n!==1?'s':''} imported.`);}}/>}
+  {tab==='sell'&&<SellTab key={presetPatient||'sell'} presetPatient={presetPatient} medicines={medicines} patients={patients} onSold={msg=>{onReload();setSalesKey(k=>k+1);notify(msg);}}/>}
   {tab==='sales'&&<SalesTab refreshKey={salesKey}/>}
  </>;
 }

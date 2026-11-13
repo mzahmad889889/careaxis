@@ -5,6 +5,8 @@ import { registerResults } from './results.js';
 import { registerCatalog,orderableTests } from './catalog.js';
 import { registerSamples,createSamples,allSamplesCollected } from './samples.js';
 import { registerDoctors,resolveDoctorId } from './doctors.js';
+import { parsePatient } from './patients.js';
+const fail409=(message:string):never=>{throw Object.assign(new Error(message),{status:409});};
 import { registerPharmacy } from './pharmacy.js';
 import { registerAccounting } from './accounting.js';
 type Config={email:string;password:string;tenant:string;demo?:boolean;organizationName?:string;trustProxy?:number};
@@ -43,10 +45,16 @@ export function createApp(store:Store=new MemoryStore(),config:Config={email:'',
  registerAccounting(app,store,config.tenant,config.email);
  app.get('/api/patients',async(_req,res)=>{res.json((await store.list('patients',config.tenant)).map(({dedupe,...p})=>p));});
  app.post('/api/patients',async(req,res)=>{
-  const {name,phone,age,sex,doctorId:requestedDoctor}=req.body||{};
-  if(typeof name!=='string'||name.trim().length<2||name.length>100||typeof phone!=='string'||!/^\+?[0-9]{10,15}$/.test(phone)||!Number.isInteger(age)||age<0||age>120||!['Female','Male','Other'].includes(sex)){res.status(400).json({error:'Enter a name, valid phone, age 0–120 and sex.'});return;}
-  const doctorId=await resolveDoctorId(store,config.tenant,requestedDoctor);
-  const id=randomUUID();const {dedupe,...patient}=await store.add('patients',config.tenant,{id,mrn:'CA-'+id.slice(0,8).toUpperCase(),name:name.trim(),phone,age,sex,doctorId,createdAt:new Date().toISOString(),dedupe:name.trim().toLowerCase()+':'+phone});res.status(201).json(patient);
+  const fields=parsePatient(req.body);
+  const doctorId=await resolveDoctorId(store,config.tenant,fields.doctorId);
+  // Duplicate checks: name + phone (also enforced by the store's unique key) and CNIC. Without either,
+  // there is nothing reliable to compare; the web form warns about patients with the same name.
+  const existing=await store.list('patients',config.tenant);
+  if(fields.phone&&existing.some(p=>p.phone===fields.phone&&String(p.name).toLowerCase()===fields.name.toLowerCase()))fail409('A patient with this name and phone number is already registered.');
+  if(fields.cnic&&existing.some(p=>p.cnic===fields.cnic))fail409('A patient with this CNIC is already registered.');
+  const id=randomUUID();
+  const {dedupe,...patient}=await store.add('patients',config.tenant,{id,mrn:'CA-'+id.slice(0,8).toUpperCase(),...fields,doctorId,createdAt:new Date().toISOString(),...(fields.phone?{dedupe:fields.name.toLowerCase()+':'+fields.phone}:{})});
+  res.status(201).json(patient);
  });
  // Only the assigned doctor can be changed here; other patient details are not editable yet.
  app.patch('/api/patients/:id',async(req,res)=>{

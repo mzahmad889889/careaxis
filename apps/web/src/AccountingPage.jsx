@@ -129,8 +129,8 @@ function RecordsTab({kind,refreshKey,onVoid,onAdd}){
  </section>;
 }
 
-export default function AccountingPage({notify}){
- const [tab,setTab]=useState('summary'),[key,setKey]=useState(0),[paying,setPaying]=useState(null),[voiding,setVoiding]=useState(null),[addingExpense,setAddingExpense]=useState(false);
+export default function AccountingPage({notify,tab='summary',onTab:setTab}){
+ const [key,setKey]=useState(0),[paying,setPaying]=useState(null),[voiding,setVoiding]=useState(null),[addingExpense,setAddingExpense]=useState(false);
  const changed=useCallback(msg=>{setKey(k=>k+1);notify(msg);},[notify]);
  return <>
   <PageHeader title="Accounting" description="Billing from lab orders and pharmacy sales, payments received, and expenses."/>

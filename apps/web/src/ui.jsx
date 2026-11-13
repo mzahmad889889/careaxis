@@ -64,3 +64,14 @@ export async function api(path,body,method='POST'){
  if(data===null)throw new Error('The server returned an unexpected response. Please retry.');
  return data;
 }
+
+const plural=(n,word)=>`${n} ${word}${n===1?'':'s'}`;
+/** Readable age from the registration fields; older records only have `age` in years. */
+export function ageText(p){
+ if(!p)return '';
+ const y=p.ageYears??p.age??0,m=p.ageMonths||0,d=p.ageDays||0;
+ if(y>=2)return plural(y,'year');
+ if(y===1)return plural(1,'year')+(m?` ${plural(m,'month')}`:'');
+ if(m)return plural(m,'month')+(d&&m<3?` ${plural(d,'day')}`:'');
+ return plural(d,'day');
+}

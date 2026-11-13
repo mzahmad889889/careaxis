@@ -395,3 +395,78 @@ input[type=file]{padding:6px;background:var(--surface-2)}
 .table .num,.table .nowrap,.table .mono{white-space:nowrap}
 /* Tab underlines overlap the bar border by 1px; hide the resulting vertical scroll affordance. */
 .tabs,.filter-tabs,.detail-tabs{overflow-y:hidden}
+
+/* Expandable sidebar groups */
+.sidebar nav{display:flex;flex-direction:column;gap:2px}
+.sidebar .nav-group{margin:0;gap:0}
+.nav-parent .chev{margin-left:auto;transition:transform .15s;color:#94a3b8}
+.nav-parent .chev.open{transform:rotate(90deg)}
+.nav-parent .nav-count{margin-left:auto}
+.nav-parent .nav-count+.chev{margin-left:8px}
+.nav-group.current>.nav-parent{color:var(--text)}
+.nav-group.current>.nav-parent svg:first-child{color:var(--primary)}
+.nav-sub{display:flex;flex-direction:column;gap:1px;margin:2px 0 6px 19px;padding-left:12px;border-left:1px solid var(--border)}
+.nav-subitem{display:flex;align-items:center;min-height:34px;padding:0 10px;border:0;border-radius:var(--radius-sm);background:none;color:var(--muted);font-size:13.5px;text-align:left}
+.nav-subitem:hover{background:#f1f5f9;color:var(--text)}
+.nav-subitem.active{background:var(--primary-soft);color:var(--primary);font-weight:600}
+.breadcrumb{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:13.5px;min-width:0}
+.breadcrumb strong{color:var(--text);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Patient registration page */
+.register-layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start}
+.register-main{display:flex;flex-direction:column;gap:16px;min-width:0}
+.register-side{display:flex;flex-direction:column;gap:16px;position:sticky;top:72px}
+.form-section header{display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--border);color:var(--primary)}
+.form-section header h2{font-size:15px;color:var(--text)}
+.form-section-body{display:flex;flex-direction:column;gap:14px;padding:16px}
+.form-row.wide-first{grid-template-columns:2fr 1fr}
+.req{color:var(--danger)}
+.age-fieldset{border:0;padding:0;margin:0;display:flex;flex-direction:column;gap:8px}
+.age-fieldset legend{font-size:13px;font-weight:550;color:var(--text-2);padding:0;margin-bottom:6px}
+.age-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) minmax(150px,1.2fr);gap:10px;align-items:end}
+.addon{flex-direction:row;gap:0;font-weight:500}
+.addon input{border-top-right-radius:0;border-bottom-right-radius:0}
+.addon span{display:flex;align-items:center;padding:0 10px;border:1px solid var(--border-strong);border-left:0;border-radius:0 var(--radius-sm) var(--radius-sm) 0;background:var(--surface-2);color:var(--muted);font-size:13px;min-height:38px}
+.addon input:disabled{background:var(--surface-2);color:var(--text-2)}
+.check-label.inline{display:flex;flex-direction:row;align-items:center;gap:6px;font-weight:500;font-size:12.5px;color:var(--muted)}
+.callout.warn{background:var(--warning-soft);border-color:#fde68a;color:#78350f}
+.callout ul{margin:6px 0;padding-left:18px}
+.sticky-actions{position:sticky;bottom:0;background:linear-gradient(transparent,var(--bg) 30%);padding:16px 0 4px}
+.tips{margin:8px 0 0;padding-left:18px;display:flex;flex-direction:column;gap:6px;color:var(--text-2);font-size:13px}
+.success-panel{display:flex;align-items:center;gap:14px}
+.success-mark{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:var(--success-soft);color:var(--success);flex:none}
+.next-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:10px}
+.action-tile{display:flex;align-items:flex-start;gap:10px;text-align:left;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:14px;color:var(--primary)}
+.action-tile:hover{border-color:var(--primary);background:var(--primary-soft)}
+.action-tile span{display:flex;flex-direction:column;color:var(--text)}
+.action-tile small{color:var(--muted)}
+
+/* Patient analytics */
+.grid-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.bars{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+.bars li{display:grid;grid-template-columns:minmax(90px,40%) 1fr 36px;align-items:center;gap:8px;font-size:13px}
+.bar-label{color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar-track{height:8px;background:#eef2f6;border-radius:999px;overflow:hidden}
+.bar-track span{display:block;height:100%;background:var(--primary);border-radius:999px}
+.bar-value{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+.day-chart{display:grid;grid-template-columns:repeat(14,minmax(0,1fr));gap:6px;align-items:end;height:160px;margin-top:12px}
+.day-chart>div{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:4px;min-width:0}
+.day-bar{width:100%;max-width:28px;min-height:2px;background:var(--primary);border-radius:4px 4px 0 0}
+.day-value{font-size:11.5px;font-weight:600;color:var(--text-2)}
+.day-chart small{font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:clip;max-width:100%}
+
+@media(max-width:1100px){.register-layout{grid-template-columns:1fr}.register-side{position:static}.grid-3{grid-template-columns:1fr}}
+@media(max-width:640px){
+ .age-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .age-grid .dob{grid-column:1/-1}
+ .form-row.wide-first{grid-template-columns:1fr}
+ .day-chart small{display:none}
+ .breadcrumb>span,.breadcrumb>svg{display:none}
+}
+
+/* Labels: text, required marker and "Optional" stay on one line; the field sits below. */
+label{display:block}
+label>:is(input,select,textarea,.password-field){margin-top:6px}
+label>:is(small,.hint,.field-error,.check-label){display:flex;margin-top:4px}
+.inline-select,.check-label,.choice,.range-inputs label,.addon{display:flex}
+.inline-select>select,.range-inputs label>input,.addon>input,.check-label>input,.choice>input{margin-top:0}

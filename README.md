@@ -27,7 +27,9 @@ For MongoDB persistence, set `DEMO_MODE=false`, `MONGODB_URI`, `ADMIN_EMAIL`, an
 - Pharmacy stock: medicines with strength, form, price, stock, reorder level and optional expiry month. No medicine list is built in: staff import their own list from CSV (Excel → Save As CSV) or add medicines one by one. Quantities are changed with "Set quantity" and a reason; every change and sale is logged. Low-stock items are flagged at the reorder level.
 - Pharmacy sales: multi-item sales for a registered patient or walk-in customer, with stock checked and reduced at sale time and prices saved on the sale. If one line lacks stock, lines already taken are put back.
 - Accounting: income from lab orders and pharmacy sales, payments received against each bill (cash, card, bank transfer, mobile wallet, other) with amounts due, expenses by category, voiding with a reason instead of deleting, and a summary for today, this month or a custom range with daily totals.
-- Redesigned workspace: grouped navigation (Clinic, Laboratory, Pharmacy, Finance), Sign out in the sidebar and top bar, dense tables, and the lab test catalog under Lab orders → Manage tests.
+- Workspace navigation: an expandable sidebar (Patients, Clinic, Laboratory, Pharmacy, Accounting) with direct links such as Register patient, Patient analytics, Add doctor, New lab order, Manage tests, Sell medicines, Import medicines, Payments and Expenses. Sign out is in the sidebar and top bar.
+- Patient registration page: name, gender, age in years/months/days or date of birth (age is calculated from it), guardian name, optional phone, WhatsApp, email, address, CNIC and passport, and the assigned doctor. Duplicates are refused for the same name and phone or the same CNIC; the form also warns about existing patients with a similar name. After saving, staff can start a lab order or pharmacy sale for the patient.
+- Patient analytics: totals, registrations today and this month, the last 14 days, gender, age groups and patients per doctor.
 
 ## Next milestones
 

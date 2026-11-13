@@ -23,8 +23,8 @@ function DoctorForm({doctor,onClose,onSaved}){
  </Dialog>;
 }
 
-export default function DoctorsPage({doctors,patients,onSaved,onViewPatients}){
- const [editing,setEditing]=useState(null),[busyId,setBusyId]=useState(''),[error,setError]=useState(''),[query,setQuery]=useState('');
+export default function DoctorsPage({doctors,patients,onSaved,onViewPatients,adding,onAddClosed}){
+ const [editing,setEditing]=useState(adding?'new':null),[busyId,setBusyId]=useState(''),[error,setError]=useState(''),[query,setQuery]=useState('');
  const count=id=>patients.filter(p=>p.doctorId===id).length;
  const shown=doctors.filter(d=>(d.name+' '+d.specialty).toLowerCase().includes(query.trim().toLowerCase()));
  const toggle=async d=>{
@@ -46,6 +46,6 @@ export default function DoctorsPage({doctors,patients,onSaved,onViewPatients}){
      <td className="row-actions"><button className="ghost" onClick={()=>onViewPatients(d.id)}>Patients</button><button className="ghost" onClick={()=>setEditing(d)}>Edit</button><button className="ghost" disabled={busyId===d.id} onClick={()=>toggle(d)}>{d.active?'Deactivate':'Reactivate'}</button></td>
     </tr>)}</tbody></table>{!shown.length&&<p className="table-empty">No doctors match “{query}”.</p>}</div>}
   </section>
-  {editing&&<DoctorForm doctor={editing==='new'?null:editing} onClose={()=>setEditing(null)} onSaved={(d,m)=>{setEditing(null);onSaved(d,m);}}/>}
+  {editing&&<DoctorForm doctor={editing==='new'?null:editing} onClose={()=>{if(editing==='new')onAddClosed?.();setEditing(null);}} onSaved={(d,m)=>{if(editing==='new')onAddClosed?.();setEditing(null);onSaved(d,m);}}/>}
  </>;
 }
