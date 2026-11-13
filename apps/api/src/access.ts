@@ -2,7 +2,9 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 
 // Who is making the current request, and what each role may do. The server enforces these
 // permissions on every route; hiding buttons in the web app is only a convenience.
-export type SessionUser={id:string;name:string;email:string;role:Role;doctorId:string|null;owner:boolean};
+// tenant: the workspace (organization) the user belongs to. platformAdmin: the server owner, who also
+// manages sign-ups and subscriptions for every workspace.
+export type SessionUser={id:string;name:string;email:string;role:Role;doctorId:string|null;owner:boolean;tenant:string;platformAdmin?:boolean};
 export const ROLES=['admin','reception','lab','doctor','pharmacy','accounts'] as const;
 export type Role=typeof ROLES[number];
 export const ROLE_LABELS:Record<Role,string>={admin:'Administrator',reception:'Receptionist',lab:'Lab assistant',doctor:'Doctor',pharmacy:'Pharmacist',accounts:'Accountant'};
@@ -26,7 +28,8 @@ export const can=(user:SessionUser,cap:Capability)=>CAPABILITIES[user.role].incl
 const R=(method:string,pattern:string,cap:Capability|null):[string,RegExp,Capability|null]=>[method,new RegExp('^/api/'+pattern+'$'),cap];
 const ID='[^/]+';
 export const ROUTE_RULES:[string,RegExp,Capability|null][]=[
- R('GET','me',null),R('POST','me/password',null),R('POST','logout',null),
+ R('GET','me',null),R('PATCH','me',null),R('POST','me/password',null),R('POST','logout',null),
+ R('GET','organization',null),R('GET','organization/logo',null),
  R('GET','notifications',null),R('POST','notifications/read',null),
  R('GET',`patients/${ID}/record`,'patients.view'),R('POST',`patients/${ID}/suggestions`,'suggestions.create'),
  R('GET','suggestions','suggestions.view'),R('POST',`suggestions/${ID}/cancel`,'suggestions.create'),
@@ -59,3 +62,5 @@ export const runAs=<T>(user:SessionUser,fn:()=>T)=>context.run(user,fn);
 export function currentUser():SessionUser{const u=context.getStore();if(!u)throw new Error('No signed-in user for this request.');return u;}
 /** Email recorded on everything the current user does. */
 export const currentActor=()=>currentUser().email;
+/** Workspace of the signed-in user; throws outside a signed-in request so data can never leak across workspaces. */
+export const currentTenant=()=>currentUser().tenant;

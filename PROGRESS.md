@@ -83,6 +83,22 @@ Implemented as described in the README. Known limits:
 - Fixed during checks: renaming local variables that would have hidden the translate function; dropdown options whose stored value would have become the Urdu word; language switch defined after the sign-in screen's early return.
 - Known limits: the Urdu wording is machine-written by the developer and needs review by an Urdu speaker; dates use the English format; most server validation messages are English; notifications arrive within about a minute (polling, no push); two people creating an order from the same suggestion at the same instant could both succeed (only one is linked).
 
+## Clinic sign-up, separate workspaces, subscriptions, settings and search (13 November 2026)
+
+- Workspaces: every record is stored under the signed-in user's workspace. A store wrapper swaps the default workspace id for the user's own, so existing modules are unchanged; it refuses to run outside a signed-in request. Platform records (email index, workspaces, plans, logos) live under a separate `_platform` namespace. The existing workspace and its accounts keep working unchanged.
+- Sign-in: an email index maps each email to its workspace; accounts created before workspaces existed are found in the default workspace, and their emails cannot be claimed by a new sign-up.
+- Verification: `npm test` 18 files, 117 tests passed (8 new: sign-up and trial, record isolation between workspaces, unique emails, older-account emails, validation including fake and SVG logos, account-owner protection and profile edits, platform-owner-only plans and approvals, expired-trial limits with payment and rejection); `tsc` clean; `npm run build` passed.
+- Browser checks (demo mode, local only): owner sets two test plans; 3-step sign-up with a logo and a test JazzCash reference; new workspace opens empty with its logo and name; search finds pages; Settings shows profile, password and the payment under review; owner approves the payment and the clinic becomes Active; 375 px phone width.
+- Fixed during checks: overview and printed reports used the server's default lab name instead of the workspace's; the search box made the top bar wider than a phone screen.
+- Known limits: payments are checked by hand (no payment gateway); the sign-up limit (5 per network per hour) and sessions are kept in server memory; no email verification or password-reset email yet; a workspace cannot be deleted from the app; every request from a sign-up workspace reads the workspace list (fine for a small number of clinics).
+
+## Public home page (13 November 2026)
+
+- Landing page for signed-out visitors with sign-in and sign-up routes (#signin, #signup) and browser Back support; links to app pages go to sign-in.
+- Content describes only built features; pricing reads the plans and trial length from the platform settings.
+- Checks (local browser): 1440 px, 1024 px and 375 px with no horizontal scroll; phone menu; Urdu right-to-left in dark mode; plan cards; Sign in, Home and Back. Scroll fade-in is skipped with reduced motion and never hides content if scripts fail.
+- Fixed during checks: plans loaded after the page appeared stayed invisible (fade-in did not see them); section titles hidden under the sticky header when using the menu links.
+
 ## Remaining / roadmap
 
 - Rejection reporting, label-printer templates, configurable organization/report identity and analyzer integrations.

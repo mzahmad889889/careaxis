@@ -1,0 +1,133 @@
+import request from 'supertest';
+import {beforeEach,describe,expect,it} from 'vitest';
+import {createApp} from './app.js';
+import {MemoryStore} from './store.js';
+
+let app:ReturnType<typeof createApp>,raw:MemoryStore,owner:ReturnType<typeof as>;
+const OWNER={email:'owner@example.test',password:'Owner-password-123'};
+const PW='Clinic-password-123';
+// A 1×1 PNG, and a file that claims to be PNG but is not.
+const PNG='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+const FAKE_PNG='data:image/png;base64,'+Buffer.from('<svg onload="x()"></svg>').toString('base64');
+const SVG='data:image/svg+xml;base64,'+Buffer.from('<svg/>').toString('base64');
+const cookieOf=(res:any)=>res.headers['set-cookie'];
+const as=(cookie:any)=>({
+ get:(p:string)=>request(app).get('/api/'+p).set('Cookie',cookie),
+ post:(p:string,b:object={})=>request(app).post('/api/'+p).set('Cookie',cookie).send(b),
+ put:(p:string,b:object={})=>request(app).put('/api/'+p).set('Cookie',cookie).send(b),
+ patch:(p:string,b:object={})=>request(app).patch('/api/'+p).set('Cookie',cookie).send(b),
+});
+const login=(email:string,password=PW)=>request(app).post('/api/login').send({email,password});
+const signupBody=(n:number,extra:object={})=>({organizationName:`Example Clinic ${n}`,ownerName:`Example Owner ${n}`,email:`clinic${n}@example.test`,phone:'03001234567',password:PW,...extra});
+async function signup(n:number,extra:object={}){
+ const res=await request(app).post('/api/signup').send(signupBody(n,extra));
+ expect(res.status).toBe(201);
+ return as(cookieOf(res));
+}
+const PLAN_SETTINGS={trialDays:14,signupOpen:true,paymentInstructions:'Example instructions set by the owner.',plans:[{id:'basic',name:'Basic',price:1000,description:''}]};
+
+beforeEach(async()=>{
+ raw=new MemoryStore();
+ app=createApp(raw,{...OWNER,tenant:'main'});
+ owner=as(cookieOf(await login(OWNER.email,OWNER.password)));
+});
+
+describe('sign-up and separate workspaces',()=>{
+ it('creates a workspace with its owner signed in on a free trial',async()=>{
+  const clinic=await signup(1,{logo:PNG,city:'Example City'});
+  const me=(await clinic.get('me')).body;
+  expect(me).toMatchObject({name:'Example Owner 1',role:'admin',platformAdmin:false,accountOwner:true,organization:{name:'Example Clinic 1',hasLogo:true,status:'trial',daysLeft:14}});
+  const logo=await clinic.get('organization/logo');
+  expect(logo.status).toBe(200);expect(logo.headers['content-type']).toBe('image/png');
+  expect((await owner.get('organization/logo')).status).toBe(404);
+  expect((await login('clinic1@example.test')).status).toBe(200);
+ });
+
+ it('keeps each workspace’s records apart',async()=>{
+  await owner.post('patients',{name:'Example Main Patient',sex:'Female',ageYears:30});
+  const a=await signup(1),b=await signup(2);
+  await a.post('patients',{name:'Example Clinic A Patient',sex:'Male',ageYears:20});
+  expect((await a.get('patients')).body.map((p:any)=>p.name)).toEqual(['Example Clinic A Patient']);
+  expect((await b.get('patients')).body).toEqual([]);
+  expect((await owner.get('patients')).body.map((p:any)=>p.name)).toEqual(['Example Main Patient']);
+  const aPatient=(await a.get('patients')).body[0];
+  expect((await b.get(`patients/${aPatient.id}/record`)).status).toBe(404);
+  expect((await b.patch('patients/'+aPatient.id,{doctorId:null})).status).toBe(404);
+  // Staff added in one workspace sign in to that workspace only.
+  expect((await a.post('users',{name:'Example Lab A',email:'lab.a@example.test',role:'lab',password:PW})).status).toBe(201);
+  const lab=as(cookieOf(await login('lab.a@example.test')));
+  expect((await lab.get('patients')).body.map((p:any)=>p.name)).toEqual(['Example Clinic A Patient']);
+  expect((await b.get('users')).body).toEqual([expect.objectContaining({email:'clinic2@example.test'})]);
+ });
+
+ it('keeps sign-in emails unique across workspaces',async()=>{
+  const a=await signup(1);
+  expect((await request(app).post('/api/signup').send(signupBody(2,{email:'clinic1@example.test'}))).status).toBe(409);
+  expect((await request(app).post('/api/signup').send(signupBody(3,{email:OWNER.email}))).status).toBe(409);
+  expect((await owner.post('users',{name:'Example Copy',email:'clinic1@example.test',role:'lab',password:PW})).status).toBe(409);
+  await owner.post('users',{name:'Example Main Lab',email:'main.lab@example.test',role:'lab',password:PW});
+  expect((await a.post('users',{name:'Example Copy',email:'main.lab@example.test',role:'lab',password:PW})).status).toBe(409);
+ });
+
+ it('refuses an email used by an older account in the main workspace, so its sign-in is not taken over',async()=>{
+  await raw.add('users','main',{id:'legacy-user',name:'Example Legacy',email:'legacy@example.test',role:'lab',active:true,passwordHash:'x'});
+  expect((await request(app).post('/api/signup').send(signupBody(5,{email:'legacy@example.test'}))).status).toBe(409);
+  const b=await signup(6);
+  expect((await b.post('users',{name:'Example Copy',email:'legacy@example.test',role:'lab',password:PW})).status).toBe(409);
+ });
+
+ it('validates sign-up details and the logo',async()=>{
+  for(const bad of [{organizationName:'A'},{email:'nope'},{phone:'123'},{password:'short'},{logo:FAKE_PNG},{logo:SVG},{extra:1},{payment:{planId:'missing',method:'Cash',amount:1,reference:'ABCD'}}])
+   expect((await request(app).post('/api/signup').send(signupBody(9,bad))).status).toBe(400);
+  await owner.put('platform/settings',{...PLAN_SETTINGS,signupOpen:false});
+  expect((await request(app).post('/api/signup').send(signupBody(9))).status).toBe(403);
+ });
+
+ it('protects the workspace’s account owner and lets users edit their own profile',async()=>{
+  const a=await signup(1);
+  const me=(await a.get('users')).body[0];
+  expect((await a.patch('users/'+me.id,{active:false})).status).toBe(400);
+  expect((await a.patch('users/'+me.id,{role:'lab'})).status).toBe(400);
+  expect((await a.patch('me',{name:'Example Renamed',phone:'03111234567'})).body).toEqual({name:'Example Renamed',phone:'03111234567'});
+  expect((await a.get('me')).body).toMatchObject({name:'Example Renamed',phone:'03111234567'});
+  expect((await a.patch('me',{role:'admin'})).status).toBe(400);
+  expect((await owner.patch('me',{name:'Example'})).status).toBe(400);
+ });
+});
+
+describe('subscriptions',()=>{
+ it('lets only the platform owner manage plans and approve payments',async()=>{
+  const a=await signup(1);
+  expect((await a.get('platform/settings')).status).toBe(403);
+  expect((await a.get('platform/organizations')).status).toBe(403);
+  for(const bad of [{...PLAN_SETTINGS,trialDays:0},{...PLAN_SETTINGS,plans:[{name:'X',price:0}]},{...PLAN_SETTINGS,extra:1}])
+   expect((await owner.put('platform/settings',bad)).status).toBe(400);
+  expect((await owner.put('platform/settings',PLAN_SETTINGS)).status).toBe(200);
+  expect((await request(app).get('/api/signup/options')).body).toMatchObject({open:true,trialDays:14,plans:[{id:'basic',name:'Basic',price:1000}],paymentMethods:['Bank transfer','JazzCash','EasyPaisa']});
+  const b=await signup(2,{payment:{planId:'basic',method:'JazzCash',amount:1000,reference:'TXN-0001'}});
+  expect((await b.get('organization')).body).toMatchObject({status:'pending',payments:[expect.objectContaining({reference:'TXN-0001',status:'pending'})]});
+  const org=(await owner.get('platform/organizations')).body.find((o:any)=>o.name==='Example Clinic 2');
+  const pay=org.payments[0];
+  expect((await a.post(`platform/organizations/${org.id}/payments/${pay.id}/approve`,{months:1})).status).toBe(403);
+  expect((await owner.post(`platform/organizations/${org.id}/payments/${pay.id}/approve`,{months:0})).status).toBe(400);
+  const approved=await owner.post(`platform/organizations/${org.id}/payments/${pay.id}/approve`,{months:1});
+  expect(approved.body).toMatchObject({status:'active',planName:'Basic'});
+  expect((await owner.post(`platform/organizations/${org.id}/payments/${pay.id}/approve`,{months:1})).status).toBe(409);
+ });
+
+ it('limits a workspace whose trial ended until a payment is submitted, and after a rejection',async()=>{
+  await owner.put('platform/settings',PLAN_SETTINGS);
+  const a=await signup(1);
+  const org=(await raw.list('organizations','_platform'))[0];
+  await raw.update('organizations','_platform',org.id,{trialEndsAt:new Date(Date.now()-1000).toISOString()});
+  expect((await a.get('patients')).status).toBe(402);
+  expect((await a.get('me')).body.organization).toMatchObject({status:'expired',blocked:true});
+  const sent=await a.post('subscription/payment',{planId:'basic',method:'Bank transfer',amount:1000,reference:'BANK-77'});
+  expect(sent.status).toBe(201);
+  expect((await a.post('subscription/payment',{planId:'basic',method:'Bank transfer',amount:1000,reference:'BANK-78'})).status).toBe(409);
+  expect((await a.get('patients')).status).toBe(200);
+  const pay=(await owner.get('platform/organizations')).body[0].payments[0];
+  expect((await owner.post(`platform/organizations/${org.id}/payments/${pay.id}/reject`,{note:'Not received'})).body).toMatchObject({status:'expired'});
+  expect((await a.get('patients')).status).toBe(402);
+ });
+});

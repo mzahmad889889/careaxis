@@ -1,7 +1,8 @@
 import type { Express } from 'express';
 import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import type { Store, Data } from './store.js';
-import { ROLES, ROLE_LABELS, currentActor, type Role, type SessionUser } from './access.js';
+import { ROLES, ROLE_LABELS, currentActor, currentTenant, type Role, type SessionUser } from './access.js';
+import { claimEmail } from './platform.js';
 
 // Staff accounts stored per organization. The owner account from server settings (ADMIN_EMAIL /
 // ADMIN_PASSWORD) is not stored here and always keeps full access.
@@ -24,11 +25,12 @@ const text=(v:unknown,label:string,min:number,max:number)=>{if((v===undefined||v
 const role=(v:unknown)=>{if(!ROLES.includes(v as Role))fail(`Choose a role: ${ROLES.map(r=>ROLE_LABELS[r]).join(', ')}.`);return v as Role;};
 const phone=(v:unknown)=>{const p=text(v,'Phone',0,15);if(p&&!PHONE.test(p))fail('Phone must be 10–15 digits, optionally starting with +.');return p;};
 export const publicUser=({passwordHash,...u}:Data)=>({...u,roleLabel:ROLE_LABELS[u.role as Role]});
-export const sessionUserOf=(u:Data):SessionUser=>({id:u.id,name:u.name,email:u.email,role:u.role,doctorId:u.doctorId??null,owner:false});
+export const sessionUserOf=(u:Data,tenant:string):SessionUser=>({id:u.id,name:u.name,email:u.email,role:u.role,doctorId:u.doctorId??null,owner:false,tenant});
 
-export function registerUsers(app:Express,store:Store,tenant:string,ownerEmail:string,revokeSessions:(userId:string)=>void){
+export function registerUsers(app:Express,store:Store,tenant:string,ownerEmail:string,revokeSessions:(userId:string)=>void,emailInUse:(email:string)=>Promise<boolean>){
  const users=()=>store.list('users',tenant);
- const emailTaken=async(email:string,exceptId?:string)=>email===ownerEmail.toLowerCase()||(await users()).some(u=>u.email===email&&u.id!==exceptId);
+ // Emails are unique across all workspaces (the email index), plus older accounts in this workspace.
+ const emailTaken=async(email:string,exceptId?:string)=>email===ownerEmail.toLowerCase()||await emailInUse(email)||(await users()).some(u=>u.email===email&&u.id!==exceptId);
  const ensureDoctor=async(name:string,specialty:string,phoneNumber:string)=>{
   const at=new Date().toISOString();
   return (await store.add('doctors',tenant,{id:randomUUID(),name,specialty,phone:phoneNumber,active:true,createdAt:at,updatedAt:at,updatedBy:currentActor()})).id as string;
@@ -44,9 +46,11 @@ export function registerUsers(app:Express,store:Store,tenant:string,ownerEmail:s
   const email=typeof b.email==='string'?b.email.trim().toLowerCase():'';
   if(!EMAIL.test(email)||email.length>120)fail('Enter a valid email address.');
   if(await emailTaken(email))fail('Another account already uses this email.',409);
+  const userId=randomUUID();
+  await claimEmail(store,email,currentTenant(),userId);
   const doctorId=r==='doctor'?await ensureDoctor(name,specialty,phoneNumber):null;
   const at=new Date().toISOString();
-  const user=await store.add('users',tenant,{id:randomUUID(),name,email,role:r,phone:phoneNumber,doctorId,active:true,passwordHash:hashPassword(password),createdAt:at,createdBy:currentActor(),updatedAt:at});
+  const user=await store.add('users',tenant,{id:userId,name,email,role:r,phone:phoneNumber,doctorId,active:true,passwordHash:hashPassword(password),createdAt:at,createdBy:currentActor(),updatedAt:at});
   res.status(201).json(publicUser(user));
  });
 
@@ -59,6 +63,7 @@ export function registerUsers(app:Express,store:Store,tenant:string,ownerEmail:s
   if(unknown.length)fail(`Unknown fields: ${unknown.join(', ')}.`);
   const user=(await users()).find(u=>u.id===String(req.params.id));
   if(!user)fail('User not found.',404);
+  if(user.accountOwner&&(('role' in b&&b.role!=='admin')||b.active===false))fail('The account owner who created this workspace stays an active administrator.');
   const changes:Record<string,unknown>={};
   if('name' in b)changes.name=text(b.name,'Name',2,100);
   if('phone' in b)changes.phone=phone(b.phone);
