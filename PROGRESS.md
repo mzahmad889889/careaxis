@@ -11,7 +11,7 @@ This is not a production clinical system and not the complete clinic SaaS in the
 
 ## Verification (this checkpoint)
 
-- `npm test`: 15 files, 87 tests passed (API tests including patient registration, doctors, pharmacy stock and sales, accounting, public configuration and per-visitor login throttling; plus Code 128 and medicine CSV parsing tests).
+- `npm test`: 15 files, 90 tests passed (API tests including patient registration, doctors, pharmacy stock and sales, accounting, public configuration and per-visitor login throttling; plus Code 128 and medicine CSV parsing tests).
 - Rejection recovery: a test store injects a failure at each write of a rejection (marker, order move, re-check move, final mark, replacement) and runs concurrent repairs, a repair racing a slow original request, and status changes landing mid-rejection. Removing each guard in turn (lease, post-move re-check, marker undo, duplicate-as-success) makes at least one of these tests fail.
 - Rejection recovery UI: the normal rejection flow was re-checked against the demo API; the "rejection in progress" and "replacement missing" states were rendered in the browser with substituted responses (they cannot be produced in demo mode without fault injection), including at a true 375 px width. A bug that hid sample-action error messages after a failed collect/reject/repair was found and fixed.
 - `npm run build`: API TypeScript compilation and Vite production build passed.
@@ -60,7 +60,7 @@ Implemented as described in the README. Known limits:
 
 - Sidebar groups with direct links; older page links (#doctors, #lab-orders, #test-catalog, #reports, #pharmacy, #accounting) still open the right page.
 - Full-page patient registration with optional contact and identity fields and age by years/months/days or date of birth. Patients without phone or CNIC cannot be checked for duplicates automatically; the form shows similar existing names instead.
-- Patient details other than the assigned doctor cannot be edited yet.
+- Patients can be edited from All patients → Edit (every registration field except the MR number and registration date). Each edit records the changed fields, old and new values, the user and the time. Existing lab orders and reports keep the patient name they were created with. Two people saving the same patient at the same moment: the later save wins (both are in the change history).
 - Browser checks: registration with date of birth, duplicate-name warning, "same as phone" WhatsApp, CNIC formatting, next-step actions, every sidebar link, analytics, and 375 px width.
 
 ## Remaining / roadmap

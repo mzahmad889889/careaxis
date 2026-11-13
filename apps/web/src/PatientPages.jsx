@@ -16,19 +16,25 @@ function Section({icon,title,children,note}){
  return <section className="card form-section"><header><Icon name={icon} size={18}/><h2>{title}</h2>{note&&<span className="optional">{note}</span>}</header><div className="form-section-body">{children}</div></section>;
 }
 
-export function RegisterPatientPage({patients,doctors,onRegistered,onNewOrder,onSell,onViewAll}){
+// One form for registering and editing. With `patient`, it edits that record (MR number and registration date stay fixed).
+export function RegisterPatientPage({patients,doctors,patient,onRegistered,onUpdated,onNewOrder,onSell,onViewAll}){
+ const editing=!!patient;
  const blank={name:'',sex:'',ageYears:'',ageMonths:'',ageDays:'',dob:'',phone:'',whatsapp:'',email:'',cnic:'',passport:'',guardianName:'',address:'',doctorId:''};
- const [f,setF]=useState(blank),[busy,setBusy]=useState(false),[error,setError]=useState(''),[saved,setSaved]=useState(null),[sameAsPhone,setSameAsPhone]=useState(false);
+ const fromPatient=p=>({...blank,...Object.fromEntries(Object.keys(blank).map(k=>[k,p[k]===null||p[k]===undefined?'':String(p[k])])),ageYears:p.dob?'':String(p.ageYears??p.age??''),ageMonths:p.dob||!p.ageMonths?'':String(p.ageMonths),ageDays:p.dob||!p.ageDays?'':String(p.ageDays)});
+ const [f,setF]=useState(()=>editing?fromPatient(patient):blank),[busy,setBusy]=useState(false),[error,setError]=useState(''),[saved,setSaved]=useState(null),[sameAsPhone,setSameAsPhone]=useState(()=>editing&&!!patient.whatsapp&&patient.whatsapp===patient.phone);
  const set=(k,v)=>setF(prev=>({...prev,[k]:v}));
  const derived=f.dob?ageFromDob(f.dob):null;
  const years=Number(f.ageYears||0),months=Number(f.ageMonths||0),days=Number(f.ageDays||0);
- const similar=useMemo(()=>{const n=norm(f.name);return n.length<3?[]:patients.filter(p=>norm(p.name).includes(n)||n.includes(norm(p.name))).slice(0,5);},[f.name,patients]);
+ const similar=useMemo(()=>{const n=norm(f.name);return n.length<3?[]:patients.filter(p=>p.id!==patient?.id&&(norm(p.name).includes(n)||n.includes(norm(p.name)))).slice(0,5);},[f.name,patients,patient]);
  const activeDoctors=doctors.filter(d=>d.active);
  const submit=async e=>{
   e.preventDefault();setBusy(true);setError('');
   const body={name:f.name,sex:f.sex,phone:f.phone,whatsapp:sameAsPhone?f.phone:f.whatsapp,email:f.email,cnic:f.cnic,passport:f.passport,guardianName:f.guardianName,address:f.address,doctorId:f.doctorId||null,
    ...(f.dob?{dob:f.dob}:{ageYears:years,ageMonths:months,ageDays:days})};
-  try{const p=await api('patients',body);setSaved(p);setF(blank);setSameAsPhone(false);onRegistered(p);window.scrollTo({top:0});}
+  try{
+   if(editing){onUpdated(await api('patients/'+patient.id,body,'PUT'));return;}
+   const p=await api('patients',body);setSaved(p);setF(blank);setSameAsPhone(false);onRegistered(p);window.scrollTo({top:0});
+  }
   catch(err){setError(err.message);}finally{setBusy(false);}
  };
  if(saved)return <>
@@ -47,7 +53,7 @@ export function RegisterPatientPage({patients,doctors,onRegistered,onNewOrder,on
   </section>
  </>;
  return <>
-  <PageHeader title="Register patient" description="Fields marked * are required."><button type="button" className="secondary" onClick={onViewAll}>Cancel</button></PageHeader>
+  <PageHeader title={editing?'Edit patient':'Register patient'} description={editing?`${patient.mrn} · registered ${new Date(patient.createdAt).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}`:'Fields marked * are required.'}><button type="button" className="secondary" onClick={onViewAll}>Cancel</button></PageHeader>
   <form className="register-layout" onSubmit={submit} noValidate={false}>
    <div className="register-main">
     <Section icon="user" title="Personal information">
@@ -87,7 +93,7 @@ export function RegisterPatientPage({patients,doctors,onRegistered,onNewOrder,on
      {!activeDoctors.length&&<p className="hint">No doctors yet. Add them under Clinic → Add doctor.</p>}
     </Section>
     {error&&<div className="error" role="alert">{error}</div>}
-    <div className="form-actions sticky-actions"><button type="button" className="secondary" onClick={()=>{setF(blank);setError('');}} disabled={busy}>Clear form</button><button className="primary" disabled={busy}>{busy?'Registering…':'Register patient'}</button></div>
+    <div className="form-actions sticky-actions"><button type="button" className="secondary" onClick={()=>{setF(editing?fromPatient(patient):blank);setError('');}} disabled={busy}>{editing?'Undo changes':'Clear form'}</button><button className="primary" disabled={busy}>{busy?'Saving…':editing?'Save changes':'Register patient'}</button></div>
    </div>
    <aside className="register-side">
     <section className="card pad"><h2 className="card-title">Registration tips</h2>
@@ -98,7 +104,8 @@ export function RegisterPatientPage({patients,doctors,onRegistered,onNewOrder,on
       <li>Name and phone, or CNIC, are checked for duplicate registrations.</li>
      </ul>
     </section>
-    <section className="card pad"><h2 className="card-title">After saving</h2><p className="muted">You can start a lab order or a pharmacy sale for the new patient straight away.</p></section>
+    {editing?<section className="card pad"><h2 className="card-title">About editing</h2><p className="muted">The MR number and registration date cannot change. Every change is recorded with your name and the time. Existing lab orders and reports keep the name they were created with.</p>{patient.history?.length>0&&<p className="muted" style={{marginTop:8}}>Last edited {new Date(patient.updatedAt).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})} by {patient.updatedBy}.</p>}</section>
+    :<section className="card pad"><h2 className="card-title">After saving</h2><p className="muted">You can start a lab order or a pharmacy sale for the new patient straight away.</p></section>}
    </aside>
   </form>
  </>;

@@ -29,6 +29,7 @@ For MongoDB persistence, set `DEMO_MODE=false`, `MONGODB_URI`, `ADMIN_EMAIL`, an
 - Accounting: income from lab orders and pharmacy sales, payments received against each bill (cash, card, bank transfer, mobile wallet, other) with amounts due, expenses by category, voiding with a reason instead of deleting, and a summary for today, this month or a custom range with daily totals.
 - Workspace navigation: an expandable sidebar (Patients, Clinic, Laboratory, Pharmacy, Accounting) with direct links such as Register patient, Patient analytics, Add doctor, New lab order, Manage tests, Sell medicines, Import medicines, Payments and Expenses. Sign out is in the sidebar and top bar.
 - Patient registration page: name, gender, age in years/months/days or date of birth (age is calculated from it), guardian name, optional phone, WhatsApp, email, address, CNIC and passport, and the assigned doctor. Duplicates are refused for the same name and phone or the same CNIC; the form also warns about existing patients with a similar name. After saving, staff can start a lab order or pharmacy sale for the patient.
+- Edit patient: from All patients → Edit, every registration field except the MR number and registration date can be corrected; each change is recorded with old and new values. Lab orders and reports already created keep the name they were created with.
 - Patient analytics: totals, registrations today and this month, the last 14 days, gender, age groups and patients per doctor.
 
 ## Next milestones

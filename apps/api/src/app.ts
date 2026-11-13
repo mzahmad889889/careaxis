@@ -49,14 +49,33 @@ export function createApp(store:Store=new MemoryStore(),config:Config={email:'',
   const doctorId=await resolveDoctorId(store,config.tenant,fields.doctorId);
   // Duplicate checks: name + phone (also enforced by the store's unique key) and CNIC. Without either,
   // there is nothing reliable to compare; the web form warns about patients with the same name.
-  const existing=await store.list('patients',config.tenant);
-  if(fields.phone&&existing.some(p=>p.phone===fields.phone&&String(p.name).toLowerCase()===fields.name.toLowerCase()))fail409('A patient with this name and phone number is already registered.');
-  if(fields.cnic&&existing.some(p=>p.cnic===fields.cnic))fail409('A patient with this CNIC is already registered.');
+  await checkDuplicates(fields);
   const id=randomUUID();
   const {dedupe,...patient}=await store.add('patients',config.tenant,{id,mrn:'CA-'+id.slice(0,8).toUpperCase(),...fields,doctorId,createdAt:new Date().toISOString(),...(fields.phone?{dedupe:fields.name.toLowerCase()+':'+fields.phone}:{})});
   res.status(201).json(patient);
  });
- // Only the assigned doctor can be changed here; other patient details are not editable yet.
+ // Name + phone and CNIC must be unique among other patients (excludeId is the patient being edited).
+ const checkDuplicates=async(fields:{name:string;phone:string;cnic:string},excludeId?:string)=>{
+  const others=(await store.list('patients',config.tenant)).filter(p=>p.id!==excludeId);
+  if(fields.phone&&others.some(p=>p.phone===fields.phone&&String(p.name).toLowerCase()===fields.name.toLowerCase()))fail409('A patient with this name and phone number is already registered.');
+  if(fields.cnic&&others.some(p=>p.cnic===fields.cnic))fail409('A patient with this CNIC is already registered.');
+ };
+ // Edits every registration field except the MR number and registration date; each change is recorded.
+ // Existing lab orders keep the patient name they were created with.
+ app.put('/api/patients/:id',async(req,res)=>{
+  const fields=parsePatient(req.body);
+  const patient=(await store.list('patients',config.tenant)).find(p=>p.id===String(req.params.id));
+  if(!patient){res.status(404).json({error:'Patient not found.'});return;}
+  const doctorId=fields.doctorId===patient.doctorId?patient.doctorId:await resolveDoctorId(store,config.tenant,fields.doctorId);
+  await checkDuplicates(fields,patient.id);
+  const next:Record<string,unknown>={...fields,doctorId};
+  const changes=Object.fromEntries(Object.entries(next).filter(([k,v])=>k!=='age'&&(patient[k]??(k==='dob'||k==='doctorId'?null:''))!==v).map(([k,v])=>[k,{from:patient[k]??null,to:v}]));
+  if(!Object.keys(changes).length){const {dedupe,...same}=patient;res.json(same);return;}
+  const at=new Date().toISOString();
+  const {dedupe,...updated}=(await store.update('patients',config.tenant,patient.id,{...next,dedupe:fields.phone?fields.name.toLowerCase()+':'+fields.phone:null,updatedAt:at,updatedBy:config.email,history:[...(patient.history||[]),{at,actor:config.email,changes}]}))!;
+  res.json(updated);
+ });
+ // Only the assigned doctor changes here (used by the quick "Assign doctor" action).
  app.patch('/api/patients/:id',async(req,res)=>{
   const body=req.body&&typeof req.body==='object'?req.body:{};
   if(Object.keys(body).length!==1||!('doctorId' in body)){res.status(400).json({error:'Only the assigned doctor can be changed.'});return;}

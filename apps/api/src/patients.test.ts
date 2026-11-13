@@ -60,3 +60,37 @@ describe('patient registration',()=>{
   expect((await register({...base,name:'No Contact'})).status).toBe(201);
  });
 });
+
+describe('editing a patient',()=>{
+ const edit=(id:string,body:object)=>request(app).put('/api/patients/'+id).set('Cookie',cookie).send(body);
+ it('updates details, keeps the MR number and registration date, and records what changed',async()=>{
+  const p=(await register({...base,phone:'03001234567'})).body;
+  const res=await edit(p.id,{...base,name:'Example Patient Corrected',ageYears:35,phone:'03001234567',email:'new@example.test',mrn:'CA-HACKED',createdAt:'2000-01-01'});
+  expect(res.status).toBe(400); // mrn and createdAt are not editable fields
+  const ok=await edit(p.id,{...base,name:'Example Patient Corrected',ageYears:35,phone:'03001234567',email:'new@example.test'});
+  expect(ok.status).toBe(200);
+  expect(ok.body).toMatchObject({id:p.id,mrn:p.mrn,createdAt:p.createdAt,name:'Example Patient Corrected',age:35,email:'new@example.test',updatedBy:'admin@example.test'});
+  expect(ok.body.dedupe).toBeUndefined();
+  expect(ok.body.history.at(-1).changes).toMatchObject({name:{from:'Example Patient',to:'Example Patient Corrected'},ageYears:{from:34,to:35},email:{from:'',to:'new@example.test'}});
+  const listed=(await request(app).get('/api/patients').set('Cookie',cookie)).body.find((x:any)=>x.id===p.id);
+  expect(listed.name).toBe('Example Patient Corrected');
+ });
+
+ it('applies the duplicate rules against other patients only, and frees the old name and phone',async()=>{
+  const a=(await register({...base,name:'Example A',phone:'03001111111',cnic:'11111-1111111-1'})).body;
+  const b=(await register({...base,name:'Example B',phone:'03002222222'})).body;
+  expect((await edit(a.id,{...base,name:'Example A',phone:'03001111111',cnic:'11111-1111111-1',ageYears:40})).status).toBe(200);
+  expect((await edit(b.id,{...base,name:'Example A',phone:'03001111111'})).status).toBe(409);
+  expect((await edit(b.id,{...base,name:'Example B',cnic:'1111111111111'})).status).toBe(409);
+  // Changing A's phone releases the old name+phone combination for a new registration.
+  expect((await edit(a.id,{...base,name:'Example A',phone:'03009999999',cnic:'11111-1111111-1'})).status).toBe(200);
+  expect((await register({...base,name:'Example A',phone:'03001111111'})).status).toBe(201);
+ });
+
+ it('validates edits like registration and rejects unknown patients',async()=>{
+  const p=(await register(base)).body;
+  for(const body of [{...base,name:'A'},{...base,ageYears:0},{...base,email:'bad'},{...base,doctorId:'missing'}])expect((await edit(p.id,body)).status).toBe(400);
+  expect((await edit('missing',base)).status).toBe(404);
+  expect((await request(app).put('/api/patients/'+p.id).send(base)).status).toBe(401);
+ });
+});

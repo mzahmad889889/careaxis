@@ -21,8 +21,8 @@ const ROUTES=NAV.flatMap(n=>n.items?n.items.map(([r])=>r):[n.route]);
 const TITLES=Object.fromEntries(NAV.flatMap(n=>n.items?n.items.map(([r,l])=>[r,l]):[[n.route,n.label]]));
 // Older links keep working.
 const LEGACY={patients:'patients',doctors:'clinic/doctors','lab-orders':'lab/orders','test-catalog':'lab/tests',reports:'lab/reports',pharmacy:'pharmacy/stock',accounting:'accounting/summary'};
-const readRoute=()=>{const h=window.location.hash.replace(/^#\/?/,'');return ROUTES.includes(h)?h:LEGACY[h]||'overview';};
-const groupOf=route=>NAV.find(n=>n.items?.some(([r])=>r===route))?.label;
+const readRoute=()=>{const h=window.location.hash.replace(/^#\/?/,'');return ROUTES.includes(h)||/^patients\/edit\/[\w-]+$/.test(h)?h:LEGACY[h]||'overview';};
+const groupOf=route=>route.startsWith('patients/edit/')?'Patients':NAV.find(n=>n.items?.some(([r])=>r===route))?.label;
 const initials=name=>name.split(' ').filter(Boolean).map(s=>s[0]).slice(0,2).join('').toUpperCase();
 const isLowStock=m=>m.active&&m.stock<=m.reorderLevel;
 
@@ -165,7 +165,7 @@ export default function App(){
   <div className="main">
    <header className="topbar">
     <button className="ghost icon menu-toggle" aria-label="Open navigation" aria-expanded={mobile} onClick={()=>setMobile(!mobile)}><Icon name="menu"/></button>
-    <nav className="breadcrumb" aria-label="Breadcrumb">{groupOf(route)&&<><span>{groupOf(route)}</span><Icon name="chevron" size={12}/></>}<strong>{TITLES[route]}</strong></nav>
+    <nav className="breadcrumb" aria-label="Breadcrumb">{groupOf(route)&&<><span>{groupOf(route)}</span><Icon name="chevron" size={12}/></>}<strong>{TITLES[route]||(route.startsWith('patients/edit/')?'Edit patient':'')}</strong></nav>
     <div className="topbar-right">
      {demo&&<span className="badge badge-warning" title="Fictional data that resets on restart">Demo data</span>}
      <span className="topbar-date">{new Date().toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric'})}</span>
@@ -206,11 +206,12 @@ export default function App(){
         <td className="mono">{p.mrn}</td><td className="nowrap">{ageText(p)} / {p.sex}</td><td className="nowrap">{p.phone||<span className="muted">—</span>}</td>
         <td>{p.doctorId?doctorName(p.doctorId)||'Unknown':<span className="muted">Not assigned</span>}</td>
         <td className="nowrap">{date(p.createdAt)}</td>
-        <td className="row-actions"><button className="ghost" onClick={()=>setAssigning(p)}>{p.doctorId?'Change doctor':'Assign doctor'}</button><button className="ghost strong" onClick={()=>newOrder(p.id)}>Lab order</button></td>
+        <td className="row-actions"><button className="ghost" onClick={()=>go('patients/edit/'+p.id)} aria-label={`Edit ${p.name}`}>Edit</button><button className="ghost" onClick={()=>setAssigning(p)}>{p.doctorId?'Change doctor':'Assign doctor'}</button><button className="ghost strong" onClick={()=>newOrder(p.id)}>Lab order</button></td>
        </tr>)}</tbody></table></div>}
      </section>
     </>}
     {route==='patients/new'&&<RegisterPatientPage patients={patients} doctors={doctors} onRegistered={p=>{upsert(setPatients)(p);notify(`${p.name} registered (${p.mrn}).`);}} onNewOrder={id=>{go('lab/orders');newOrder(id);}} onSell={id=>{setSalePatient(id);go('pharmacy/sell');}} onViewAll={()=>go('patients')}/>}
+    {route.startsWith('patients/edit/')&&(()=>{const p=patients.find(x=>x.id===route.slice('patients/edit/'.length));return p?<RegisterPatientPage key={p.id} patient={p} patients={patients} doctors={doctors} onUpdated={u=>{upsert(setPatients)(u);notify(`${u.name} updated.`);go('patients');}} onViewAll={()=>go('patients')}/>:loading?<p className="muted" role="status">Loading…</p>:<Empty icon="users" title="Patient not found" detail="This patient may not exist in this workspace." action="All patients" onAction={()=>go('patients')}/>;})()}
     {route==='patients/analytics'&&<PatientAnalytics patients={patients} doctors={doctors}/>}
 
     {section==='clinic'&&<DoctorsPage key={route} doctors={doctors} patients={patients} adding={sub==='doctors/new'} onAddClosed={()=>go('clinic/doctors',true)} onSaved={(d,m)=>{upsert(setDoctors)(d);notify(m);}} onViewPatients={id=>{setDoctorFilter(id);go('patients');}}/>}
