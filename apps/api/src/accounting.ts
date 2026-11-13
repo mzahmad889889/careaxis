@@ -1,0 +1,100 @@
+import type { Express } from 'express';
+import { randomUUID } from 'node:crypto';
+import type { Store, Data } from './store.js';
+import { toPaisa, toRupees } from './pharmacy.js';
+
+// Basic accounting: income from lab orders and pharmacy sales, payments received against them,
+// and expenses. Records are never deleted; mistakes are voided with a reason.
+function fail(message:string,status=400):never{throw Object.assign(new Error(message),{status});}
+export const PAYMENT_METHODS=['Cash','Card','Bank transfer','Mobile wallet','Other'];
+export const EXPENSE_CATEGORIES=['Rent','Salaries','Supplies','Utilities','Maintenance','Marketing','Other'];
+const DATE=/^\d{4}-\d{2}-\d{2}$/;
+const amountOf=(v:unknown)=>{
+ if(typeof v!=='number'||!Number.isFinite(v)||v<=0||v>10_000_000||Math.abs(v*100-Math.round(v*100))>1e-6)fail('Amount must be more than 0 and at most 10,000,000, with at most 2 decimals.');
+ return v;
+};
+const choice=(v:unknown,list:string[],label:string)=>{if(typeof v!=='string'||!list.includes(v))fail(`Choose a ${label}: ${list.join(', ')}.`);return v;};
+const note=(v:unknown,label:string,min:number,max:number)=>{
+ if(min===0&&(v===undefined||v===null||v===''))return '';
+ if(typeof v!=='string'||v.trim().length<min||v.trim().length>max)fail(`${label} must be ${min}–${max} characters.`);
+ return v.trim();
+};
+const validDate=(v:unknown,label:string)=>{
+ if(typeof v!=='string'||!DATE.test(v)||Number.isNaN(Date.parse(v+'T00:00:00Z'))||new Date(v+'T00:00:00Z').toISOString().slice(0,10)!==v)fail(`${label} must be a date in the form YYYY-MM-DD.`);
+ return v;
+};
+
+export function registerAccounting(app:Express,store:Store,tenant:string,actor:string){
+ const sources=async()=>({orders:await store.list('orders',tenant),sales:await store.list('pharmacySales',tenant)});
+ const payments=async()=>store.list('payments',tenant);
+ const paidPaisa=(list:Data[],type:string,id:string)=>list.filter(p=>p.status==='Recorded'&&p.sourceType===type&&p.sourceId===id).reduce((s,p)=>s+toPaisa(p.amount),0);
+
+ app.get('/api/payments',async(_req,res)=>{res.json((await payments()).sort((a,b)=>String(b.at).localeCompare(String(a.at))));});
+
+ // Checks the amount due when the payment is recorded. Two payments entered at the same instant
+ // for the same bill could together exceed it; void one if that happens.
+ app.post('/api/payments',async(req,res)=>{
+  const b=req.body||{};
+  const sourceType=choice(b.sourceType,['order','sale'],'bill type');
+  const amount=amountOf(b.amount),method=choice(b.method,PAYMENT_METHODS,'payment method'),memo=note(b.note,'Note',0,200);
+  const {orders,sales}=await sources();
+  const source=(sourceType==='order'?orders:sales).find(s=>s.id===b.sourceId);
+  if(!source)fail('Bill not found.',404);
+  const due=toPaisa(source.total)-paidPaisa(await payments(),sourceType,source.id);
+  if(toPaisa(amount)>due)fail(due>0?`Amount is more than the ${toRupees(due).toLocaleString('en-US')} still due.`:'This bill is already fully paid.');
+  res.status(201).json(await store.add('payments',tenant,{id:randomUUID(),sourceType,sourceId:source.id,sourceNumber:source.number,patientName:source.patientName??null,amount,method,note:memo,status:'Recorded',at:new Date().toISOString(),actor}));
+ });
+
+ const voidRoute=(kind:string,label:string)=>app.post(`/api/${kind}/:id/void`,async(req,res)=>{
+  const reason=note(req.body?.reason,'Reason',2,200);
+  const record=(await store.list(kind,tenant)).find(x=>x.id===String(req.params.id));
+  if(!record)fail(`${label} not found.`,404);
+  const updated=await store.update(kind,tenant,record.id,{status:'Voided',voidReason:reason,voidedAt:new Date().toISOString(),voidedBy:actor},'Recorded');
+  if(!updated)fail(`This ${label.toLowerCase()} is already voided.`,409);
+  res.json(updated);
+ });
+ voidRoute('payments','Payment');
+
+ app.get('/api/expenses',async(_req,res)=>{res.json((await store.list('expenses',tenant)).sort((a,b)=>String(b.date).localeCompare(String(a.date))||String(b.at).localeCompare(String(a.at))));});
+ app.post('/api/expenses',async(req,res)=>{
+  const b=req.body||{};
+  const expense={date:validDate(b.date,'Date'),category:choice(b.category,EXPENSE_CATEGORIES,'category'),description:note(b.description,'Description',2,200),amount:amountOf(b.amount),method:choice(b.method,PAYMENT_METHODS,'payment method')};
+  res.status(201).json(await store.add('expenses',tenant,{id:randomUUID(),...expense,status:'Recorded',at:new Date().toISOString(),actor}));
+ });
+ voidRoute('expenses','Expense');
+
+ // from/to are calendar dates in the viewer's time zone; tzOffset is the browser's getTimezoneOffset().
+ app.get('/api/accounting/summary',async(req,res)=>{
+  const from=validDate(req.query.from,'From'),to=validDate(req.query.to,'To');
+  const tzOffset=req.query.tzOffset===undefined?0:Number(req.query.tzOffset);
+  if(!Number.isInteger(tzOffset)||tzOffset<-840||tzOffset>840)fail('tzOffset must be minutes between -840 and 840.');
+  const days=(Date.parse(to)-Date.parse(from))/86_400_000;
+  if(days<0||days>366)fail('Choose a range of up to one year, with the start before the end.');
+  const localDay=(iso:string)=>new Date(Date.parse(iso)-tzOffset*60_000).toISOString().slice(0,10);
+  const inRange=(day:string)=>day>=from&&day<=to;
+
+  const {orders,sales}=await sources(),pays=await payments(),expenses=await store.list('expenses',tenant);
+  const daily=new Map<string,{income:number;received:number;expenses:number}>();
+  const bump=(day:string,field:'income'|'received'|'expenses',paisa:number)=>{const d=daily.get(day)||{income:0,received:0,expenses:0};d[field]+=paisa;daily.set(day,d);};
+  let lab=0,pharmacy=0,received=0,spent=0;const byMethod:Record<string,number>={},byCategory:Record<string,number>={};
+  for(const o of orders){const day=localDay(o.createdAt);if(inRange(day)){lab+=toPaisa(o.total);bump(day,'income',toPaisa(o.total));}}
+  for(const s of sales){const day=localDay(s.createdAt);if(inRange(day)){pharmacy+=toPaisa(s.total);bump(day,'income',toPaisa(s.total));}}
+  for(const p of pays){const day=localDay(p.at);if(p.status==='Recorded'&&inRange(day)){received+=toPaisa(p.amount);byMethod[p.method]=(byMethod[p.method]||0)+toPaisa(p.amount);bump(day,'received',toPaisa(p.amount));}}
+  for(const e of expenses){if(e.status==='Recorded'&&inRange(e.date)){spent+=toPaisa(e.amount);byCategory[e.category]=(byCategory[e.category]||0)+toPaisa(e.amount);bump(e.date,'expenses',toPaisa(e.amount));}}
+
+  // Amounts due are shown for all time, not only the selected range.
+  const dueItems=[...orders.map(o=>({sourceType:'order',source:o})),...sales.map(s=>({sourceType:'sale',source:s}))]
+   .map(({sourceType,source})=>({sourceType,id:source.id,number:source.number,patientName:source.patientName??null,createdAt:source.createdAt,total:toPaisa(source.total),due:toPaisa(source.total)-paidPaisa(pays,sourceType,source.id)}))
+   .filter(x=>x.due>0).sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt)));
+  const rupees=(m:Record<string,number>)=>Object.fromEntries(Object.entries(m).map(([k,v])=>[k,toRupees(v)]));
+  res.json({
+   from,to,
+   income:{lab:toRupees(lab),pharmacy:toRupees(pharmacy),total:toRupees(lab+pharmacy)},
+   received:{total:toRupees(received),byMethod:rupees(byMethod)},
+   expenses:{total:toRupees(spent),byCategory:rupees(byCategory)},
+   net:toRupees(received-spent),
+   outstanding:{total:toRupees(dueItems.reduce((s,x)=>s+x.due,0)),items:dueItems.slice(0,50).map(x=>({...x,total:toRupees(x.total),due:toRupees(x.due)}))},
+   daily:[...daily.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([date,d])=>({date,income:toRupees(d.income),received:toRupees(d.received),expenses:toRupees(d.expenses)})),
+  });
+ });
+}

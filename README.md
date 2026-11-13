@@ -23,6 +23,11 @@ For MongoDB persistence, set `DEMO_MODE=false`, `MONGODB_URI`, `ADMIN_EMAIL`, an
 - Printable sample labels with Code 128 barcodes (JsBarcode), the human-readable ID, patient, MRN, test, sample type and order number. Demo labels are marked as fictional and not for clinical use. Labels print as 58 × 34 mm cut-outs on A4; they are not tuned for a specific label printer.
 - Lab result entry, Review and Verified stages, order activity history, server-calculated flags from entered reference limits, and printable verified reports.
 - Test catalog administration by the single configured administrator: add tests, edit name/department/sample/turnaround/price (whole rupees, 1–1,000,000, validated on the server), and deactivate or reactivate tests. Codes are permanent and tests are never deleted. Inactive tests cannot be ordered; existing orders keep the test details and price recorded when they were created. Price and detail changes are logged on each test. Demo mode seeds four fictional tests; a MongoDB deployment starts with an empty catalog.
+- Doctors: the administrator adds doctors (name, optional specialty and phone) and can deactivate them; they are records, not separate logins. A patient can be assigned to a doctor at registration or later, and the Patients list filters by doctor ("My patients" per doctor).
+- Pharmacy stock: medicines with strength, form, price, stock, reorder level and optional expiry month. No medicine list is built in: staff import their own list from CSV (Excel → Save As CSV) or add medicines one by one. Quantities are changed with "Set quantity" and a reason; every change and sale is logged. Low-stock items are flagged at the reorder level.
+- Pharmacy sales: multi-item sales for a registered patient or walk-in customer, with stock checked and reduced at sale time and prices saved on the sale. If one line lacks stock, lines already taken are put back.
+- Accounting: income from lab orders and pharmacy sales, payments received against each bill (cash, card, bank transfer, mobile wallet, other) with amounts due, expenses by category, voiding with a reason instead of deleting, and a summary for today, this month or a custom range with daily totals.
+- Redesigned workspace: grouped navigation (Clinic, Laboratory, Pharmacy, Finance), Sign out in the sidebar and top bar, dense tables, and the lab test catalog under Lab orders → Manage tests.
 
 ## Next milestones
 
@@ -33,9 +38,9 @@ Result correction from review back to processing is supported, with a required r
 | Area | Current state |
 | --- | --- |
 | Laboratory workflow | Demo supports patient registration, catalog lookup, priced order creation, collection/processing, results, review, verification and printing. The single administrator manages the catalog. Per-investigation samples with Code 128 labels, ID lookup, and sample rejection with recollection are implemented; label-printer integration and analyzer interfaces are not. |
-| Clinic OPD | Appointments, queue, EMR, prescriptions and referrals are roadmap. |
-| Pharmacy | Inventory, dispensing, procurement and controlled-drug records are roadmap. |
-| Billing and finance | Order totals are shown; unified ledger, payments, refunds, shift closing and expense reporting are roadmap. |
+| Clinic OPD | Doctors and patient assignment are implemented; appointments, queue, EMR, prescriptions and referrals are roadmap. |
+| Pharmacy | Stock, CSV import, quantity adjustments with history, low-stock flags and multi-item sales are implemented; suppliers and purchase orders, batch/lot tracking, returns and controlled-drug records are roadmap. |
+| Billing and finance | Payments against lab and pharmacy bills, amounts due, expenses and range summaries are implemented; refunds, discounts, double-entry ledger, shift/cash closing and invoices are roadmap. |
 | Employees | Staff profiles, roles, rosters, attendance, leave and payroll are roadmap. |
 | SaaS organization management | One configured organization and administrator per server; tenant onboarding, staff roles and branch access are roadmap. |
 

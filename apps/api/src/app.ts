@@ -4,6 +4,9 @@ import { MemoryStore,type Store } from './store.js';
 import { registerResults } from './results.js';
 import { registerCatalog,orderableTests } from './catalog.js';
 import { registerSamples,createSamples,allSamplesCollected } from './samples.js';
+import { registerDoctors,resolveDoctorId } from './doctors.js';
+import { registerPharmacy } from './pharmacy.js';
+import { registerAccounting } from './accounting.js';
 type Config={email:string;password:string;tenant:string;demo?:boolean;organizationName?:string;trustProxy?:number};
 export function createApp(store:Store=new MemoryStore(),config:Config={email:'',password:randomBytes(32).toString('hex'),tenant:'unconfigured'}){
  const app=express(),sessions=new Map<string,number>(),attempts=new Map<string,{count:number;until:number}>();
@@ -35,11 +38,25 @@ export function createApp(store:Store=new MemoryStore(),config:Config={email:'',
  app.get('/api/me',(_req,res)=>{res.json({name:'Workspace Administrator'});});
  registerCatalog(app,store,config.tenant,config.email);
  registerSamples(app,store,config.tenant,config.email);
+ registerDoctors(app,store,config.tenant,config.email);
+ registerPharmacy(app,store,config.tenant,config.email);
+ registerAccounting(app,store,config.tenant,config.email);
  app.get('/api/patients',async(_req,res)=>{res.json((await store.list('patients',config.tenant)).map(({dedupe,...p})=>p));});
  app.post('/api/patients',async(req,res)=>{
-  const {name,phone,age,sex}=req.body||{};
+  const {name,phone,age,sex,doctorId:requestedDoctor}=req.body||{};
   if(typeof name!=='string'||name.trim().length<2||name.length>100||typeof phone!=='string'||!/^\+?[0-9]{10,15}$/.test(phone)||!Number.isInteger(age)||age<0||age>120||!['Female','Male','Other'].includes(sex)){res.status(400).json({error:'Enter a name, valid phone, age 0–120 and sex.'});return;}
-  const id=randomUUID();const {dedupe,...patient}=await store.add('patients',config.tenant,{id,mrn:'CA-'+id.slice(0,8).toUpperCase(),name:name.trim(),phone,age,sex,createdAt:new Date().toISOString(),dedupe:name.trim().toLowerCase()+':'+phone});res.status(201).json(patient);
+  const doctorId=await resolveDoctorId(store,config.tenant,requestedDoctor);
+  const id=randomUUID();const {dedupe,...patient}=await store.add('patients',config.tenant,{id,mrn:'CA-'+id.slice(0,8).toUpperCase(),name:name.trim(),phone,age,sex,doctorId,createdAt:new Date().toISOString(),dedupe:name.trim().toLowerCase()+':'+phone});res.status(201).json(patient);
+ });
+ // Only the assigned doctor can be changed here; other patient details are not editable yet.
+ app.patch('/api/patients/:id',async(req,res)=>{
+  const body=req.body&&typeof req.body==='object'?req.body:{};
+  if(Object.keys(body).length!==1||!('doctorId' in body)){res.status(400).json({error:'Only the assigned doctor can be changed.'});return;}
+  const patient=(await store.list('patients',config.tenant)).find(p=>p.id===String(req.params.id));
+  if(!patient){res.status(404).json({error:'Patient not found.'});return;}
+  const doctorId=await resolveDoctorId(store,config.tenant,body.doctorId);
+  const {dedupe,...updated}=(await store.update('patients',config.tenant,patient.id,{doctorId,doctorAssignedAt:new Date().toISOString()}))!;
+  res.json(updated);
  });
  app.get('/api/orders',async(_req,res)=>{res.json(await store.list('orders',config.tenant));});
  app.post('/api/orders',async(req,res)=>{

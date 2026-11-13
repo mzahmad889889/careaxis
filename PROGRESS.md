@@ -11,7 +11,7 @@ This is not a production clinical system and not the complete clinic SaaS in the
 
 ## Verification (this checkpoint)
 
-- `npm test`: 10 files, 56 tests passed (API tests including public configuration and per-visitor login throttling behind a proxy, a Code 128 encoding test that decodes the generated bar pattern with an independent checker, and fault-injection tests for rejection recovery).
+- `npm test`: 14 files, 81 tests passed (API tests including doctors, pharmacy stock and sales, accounting, public configuration and per-visitor login throttling; plus Code 128 and medicine CSV parsing tests).
 - Rejection recovery: a test store injects a failure at each write of a rejection (marker, order move, re-check move, final mark, replacement) and runs concurrent repairs, a repair racing a slow original request, and status changes landing mid-rejection. Removing each guard in turn (lease, post-move re-check, marker undo, duplicate-as-success) makes at least one of these tests fail.
 - Rejection recovery UI: the normal rejection flow was re-checked against the demo API; the "rejection in progress" and "replacement missing" states were rendered in the browser with substituted responses (they cannot be produced in demo mode without fault injection), including at a true 375 px width. A bug that hid sample-action error messages after a failed collect/reject/repair was found and fixed.
 - `npm run build`: API TypeScript compilation and Vite production build passed.
@@ -46,6 +46,16 @@ This is not a production clinical system and not the complete clinic SaaS in the
 - Sample lookup and collection scan all samples of the organization in application code; this needs an indexed query before large data volumes.
 - The JsBarcode library adds about 80 KB to the web bundle because it includes all of its barcode formats.
 
+## Doctors, pharmacy and accounting (13 November 2026)
+
+Implemented as described in the README. Known limits:
+- Doctors do not sign in; there is still one administrator account, so every signed-in user sees all patients.
+- No medicine list is built in. Medicines come from the laboratory's own CSV import or manual entry; the CSV importer accepts .csv only (save Excel files as CSV).
+- A multi-item sale and its stock changes are separate records with no shared transaction: lines are taken one by one and put back if a later line fails. A server failure in the middle could leave stock reduced without a sale; stock history shows every change for checking.
+- The amount due is checked when a payment is recorded; two payments entered at the same moment for the same bill could together exceed it. Void one if that happens.
+- Accounting has no refunds, discounts, invoices, ledger or cash closing yet. Lab income is counted when the order is created.
+- Browser walkthrough (demo mode): doctors, patient assignment and doctor filter, CSV import with an invalid row, set quantity with history, a two-item sale with part payment, payment recording and voiding, expenses, summary totals, Manage tests, and all main pages at 375 px width.
+
 ## Remaining / roadmap
 
 - Rejection reporting, label-printer templates, configurable organization/report identity and analyzer integrations.
@@ -59,9 +69,9 @@ This is not a production clinical system and not the complete clinic SaaS in the
 | --- | --- |
 | Lab catalog, orders, results and reports | Demo workflow implemented; the single administrator manages the catalog. |
 | Sample barcoding and tracking | Per-investigation samples, Code 128 labels, ID lookup and rejection/recollection implemented; printer integration is not. |
-| Clinic (OPD) | Not implemented; roadmap. |
-| Pharmacy | Not implemented; roadmap. |
-| Billing and finance | Order totals are displayed; payment, ledger, refunds and cash closing are not implemented. |
+| Clinic (OPD) | Doctors and patient assignment implemented (doctors are records, not logins); appointments and EMR are roadmap. |
+| Pharmacy | Stock, CSV import, audited quantity changes and multi-item sales implemented; suppliers, purchasing, batches and returns are roadmap. |
+| Billing and finance | Payments, amounts due, expenses and summaries implemented; refunds, ledger and cash closing are roadmap. |
 | Employees | Not implemented; roadmap. |
 | SaaS tenants and roles | One configured organization/admin per server; no user/role onboarding or branch permissions. |
 

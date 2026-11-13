@@ -15,10 +15,21 @@ const paths={
  shield:'M12 3l9 4v6c0 5-9 9-9 9s-9-4-9-9V7z M8 12l3 3 5-6',
  alert:'M12 3L2 21h20z M12 9v5 M12 17v1',
  menu:'M4 6h16 M4 12h16 M4 18h16',
- chevron:'M9 5l7 7-7 7', money:'M3 5h18v14H3z M16 12h2 M6 12h1 M15 12a3 3 0 1 0-6 0 3 3 0 0 0 6 0'
+ chevron:'M9 5l7 7-7 7',
+ pill:'M10.5 20.5l10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7z M8.5 8.5l7 7',
+ doctor:'M6 3v5a4 4 0 0 0 8 0V3 M10 12v3a5 5 0 0 0 10 0v-2 M20 13a2 2 0 1 0 0-4 2 2 0 0 0 0 4',
+ wallet:'M3 7h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M3 7V6a2 2 0 0 1 2-2h11 M16 13.5h2',
+ upload:'M12 15V3 M7 8l5-5 5 5 M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2',
+ edit:'M4 20h4L18 10l-4-4L4 16z M13 7l4 4',
+ user:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M4 21a8 8 0 0 1 16 0',
+ cart:'M3 4h2l2.4 11h11l2-8H6.2 M9 20.5a1 1 0 1 0 0-2 1 1 0 0 0 0 2 M18 20.5a1 1 0 1 0 0-2 1 1 0 0 0 0 2', money:'M3 5h18v14H3z M16 12h2 M6 12h1 M15 12a3 3 0 1 0-6 0 3 3 0 0 0 6 0'
 };
 export function Icon({name,size=20,...props}){return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...props}><path d={paths[name]||paths.lab}/></svg>;}
-export const money=n=>'Rs. '+Number(n||0).toLocaleString('en-PK');
+// Whole rupees show without decimals; amounts with paisa always show two decimals (Rs. 4.50).
+export const money=n=>{const v=Number(n||0),d=Number.isInteger(v)?0:2;return (v<0?'−':'')+'Rs. '+Math.abs(v).toLocaleString('en-PK',{minimumFractionDigits:d,maximumFractionDigits:d});};
+export const todayISO=()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10);};
+export function Tabs({tabs,value,onChange,label}){return <div className="tabs" role="tablist" aria-label={label}>{tabs.map(t=>{const [key,text,count]=Array.isArray(t)?t:[t,t];return <button key={key} type="button" role="tab" aria-selected={value===key} className={value===key?'active':''} onClick={()=>onChange(key)}>{text}{count!==undefined&&<span className="count">{count}</span>}</button>;})}</div>;}
+export function PageHeader({title,description,children}){return <div className="page-header"><div><h1>{title}</h1>{description&&<p>{description}</p>}</div>{children&&<div className="page-actions">{children}</div>}</div>;}
 export const date=value=>value?new Date(value).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'—';
 export const stages=['Ordered','Collected','Processing','Review','Verified'];
 export const stageLabel={Ordered:'Awaiting collection',Collected:'Sample collected',Processing:'Processing',Review:'Awaiting review',Verified:'Verified'};
@@ -26,7 +37,13 @@ export function Badge({status}){return <span className={'status-badge '+status}>
 export function Empty({title,detail,action,onAction,icon='lab'}){return <div className="empty-state"><div><Icon name={icon} size={27}/></div><h3>{title}</h3><p>{detail}</p>{action&&<button className="secondary" onClick={onAction}>{action}<Icon name="arrow" size={16}/></button>}</div>;}
 export function Dialog({title,description,children,onClose,dirty=false,busy=false,wide=false}){
  const ref=useRef(null),[confirm,setConfirm]=useState(false);
- useEffect(()=>{const el=ref.current;el.showModal();return()=>el.close();},[]);
+ // showModal() focuses the first button (Close). For dialogs whose content is a form, start in the
+ // form's first editable field instead so staff can type straight away.
+ useEffect(()=>{
+  const el=ref.current;el.showModal();
+  el.querySelector(':scope > form :is(input:not([type=hidden]):not([readonly]):not([disabled]),select:not([disabled]),textarea:not([disabled]))')?.focus();
+  return()=>el.close();
+ },[]);
  const close=()=>{if(busy)return;if(dirty)setConfirm(true);else onClose();};
  return <dialog ref={ref} aria-labelledby="dialog-title" className={'cx-dialog '+(wide?'wide':'')} onCancel={e=>{e.preventDefault();close();}}>
   <div className="dialog-head"><div><h2 id="dialog-title">{title}</h2>{description&&<p>{description}</p>}</div><button className="icon-button" aria-label="Close dialog" disabled={busy} onClick={close}><Icon name="close"/></button></div>
@@ -40,7 +57,7 @@ export async function api(path,body,method='POST'){
  if(contentType.includes('application/json')){try{data=await r.json();}catch{data=null;}}
  else {const text=(await r.text()).trim();if(text&&!text.startsWith('<'))data={message:text.slice(0,240)};}
  if(!r.ok){
-  if(r.status===401&&path!=='login'&&typeof window!=='undefined')window.dispatchEvent(new Event('careaxis:session-expired'));
+  if(r.status===401&&path!=='login'&&path!=='me'&&typeof window!=='undefined')window.dispatchEvent(new Event('careaxis:session-expired'));
   const message=data?.error||data?.message||(contentType.includes('application/json')?'Request failed. Please retry.':`The server returned an unexpected response (HTTP ${r.status}). Please try again.`);
   const err=new Error(message);err.status=r.status;throw err;
  }

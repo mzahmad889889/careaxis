@@ -1,82 +1,238 @@
-import React,{useEffect,useState} from 'react';
-import {api,Icon,Dialog,Empty,Badge,money,date,stages,stageLabel} from './ui.jsx';
+import React,{useCallback,useEffect,useState} from 'react';
+import {api,Icon,Dialog,Empty,Badge,PageHeader,Tabs,money,date,stages,todayISO} from './ui.jsx';
 import OrderDetail from './OrderDetail.jsx';
 import CatalogAdmin from './CatalogAdmin.jsx';
 import {SampleLookup} from './SampleSection.jsx';
+import DoctorsPage from './DoctorsPage.jsx';
+import PharmacyPage from './PharmacyPage.jsx';
+import AccountingPage from './AccountingPage.jsx';
 
-const pages=['Overview','Patients','Lab orders','Reports','Test catalog'];
-const pageIcons=['dashboard','users','lab','report','book'];
-const descriptions={Overview:'A calmer view of your laboratory. A clear next step for every patient.',Patients:'Find a patient, check their history, or register someone new.','Lab orders':'Follow every sample from collection to a verified result.',Reports:'Review submitted results and open verified laboratory reports.','Test catalog':'Manage investigations, sample requirements and prices for new orders.'};
+// Navigation groups. The test catalog lives inside Lab orders ("Manage tests").
+const NAV=[
+ ['Clinic',[['Overview','dashboard'],['Patients','users'],['Doctors','doctor']]],
+ ['Laboratory',[['Lab orders','lab'],['Reports','report']]],
+ ['Pharmacy',[['Pharmacy','pill']]],
+ ['Finance',[['Accounting','wallet']]],
+];
+const pages=NAV.flatMap(([,items])=>items.map(([p])=>p));
 const slug=p=>p.toLowerCase().replaceAll(' ','-');
-const readPage=()=>pages.find(p=>'#'+slug(p)===window.location.hash)||'Overview';
-const initials=name=>name.split(' ').map(s=>s[0]).slice(0,2).join('').toUpperCase();
+const readPage=()=>pages.find(p=>'#'+slug(p)===window.location.hash)||(window.location.hash==='#test-catalog'?'Lab orders':'Overview');
+const initials=name=>name.split(' ').filter(Boolean).map(s=>s[0]).slice(0,2).join('').toUpperCase();
+const isLowStock=m=>m.active&&m.stock<=m.reorderLevel;
 
-function Login({demo,onLogin,notice}){
+function Login({demo,organizationName,onLogin,notice}){
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[show,setShow]=useState(false);
- return <main className="login"><section className="intro"><div className="brand"><b>+</b> CareAxis</div><div className="login-story"><span className="eyebrow">CONNECTED CARE, CLEARER DAYS</span><h1>Less friction.<br/>More focus<br/>on care.</h1><p>Bring your patients, laboratory and team together in one considered workspace.</p><div className="login-journey"><span><Icon name="users"/>Register</span><i/><span><Icon name="lab"/>Process</span><i/><span><Icon name="shield"/>Verify</span></div></div><div className="introfoot">YOUR LABORATORY. WORKING TOGETHER.</div></section><section className="signin"><div><span className="eyebrow">YOUR WORKSPACE AWAITS</span><h2>Welcome to CareAxis</h2><p>Sign in to pick up where your team left off.</p>{notice&&<div role="status" className="notice">{notice}</div>}{demo&&<aside className="notice"><strong>Explore the demo</strong><p>Use fictional records. Changes reset when the server restarts.</p><button type="button" className="textbutton" disabled={busy} onClick={async()=>{setBusy(true);setError('');try{onLogin(await api('login',{email:'demo@careaxis.local',password:'CareAxis-demo-2026'}));}catch(e){setError(e.message);}finally{setBusy(false);}}}>Enter demo workspace <Icon name="arrow" size={16}/></button></aside>}<form onSubmit={async e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.currentTarget));setBusy(true);setError('');try{onLogin(await api('login',f));}catch(e){setError(e.message);}finally{setBusy(false);}}}><label>Email address<input name="email" type="email" placeholder="you@your-laboratory.com" required autoComplete="username"/></label><label>Password<div className="password-field"><input name="password" type={show?'text':'password'} required autoComplete="current-password" placeholder="Enter your password"/><button type="button" aria-label={show?'Hide password':'Show password'} onClick={()=>setShow(!show)}>{show?'Hide':'Show'}</button></div></label>{error&&<div role="alert" className="error">{error}</div>}<button className="primary" disabled={busy}>{busy?'Signing in…':'Sign in to workspace'}<Icon name="arrow" size={17}/></button></form><small><Icon name="shield" size={13}/>Your workspace, securely signed in.</small></div></section></main>;
+ const signIn=async body=>{setBusy(true);setError('');try{onLogin(await api('login',body));}catch(e){setError(e.message);}finally{setBusy(false);}};
+ return <main className="login">
+  <div className="login-card">
+   <div className="login-brand"><span className="logo" aria-hidden="true">+</span><div><strong>CareAxis</strong><span>{organizationName}</span></div></div>
+   <h1>Sign in</h1>
+   {notice&&<div role="status" className="callout">{notice}</div>}
+   <form className="form" onSubmit={e=>{e.preventDefault();signIn(Object.fromEntries(new FormData(e.currentTarget)));}}>
+    <label>Email<input name="email" type="email" required autoComplete="username" autoFocus/></label>
+    <label>Password<div className="password-field"><input name="password" type={show?'text':'password'} required autoComplete="current-password"/><button type="button" className="ghost" aria-label={show?'Hide password':'Show password'} onClick={()=>setShow(!show)}>{show?'Hide':'Show'}</button></div></label>
+    {error&&<div role="alert" className="error">{error}</div>}
+    <button className="primary block" disabled={busy}>{busy?'Signing in…':'Sign in'}</button>
+   </form>
+   {demo&&<div className="callout demo"><strong>Demo workspace</strong><p>Fictional records that reset when the server restarts.</p><button type="button" className="secondary block" disabled={busy} onClick={()=>signIn({email:'demo@careaxis.local',password:'CareAxis-demo-2026'})}>Open demo</button></div>}
+  </div>
+ </main>;
 }
 
-function CreateForm({type,patients,catalog,onClose,onSaved}){
+function CreateForm({type,patients,catalog,doctors,presetPatient,onClose,onSaved}){
  const [dirty,setDirty]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[selected,setSelected]=useState([]),[query,setQuery]=useState('');
- const isPatient=type==='patient';
- return <Dialog title={isPatient?'Register a patient':'Create a lab order'} description={isPatient?'A few details to start their care journey.':'Choose a patient and the investigations they need.'} onClose={onClose} dirty={dirty} busy={busy}>
-  <form className="creation-form" onChange={()=>setDirty(true)} onSubmit={async e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.currentTarget));setBusy(true);setError('');try{const data=await api(isPatient?'patients':'orders',isPatient?{...f,age:Number(f.age)}:{patientId:f.patientId,testIds:selected});onSaved(data);}catch(e){setError(e.message);}finally{setBusy(false);}}}>
-   {isPatient?<><label>Full name <em>Required</em><input name="name" required minLength={2} maxLength={100} placeholder="Patient’s full name" autoFocus autoComplete="off"/></label><label>Phone number<input name="phone" type="tel" required pattern="\+?[0-9]{10,15}" placeholder="03001234567"/><small>10–15 digits, optionally starting with +.</small></label><div className="formrow"><label>Age in years<input name="age" type="number" required min="0" max="120" placeholder="Years"/></label><label>Sex<select name="sex" defaultValue="" required><option value="" disabled>Select</option><option>Female</option><option>Male</option><option>Other</option></select></label></div><div className="form-hint"><Icon name="shield" size={17}/>We check the name and phone number for duplicate registrations.</div></>:<>
-   <label htmlFor="order-patient">Patient</label><select id="order-patient" name="patientId" required defaultValue="" autoFocus><option value="" disabled>Choose a registered patient</option>{patients.map(p=><option key={p.id} value={p.id}>{p.name} · {p.mrn}</option>)}</select>{!patients.length&&<div className="notice">Register a patient first, then return to create their order.</div>}
-   <div className="test-picker-head"><h3>Select investigations</h3><span>{selected.length} selected</span></div><div className="search-control"><Icon name="search" size={17}/><input aria-label="Search investigations" placeholder="Search tests or departments" value={query} onChange={e=>setQuery(e.target.value)}/></div>
-   <div className="testchoices">{catalog.filter(t=>t.active&&(t.name+' '+t.department).toLowerCase().includes(query.toLowerCase())).map(t=><label key={t.id} className={selected.includes(t.id)?'chosen':''}><input type="checkbox" checked={selected.includes(t.id)} onChange={e=>setSelected(e.target.checked?[...selected,t.id]:selected.filter(id=>id!==t.id))}/><span>{t.name}<small>{t.sample} · {t.tat}</small></span><b>{money(t.price)}</b></label>)}</div><div className="total"><span>Order total<small>{selected.length} investigation{selected.length!==1?'s':''}</small></span><strong>{money(catalog.filter(t=>selected.includes(t.id)).reduce((n,t)=>n+t.price,0))}</strong></div></>}
-   {error&&<div className="error" role="alert">{error}</div>}<div className="dialog-actions"><span>All required fields must be complete.</span><button className="primary" disabled={busy||(!isPatient&&(!selected.length||!patients.length))}>{busy?'Saving…':isPatient?'Register patient':'Create order'}<Icon name="arrow" size={16}/></button></div>
+ const isPatient=type==='patient',activeDoctors=doctors.filter(d=>d.active),activeTests=catalog.filter(t=>t.active);
+ const submit=async e=>{
+  e.preventDefault();const f=Object.fromEntries(new FormData(e.currentTarget));
+  setBusy(true);setError('');
+  try{onSaved(await api(isPatient?'patients':'orders',isPatient?{name:f.name,phone:f.phone,age:Number(f.age),sex:f.sex,doctorId:f.doctorId||null}:{patientId:f.patientId,testIds:selected}));}
+  catch(err){setError(err.message);}finally{setBusy(false);}
+ };
+ return <Dialog title={isPatient?'Register patient':'New lab order'} onClose={onClose} dirty={dirty} busy={busy} wide={!isPatient}>
+  <form className="form" onChange={()=>setDirty(true)} onSubmit={submit}>
+   {isPatient?<>
+    <label>Full name<input name="name" required minLength={2} maxLength={100} autoFocus autoComplete="off"/></label>
+    <div className="form-row">
+     <label>Phone<input name="phone" type="tel" required pattern="\+?[0-9]{10,15}" placeholder="03001234567"/><small className="hint">10–15 digits, optionally starting with +.</small></label>
+     <label>Assigned doctor <span className="optional">Optional</span><select name="doctorId" defaultValue=""><option value="">Not assigned</option>{activeDoctors.map(d=><option key={d.id} value={d.id}>{d.name}{d.specialty?` · ${d.specialty}`:''}</option>)}</select>{!activeDoctors.length&&<small className="hint">Add doctors on the Doctors page to assign them.</small>}</label>
+    </div>
+    <div className="form-row">
+     <label>Age (years)<input name="age" type="number" required min="0" max="120"/></label>
+     <label>Sex<select name="sex" defaultValue="" required><option value="" disabled>Select</option><option>Female</option><option>Male</option><option>Other</option></select></label>
+    </div>
+    <p className="hint">Name and phone are checked for duplicate registrations.</p>
+   </>:<>
+    <label>Patient<select name="patientId" required defaultValue={presetPatient||''} autoFocus><option value="" disabled>Choose a registered patient</option>{patients.map(p=><option key={p.id} value={p.id}>{p.name} · {p.mrn}</option>)}</select></label>
+    {!patients.length&&<div className="callout">Register a patient first.</div>}
+    <div className="picker-head"><strong>Investigations</strong><span className="muted">{selected.length} selected</span></div>
+    <div className="search"><Icon name="search" size={16}/><input aria-label="Search investigations" placeholder="Search tests or departments" value={query} onChange={e=>setQuery(e.target.value)}/></div>
+    {!activeTests.length?<div className="callout">No active tests. Add tests in Lab orders → Manage tests.</div>
+    :<div className="choice-list">{activeTests.filter(t=>(t.name+' '+t.department).toLowerCase().includes(query.toLowerCase())).map(t=><label key={t.id} className={'choice'+(selected.includes(t.id)?' chosen':'')}><input type="checkbox" checked={selected.includes(t.id)} onChange={e=>setSelected(e.target.checked?[...selected,t.id]:selected.filter(id=>id!==t.id))}/><span><strong>{t.name}</strong><small>{t.department} · {t.sample} · {t.tat}</small></span><b>{money(t.price)}</b></label>)}</div>}
+    <div className="sale-total"><span>Order total</span><strong>{money(catalog.filter(t=>selected.includes(t.id)).reduce((n,t)=>n+t.price,0))}</strong></div>
+   </>}
+   {error&&<div className="error" role="alert">{error}</div>}
+   <div className="form-actions"><button type="button" className="secondary" onClick={onClose} disabled={busy}>Cancel</button><button className="primary" disabled={busy||(!isPatient&&(!selected.length||!patients.length))}>{busy?'Saving…':isPatient?'Register patient':'Create order'}</button></div>
   </form>
  </Dialog>;
 }
 
-function OrderTable({orders,onOpen,filtered,onClear,onCreate}){
- if(!orders.length)return <Empty icon={filtered?'search':'lab'} title={filtered?'No matching orders':'Your worklist starts here'} detail={filtered?'Try a different search or clear the stage filter.':'Create an order to track samples and review results in one place.'} action={filtered?'Clear filters':'Create lab order'} onAction={filtered?onClear:onCreate}/>;
- return <div className="tablewrap"><table className="orders-table"><thead><tr><th>Patient / order</th><th>Investigation</th><th>Registered</th><th>Status</th><th>Amount</th><th><span className="sr-only">Action</span></th></tr></thead><tbody>{orders.map(o=><tr key={o.id}><td><div className="person-cell"><span className="patient-avatar small-avatar">{initials(o.patientName)}</span><div><button className="patient-link" onClick={()=>onOpen(o)}>{o.patientName}</button><small>{o.number}</small></div></div></td><td><span>{o.tests[0]?.name}</span>{o.tests.length>1&&<small>+{o.tests.length-1} more investigation{o.tests.length>2?'s':''}</small>}</td><td><span className="muted">{date(o.createdAt)}</span></td><td><Badge status={o.status}/></td><td>{money(o.total)}</td><td><button className="row-open" aria-label={`Open order ${o.number}`} onClick={()=>onOpen(o)}>{o.status==='Processing'?'Enter results':o.status==='Review'?'Review':o.status==='Verified'?'View report':'Open'}<Icon name="chevron" size={15}/></button></td></tr>)}</tbody></table></div>;
+function AssignDoctorDialog({patient,doctors,onClose,onSaved}){
+ const [doctorId,setDoctorId]=useState(patient.doctorId||''),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const current=doctors.find(d=>d.id===patient.doctorId);
+ const submit=async e=>{e.preventDefault();setBusy(true);setError('');try{onSaved(await api('patients/'+patient.id,{doctorId:doctorId||null},'PATCH'));}catch(err){setError(err.message);}finally{setBusy(false);}};
+ return <Dialog title="Assigned doctor" description={`${patient.name} · ${patient.mrn}`} onClose={onClose} busy={busy}>
+  <form className="form" onSubmit={submit}>
+   <label>Doctor<select value={doctorId} onChange={e=>setDoctorId(e.target.value)} autoFocus><option value="">Not assigned</option>{current&&!current.active&&<option value={current.id} disabled>{current.name} (inactive)</option>}{doctors.filter(d=>d.active).map(d=><option key={d.id} value={d.id}>{d.name}{d.specialty?` · ${d.specialty}`:''}</option>)}</select></label>
+   {error&&<div className="error" role="alert">{error}</div>}
+   <div className="form-actions"><button type="button" className="secondary" onClick={onClose} disabled={busy}>Cancel</button><button className="primary" disabled={busy||doctorId===(patient.doctorId||'')}>{busy?'Saving…':'Save'}</button></div>
+  </form>
+ </Dialog>;
+}
+
+function OrderTable({orders,onOpen,empty}){
+ if(!orders.length)return empty;
+ return <div className="tablewrap"><table className="table"><thead><tr><th>Patient</th><th>Order</th><th>Investigations</th><th>Created</th><th>Status</th><th className="num">Amount</th><th><span className="sr-only">Action</span></th></tr></thead>
+  <tbody>{orders.map(o=><tr key={o.id}>
+   <td><button className="link strong" onClick={()=>onOpen(o)}>{o.patientName}</button></td>
+   <td className="mono">{o.number}</td>
+   <td>{o.tests[0]?.name}{o.tests.length>1&&<span className="sub">+{o.tests.length-1} more</span>}</td>
+   <td className="nowrap">{date(o.createdAt)}</td><td><Badge status={o.status}/></td><td className="num">{money(o.total)}</td>
+   <td className="row-actions"><button className="ghost strong" aria-label={`Open order ${o.number}`} onClick={()=>onOpen(o)}>{o.status==='Ordered'?'Collect':o.status==='Processing'?'Enter results':o.status==='Review'?'Review':o.status==='Verified'?'Report':'Open'}</button></td>
+  </tr>)}</tbody></table></div>;
 }
 
 export default function App(){
- const [detailTab,setDetailTab]=useState(null);
- const [user,setUser]=useState(null),[boot,setBoot]=useState(true),[demo,setDemo]=useState(false),[organizationName,setOrganizationName]=useState('CareAxis Laboratory'),[page,setPage]=useState(readPage),[patients,setPatients]=useState([]),[orders,setOrders]=useState([]),[catalog,setCatalog]=useState([]),[error,setError]=useState(''),[loading,setLoading]=useState(false),[modal,setModal]=useState(null),[search,setSearch]=useState(''),[filter,setFilter]=useState('All'),[detail,setDetail]=useState(null),[toast,setToast]=useState(''),[mobile,setMobile]=useState(false);
+ const [user,setUser]=useState(null),[boot,setBoot]=useState(true),[demo,setDemo]=useState(false),[organizationName,setOrganizationName]=useState('CareAxis Laboratory');
+ const [page,setPage]=useState(readPage),[patients,setPatients]=useState([]),[orders,setOrders]=useState([]),[catalog,setCatalog]=useState([]),[doctors,setDoctors]=useState([]),[medicines,setMedicines]=useState([]);
+ const [error,setError]=useState(''),[loading,setLoading]=useState(false),[modal,setModal]=useState(null),[search,setSearch]=useState(''),[filter,setFilter]=useState('All'),[doctorFilter,setDoctorFilter]=useState('');
+ const [detail,setDetail]=useState(null),[detailTab,setDetailTab]=useState(null),[assigning,setAssigning]=useState(null),[labTab,setLabTab]=useState(()=>window.location.hash==='#test-catalog'?'tests':'worklist'),[toast,setToast]=useState(''),[mobile,setMobile]=useState(false);
+
  useEffect(()=>{let alive=true;Promise.all([api('config').then(c=>{if(alive){setDemo(c.demo);setOrganizationName(typeof c.organizationName==='string'&&c.organizationName.trim()?c.organizationName:'CareAxis Laboratory');}}),api('me').then(u=>{if(alive)setUser(u);}).catch(e=>{if(e.status!==401)throw e;})]).catch(e=>{if(alive)setError(e.message);}).finally(()=>{if(alive)setBoot(false);});return()=>{alive=false;};},[]);
- useEffect(()=>{const expired=()=>{setUser(null);setPatients([]);setOrders([]);setDetail(null);setModal(null);setError('Your session has expired. Please sign in again.');};window.addEventListener('careaxis:session-expired',expired);return()=>window.removeEventListener('careaxis:session-expired',expired);},[]);
+ const clear=()=>{setPatients([]);setOrders([]);setDoctors([]);setMedicines([]);setDetail(null);setModal(null);setAssigning(null);};
+ useEffect(()=>{const expired=()=>{setUser(null);clear();setError('Your session has expired. Please sign in again.');};window.addEventListener('careaxis:session-expired',expired);return()=>window.removeEventListener('careaxis:session-expired',expired);},[]);
  useEffect(()=>{const fn=()=>{setPage(readPage());setSearch('');setFilter('All');setMobile(false);};window.addEventListener('hashchange',fn);return()=>window.removeEventListener('hashchange',fn);},[]);
  useEffect(()=>{if(!toast)return;const timer=setTimeout(()=>setToast(''),5000);return()=>clearTimeout(timer);},[toast]);
- const refresh=async()=>{setLoading(true);setError('');try{const [p,o,c]=await Promise.all([api('patients'),api('orders'),api('catalog')]);setPatients(p);setOrders(o);setCatalog(c);}catch(e){if(e.status===401){setUser(null);setPatients([]);setOrders([]);setDetail(null);setModal(null);}setError(e.message);}finally{setLoading(false);}};
+ const refresh=async()=>{
+  setLoading(true);setError('');
+  try{const [p,o,c,d,m]=await Promise.all([api('patients'),api('orders'),api('catalog'),api('doctors'),api('medicines')]);setPatients(p);setOrders(o);setCatalog(c);setDoctors(d);setMedicines(m);}
+  catch(e){if(e.status===401){setUser(null);clear();}setError(e.message);}
+  finally{setLoading(false);}
+ };
  useEffect(()=>{if(user)refresh();},[user]);
+ const notify=useCallback(m=>setToast(m),[]);
  const navigate=p=>{window.location.hash=slug(p);setPage(p);setSearch('');setFilter('All');setMobile(false);};
- const queue=status=>{navigate('Lab orders');setTimeout(()=>setFilter(status),0);};
- const open=type=>{setError('');setModal(type);};
- const onChanged=(updated,message)=>{setOrders(previous=>previous.map(o=>o.id===updated.id?updated:o));setDetail(updated);setToast(message);};
- if(boot)return <div className="boot-screen"><div className="brand"><b>+</b>CareAxis</div><p>Opening your workspace…</p></div>;
- if(!user)return <><Login demo={demo} notice={error} onLogin={u=>{setError('');setUser(u);}}/>{error&&!error.includes('session has expired')&&<div role="alert" className="connection-error">{error}<button onClick={()=>window.location.reload()}>Retry connection</button></div>}</>;
+ const queue=status=>{navigate('Lab orders');setLabTab('worklist');setTimeout(()=>setFilter(status),0);};
+ const open=(type,presetPatient)=>{setError('');setModal({type,presetPatient});};
+ const signOut=async()=>{try{await api('logout',{});setUser(null);clear();}catch(e){setError(e.message);}};
+ const onChanged=(updated,message)=>{setOrders(prev=>prev.map(o=>o.id===updated.id?updated:o));setDetail(updated);setToast(message);};
+ const upsert=setter=>item=>setter(list=>list.some(x=>x.id===item.id)?list.map(x=>x.id===item.id?item:x):[...list,item]);
+
+ if(boot)return <div className="boot-screen" role="status"><span className="logo" aria-hidden="true">+</span><p>Loading CareAxis…</p></div>;
+ if(!user)return <><Login demo={demo} organizationName={organizationName} notice={error.includes('session has expired')?error:''} onLogin={u=>{setError('');setUser(u);}}/>{error&&!error.includes('session has expired')&&<div role="alert" className="connection-error">{error}<button className="secondary" onClick={()=>window.location.reload()}>Retry</button></div>}</>;
+
  const counts=Object.fromEntries(stages.map(s=>[s,orders.filter(o=>o.status===s).length]));
  const query=search.trim().toLowerCase();
- const filteredOrders=[...orders].reverse().filter(o=>(filter==='All'||o.status===filter)&&(!query||(o.patientName+' '+o.number+' '+o.tests.map(t=>t.name).join(' ')).toLowerCase().includes(query)));
+ const newestFirst=[...orders].reverse();
+ const filteredOrders=newestFirst.filter(o=>(filter==='All'||o.status===filter)&&(!query||(o.patientName+' '+o.number+' '+o.tests.map(t=>t.name).join(' ')).toLowerCase().includes(query)));
  const reportOrders=filteredOrders.filter(o=>['Review','Verified'].includes(o.status));
- const matchingPatients=patients.filter(p=>(p.name+' '+p.mrn+' '+p.phone).toLowerCase().includes(query));
- const chart=Array.from({length:7},(_,i)=>{const d=new Date();d.setDate(d.getDate()-(6-i));const day=d.toDateString();return {label:d.toLocaleDateString('en-GB',{weekday:'short'}),value:orders.filter(o=>new Date(o.createdAt).toDateString()===day).length};});
- const chartMax=Math.max(1,...chart.map(d=>d.value));
- const renderOrders=(items,filtered=false)=><OrderTable orders={items} onOpen={o=>{setDetailTab(null);setDetail(o);}} filtered={filtered} onClear={()=>{setSearch('');setFilter('All');}} onCreate={()=>open('order')}/>;
- return <div className="shell"><aside className={'sidebar '+(mobile?'mobile-open':'')}><div className="brand"><b>+</b>CareAxis<span className="brand-dot">®</span></div><div className="workspace"><div className="avatar"><Icon name="lab" size={18}/></div><div className="organization-name">{organizationName}<small>Primary workspace</small></div><span className="workspace-dot"/></div><span className="navlabel">WORKSPACE</span><nav aria-label="Main navigation">{pages.map((label,i)=><button key={label} className={page===label?'active':''} aria-current={page===label?'page':undefined} title={label} onClick={()=>navigate(label)}><Icon name={pageIcons[i]} size={20}/><span>{label}</span>{label==='Reports'&&counts.Review>0&&<em>{counts.Review}</em>}</button>)}</nav><div className="sidebar-bottom"><div className="workspace-tip"><span><Icon name="shield" size={18}/></span><strong>A clearer path to results</strong><p>Track samples, review findings, and keep every step together.</p><button onClick={()=>navigate('Lab orders')}>Open your worklist<Icon name="arrow" size={14}/></button></div><button className="logout" onClick={async()=>{try{await api('logout',{});setUser(null);setDetail(null);setModal(null);setPatients([]);setOrders([]);}catch(e){setError(e.message);}}}><Icon name="logout" size={17}/><span>Sign out</span></button><div className="sidebar-version">CAREAXIS <span>WORKSPACE / 0.2</span></div></div></aside>
- <main className="main"><header><div className="breadcrumb"><button aria-label="Toggle navigation" className="mobile-toggle icon-button" onClick={()=>setMobile(!mobile)}><Icon name="menu"/></button><span>Workspace</span><Icon name="chevron" size={13}/><strong>{page}</strong></div><div className="header-right"><span className="local-clock"><Icon name="clock" size={15}/>{new Date().toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}</span><div className="profile"><div className="avatar">AD</div><span>Administrator<small>Workspace access</small></span></div></div></header>
- {demo&&<div className="demobar"><span className="demo-pill">DEMO</span><span>Fictional workspace · data resets on server restart</span><span className="demo-right">Explore with confidence</span></div>}
- <div className="content"><div className="heading"><div><div className="page-eyebrow"><span/>YOUR LABORATORY WORKSPACE</div><h1>{page==='Overview'?'A good day starts with clarity.':page}</h1><p>{descriptions[page]}</p></div><div className="heading-actions"><button className="icon-button bordered" title="Refresh workspace" aria-label="Refresh workspace" disabled={loading} onClick={refresh}><Icon name="refresh"/></button>{page==='Overview'&&<button className="secondary" onClick={()=>open('patient')}><Icon name="users" size={17}/>Register patient</button>}<button className="primary" onClick={()=>open(page==='Patients'?'patient':'order')}><Icon name="plus" size={18}/>{page==='Patients'?'Register patient':'New lab order'}</button></div></div>
- {error&&<div role="alert" className="error retry-error">{error}<button onClick={refresh}>Retry</button></div>}
- {loading&&<div role="status" className="loading-strip">Updating your workspace…</div>}
- {page==='Overview'&&<>
- <div className="stats">{[['Awaiting collection',counts.Ordered,'Ready for the collection team','lab','amber','Ordered'],['In processing',counts.Processing,'Samples in the laboratory','clock','blue','Processing'],['Awaiting review',counts.Review,'Results ready to verify','report','purple','Review'],['Verified reports',counts.Verified,'Reviewed and locked','shield','green','Verified']].map(([title,value,note,icon,color,status])=><button className={'stat '+color} key={title} onClick={()=>queue(status)}><div className="stat-heading"><span>{title}</span><div className="stat-icon"><Icon name={icon} size={20}/></div></div><h2>{value.toString().padStart(2,'0')}</h2><div className="stat-bottom"><small>{note}</small><Icon name="arrow" size={16}/></div></button>)}</div>
- <div className="overviewgrid"><section className="panel flow-panel"><div className="panelhead"><div><span className="section-kicker">FROM COLLECTION TO CONFIDENCE</span><h2>One connected workflow</h2></div><span className="soft-chip">{orders.length} total orders</span></div><div className="pipeline">{stages.map((s,i)=><button key={s} onClick={()=>queue(s)}><span className="step">{String(i+1).padStart(2,'0')}</span><h3>{counts[s]}</h3><p>{s==='Ordered'?'Collection':s==='Collected'?'Collected':s==='Review'?'Review':s}</p><div className="track"><div style={{width:Math.max(orders.length?counts[s]/orders.length*100:0,counts[s]?4:0)+'%'}}/></div></button>)}</div><div className="pipeline-caption"><Icon name="shield" size={15}/><span>Every transition stays with the order’s activity history.</span></div></section>
- <section className="panel volume-panel"><div className="panelhead"><div><span className="section-kicker">ACTIVITY</span><h2>Orders this week</h2></div><span className="chart-total">{chart.reduce((n,d)=>n+d.value,0)}<small>last 7 days</small></span></div><div className="bar-chart" role="img" aria-label={'Orders over the last seven days: '+chart.map(d=>`${d.label} ${d.value}`).join(', ')}>{chart.map((d,i)=><div key={i} className={i===6?'today':''}><span className="bar-value">{d.value}</span><div className="bar-slot"><div style={{height:(d.value/chartMax*100)+'%'}}/></div><small>{d.label}</small></div>)}</div></section></div>
- <section className="panel"><div className="panelhead"><div><h2>Recent orders</h2><p>The latest work moving through your laboratory.</p></div><button className="textbutton" onClick={()=>navigate('Lab orders')}>View worklist<Icon name="arrow" size={16}/></button></div>{renderOrders([...orders].reverse().slice(0,5))}</section>
- <div className="overview-bottom"><div><Icon name="users"/><span><strong>{patients.length}</strong> registered patients</span><button onClick={()=>navigate('Patients')}>View directory<Icon name="arrow" size={14}/></button></div><div><Icon name="money"/><span><strong>{money(orders.reduce((n,o)=>n+o.total,0))}</strong> total order value</span><small>Billed value, not cash collected</small></div></div></>}
- {page==='Lab orders'&&<SampleLookup onFound={async({order:found})=>{let full=orders.find(o=>o.id===found.id);if(!full){const latest=await api('orders');setOrders(latest);full=latest.find(o=>o.id===found.id);}if(!full)throw new Error('The order for this sample could not be loaded. Refresh and try again.');setDetailTab('Samples');setDetail(full);}}/>}
- {['Lab orders','Reports'].includes(page)&&<section className="panel worklist"><div className="worklist-toolbar"><div className="filter-tabs" aria-label="Filter by stage">{(page==='Reports'?['All','Review','Verified']:['All',...stages]).map(s=><button key={s} aria-pressed={filter===s} className={filter===s?'active':''} onClick={()=>setFilter(s)}>{s==='All'?'All '+(page==='Reports'?'reports':'orders'):s==='Ordered'?'Collection':s}<span>{s==='All'?(page==='Reports'?counts.Review+counts.Verified:orders.length):counts[s]}</span></button>)}</div><div className="worklist-search"><div className="search-control"><Icon name="search" size={17}/><input aria-label="Search orders" placeholder="Search patient, order or investigation" value={search} onChange={e=>setSearch(e.target.value)}/>{search&&<button className="icon-button" aria-label="Clear search" onClick={()=>setSearch('')}><Icon name="close" size={14}/></button>}</div><span>{(page==='Reports'?reportOrders:filteredOrders).length} matching orders</span></div></div>{renderOrders(page==='Reports'?reportOrders:filteredOrders,!!query||filter!=='All')}<div className="table-footer"><Icon name="shield" size={14}/>{page==='Reports'?'Verified reports are read-only. Open a report to print it.':'Open an order to collect a sample, enter results or review its history.'}</div></section>}
- {page==='Patients'&&<section className="panel"><div className="panelhead"><div><h2>Patient directory <span className="count">{patients.length}</span></h2><p>Search by name, MR number or phone.</p></div><div className="search-control"><Icon name="search" size={17}/><input aria-label="Search patients" placeholder="Find a patient…" value={search} onChange={e=>setSearch(e.target.value)}/></div></div>{matchingPatients.length?<div className="tablewrap"><table><thead><tr><th>Patient</th><th>MR number</th><th>Age / sex</th><th>Phone</th><th>Registered</th></tr></thead><tbody>{matchingPatients.map(p=><tr key={p.id}><td><div className="person-cell"><span className="patient-avatar small-avatar">{initials(p.name)}</span><strong>{p.name}</strong></div></td><td><span className="mono">{p.mrn}</span></td><td>{p.age} years / {p.sex}</td><td>{p.phone}</td><td>{date(p.createdAt)}</td></tr>)}</tbody></table></div>:<Empty icon="users" title={query?'No matching patients':'Welcome your first patient'} detail={query?'Try their name, phone number or MR number.':'Registration creates their unique patient record.'} action={query?'Clear search':'Register patient'} onAction={()=>query?setSearch(''):open('patient')}/>}</section>}
- {page==='Test catalog'&&<CatalogAdmin catalog={catalog} search={search} setSearch={setSearch} onSaved={(test,message)=>{setCatalog(c=>c.some(x=>x.id===test.id)?c.map(x=>x.id===test.id?test:x):[...c,test].sort((a,b)=>a.name.localeCompare(b.name)));setToast(message);}}/>}
- <footer><span>CareAxis <i>·</i> Thoughtfully connected care.</span><span>Laboratory workspace</span></footer></div></main>
- {modal&&<CreateForm type={modal} patients={patients} catalog={catalog} onClose={()=>setModal(null)} onSaved={data=>{if(modal==='patient'){setPatients(p=>[...p,data]);navigate('Patients');setToast('Patient registered successfully.');}else{setOrders(o=>[...o,data]);navigate('Lab orders');setDetail(data);setToast('Lab order created. Ready for sample collection.');}setModal(null);}}/>}
- {detail&&<OrderDetail key={detail.id} organizationName={organizationName} initialTab={detailTab} order={detail} patient={patients.find(p=>p.id===detail.patientId)} demo={demo} onClose={()=>setDetail(null)} onChanged={onChanged}/>}
- {toast&&<div className="toast" role="status"><Icon name="check" size={18}/><span>{toast}</span><button className="icon-button" aria-label="Dismiss notification" onClick={()=>setToast('')}><Icon name="close" size={14}/></button></div>}
+ const doctorName=id=>doctors.find(d=>d.id===id)?.name;
+ const matchingPatients=[...patients].reverse().filter(p=>(!doctorFilter||(doctorFilter==='none'?!p.doctorId:p.doctorId===doctorFilter))&&(p.name+' '+p.mrn+' '+p.phone+' '+(doctorName(p.doctorId)||'')).toLowerCase().includes(query));
+ const lowStock=medicines.filter(isLowStock);
+ const today=todayISO(),registeredToday=patients.filter(p=>String(p.createdAt).slice(0,10)===today).length;
+ const openOrder=o=>{setDetailTab(null);setDetail(o);};
+ const orderEmpty=(filtered)=><Empty icon={filtered?'search':'lab'} title={filtered?'No matching orders':'No lab orders yet'} detail={filtered?'Try another search or stage.':'Create an order to start sample collection.'} action={filtered?'Clear filters':'New lab order'} onAction={filtered?()=>{setSearch('');setFilter('All');}:()=>open('order')}/>;
+
+ return <div className="shell">
+  <aside className={'sidebar'+(mobile?' open':'')} aria-label="Sidebar">
+   <div className="sidebar-brand"><span className="logo" aria-hidden="true">+</span><div><strong>CareAxis</strong><span className="organization-name">{organizationName}</span></div></div>
+   <nav aria-label="Main navigation">{NAV.map(([group,items])=><div className="nav-group" key={group}><span className="nav-label">{group}</span>{items.map(([label,icon])=><button key={label} className={'nav-item'+(page===label?' active':'')} aria-current={page===label?'page':undefined} onClick={()=>navigate(label)}><Icon name={icon} size={18}/><span>{label}</span>{label==='Reports'&&counts.Review>0&&<em className="nav-count" aria-label={`${counts.Review} awaiting review`}>{counts.Review}</em>}{label==='Pharmacy'&&lowStock.length>0&&<em className="nav-count warn" aria-label={`${lowStock.length} low stock`}>{lowStock.length}</em>}</button>)}</div>)}</nav>
+   <div className="sidebar-user"><span className="avatar" aria-hidden="true">AD</span><div><strong>Administrator</strong><span>Signed in</span></div><button className="ghost icon" onClick={signOut} aria-label="Sign out" title="Sign out"><Icon name="logout" size={18}/></button></div>
+  </aside>
+  {mobile&&<button className="scrim" aria-label="Close navigation" onClick={()=>setMobile(false)}/>}
+  <div className="main">
+   <header className="topbar">
+    <button className="ghost icon menu-toggle" aria-label="Open navigation" aria-expanded={mobile} onClick={()=>setMobile(!mobile)}><Icon name="menu"/></button>
+    <span className="topbar-title">{page}</span>
+    <div className="topbar-right">
+     {demo&&<span className="badge badge-warning" title="Fictional data that resets on restart">Demo data</span>}
+     <span className="topbar-date">{new Date().toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric'})}</span>
+     <button className="ghost icon" title="Refresh" aria-label="Refresh data" disabled={loading} onClick={refresh}><Icon name="refresh" size={18}/></button>
+     <button className="secondary signout" onClick={signOut}><Icon name="logout" size={16}/><span>Sign out</span></button>
+    </div>
+   </header>
+   <main className="content" id="content">
+    {error&&<div role="alert" className="error banner">{error}<button className="secondary small" onClick={refresh}>Retry</button></div>}
+    {loading&&<div role="status" className="loading-bar" aria-label="Loading"/>}
+
+    {page==='Overview'&&<>
+     <PageHeader title="Overview" description={organizationName}><button className="secondary" onClick={()=>open('patient')}><Icon name="users" size={16}/>Register patient</button><button className="primary" onClick={()=>open('order')}><Icon name="plus" size={16}/>New lab order</button></PageHeader>
+     <div className="kpis">
+      {[['Awaiting collection',counts.Ordered,'Ordered'],['In processing',counts.Collected+counts.Processing,'Processing'],['Awaiting review',counts.Review,'Review'],['Verified reports',counts.Verified,'Verified']].map(([t,v,s])=><button key={t} className="kpi clickable" onClick={()=>queue(s)}><span>{t}</span><strong>{v}</strong><small>View in worklist</small></button>)}
+      <button className="kpi clickable" onClick={()=>navigate('Patients')}><span>Patients</span><strong>{patients.length}</strong><small>{registeredToday} registered today</small></button>
+      <button className={'kpi clickable'+(lowStock.length?' warn':'')} onClick={()=>navigate('Pharmacy')}><span>Low stock</span><strong>{lowStock.length}</strong><small>At or below reorder level</small></button>
+     </div>
+     <div className="grid-2-1">
+      <section className="card"><div className="card-head"><h2 className="card-title">Recent lab orders</h2><button className="ghost strong" onClick={()=>navigate('Lab orders')}>View all</button></div><OrderTable orders={newestFirst.slice(0,6)} onOpen={openOrder} empty={orderEmpty(false)}/></section>
+      <section className="card"><div className="card-head"><h2 className="card-title">Low stock</h2><button className="ghost strong" onClick={()=>navigate('Pharmacy')}>Pharmacy</button></div>
+       {!lowStock.length?<p className="table-empty">No medicines at or below their reorder level.</p>:<ul className="simple-list">{lowStock.slice(0,8).map(m=><li key={m.id}><span><strong>{m.name}</strong>{m.strength&&<span className="sub">{m.strength} · {m.form}</span>}</span><span className="stock-low">{m.stock} left</span></li>)}</ul>}
+      </section>
+     </div>
+    </>}
+
+    {page==='Patients'&&<>
+     <PageHeader title="Patients" description={`${patients.length} registered`}><button className="primary" onClick={()=>open('patient')}><Icon name="plus" size={16}/>Register patient</button></PageHeader>
+     <section className="card">
+      <div className="toolbar">
+       <div className="search"><Icon name="search" size={16}/><input aria-label="Search patients" placeholder="Name, MR number, phone or doctor" value={search} onChange={e=>setSearch(e.target.value)}/></div>
+       <label className="inline-select">Doctor<select value={doctorFilter} onChange={e=>setDoctorFilter(e.target.value)}><option value="">All doctors</option><option value="none">Not assigned</option>{doctors.map(d=><option key={d.id} value={d.id}>{d.name}{d.active?'':' (inactive)'}</option>)}</select></label>
+      </div>
+      {!matchingPatients.length?<Empty icon="users" title={query||doctorFilter?'No matching patients':'No patients yet'} detail={query||doctorFilter?'Try another search or doctor.':'Register a patient to create their record.'} action={query||doctorFilter?'Clear filters':'Register patient'} onAction={()=>{if(query||doctorFilter){setSearch('');setDoctorFilter('');}else open('patient');}}/>
+      :<div className="tablewrap"><table className="table"><thead><tr><th>Patient</th><th>MR number</th><th>Age / sex</th><th>Phone</th><th>Doctor</th><th>Registered</th><th><span className="sr-only">Actions</span></th></tr></thead>
+       <tbody>{matchingPatients.map(p=><tr key={p.id}>
+        <td><div className="person"><span className="avatar small" aria-hidden="true">{initials(p.name)}</span><strong>{p.name}</strong></div></td>
+        <td className="mono">{p.mrn}</td><td>{p.age} / {p.sex}</td><td>{p.phone}</td>
+        <td>{p.doctorId?doctorName(p.doctorId)||'Unknown':<span className="muted">Not assigned</span>}</td>
+        <td className="nowrap">{date(p.createdAt)}</td>
+        <td className="row-actions"><button className="ghost" onClick={()=>setAssigning(p)}>{p.doctorId?'Change doctor':'Assign doctor'}</button><button className="ghost strong" onClick={()=>open('order',p.id)}>Lab order</button></td>
+       </tr>)}</tbody></table></div>}
+     </section>
+    </>}
+
+    {page==='Doctors'&&<DoctorsPage doctors={doctors} patients={patients} onSaved={(d,m)=>{upsert(setDoctors)(d);notify(m);}} onViewPatients={id=>{setDoctorFilter(id);navigate('Patients');}}/>}
+
+    {page==='Lab orders'&&<>
+     <PageHeader title="Lab orders" description="Sample collection, results and verification."><button className="primary" onClick={()=>open('order')}><Icon name="plus" size={16}/>New lab order</button></PageHeader>
+     <Tabs label="Lab sections" value={labTab} onChange={setLabTab} tabs={[['worklist','Worklist',orders.length],['tests','Manage tests',catalog.filter(t=>t.active).length]]}/>
+     {labTab==='worklist'?<>
+      <SampleLookup onFound={async({order:found})=>{let full=orders.find(o=>o.id===found.id);if(!full){const latest=await api('orders');setOrders(latest);full=latest.find(o=>o.id===found.id);}if(!full)throw new Error('The order for this sample could not be loaded. Refresh and try again.');setDetailTab('Samples');setDetail(full);}}/>
+      <section className="card">
+       <div className="toolbar">
+        <div className="segmented scroll" role="group" aria-label="Filter by stage">{['All',...stages].map(s=><button key={s} aria-pressed={filter===s} className={filter===s?'active':''} onClick={()=>setFilter(s)}>{s==='Ordered'?'Collection':s}<span className="count">{s==='All'?orders.length:counts[s]}</span></button>)}</div>
+        <div className="search"><Icon name="search" size={16}/><input aria-label="Search orders" placeholder="Patient, order or test" value={search} onChange={e=>setSearch(e.target.value)}/></div>
+       </div>
+       <OrderTable orders={filteredOrders} onOpen={openOrder} empty={orderEmpty(!!query||filter!=='All')}/>
+      </section>
+     </>:<CatalogAdmin catalog={catalog} search={search} setSearch={setSearch} onSaved={(test,message)=>{setCatalog(c=>c.some(x=>x.id===test.id)?c.map(x=>x.id===test.id?test:x):[...c,test].sort((a,b)=>a.name.localeCompare(b.name)));notify(message);}}/>}
+    </>}
+
+    {page==='Reports'&&<>
+     <PageHeader title="Reports" description="Results awaiting review and verified reports."/>
+     <section className="card">
+      <div className="toolbar">
+       <div className="segmented" role="group" aria-label="Filter reports">{['All','Review','Verified'].map(s=><button key={s} aria-pressed={filter===s} className={filter===s?'active':''} onClick={()=>setFilter(s)}>{s==='Review'?'Awaiting review':s}<span className="count">{s==='All'?counts.Review+counts.Verified:counts[s]}</span></button>)}</div>
+       <div className="search"><Icon name="search" size={16}/><input aria-label="Search reports" placeholder="Patient, order or test" value={search} onChange={e=>setSearch(e.target.value)}/></div>
+      </div>
+      <OrderTable orders={reportOrders} onOpen={openOrder} empty={<Empty icon="report" title="No reports here" detail="Submitted and verified results appear here."/>}/>
+     </section>
+    </>}
+
+    {page==='Pharmacy'&&<PharmacyPage medicines={medicines} patients={patients} notify={notify} onReload={refresh} onMedicineSaved={(m,msg)=>{upsert(setMedicines)(m);notify(msg);}}/>}
+    {page==='Accounting'&&<AccountingPage notify={notify}/>}
+   </main>
+  </div>
+  {modal&&<CreateForm type={modal.type} presetPatient={modal.presetPatient} patients={patients} catalog={catalog} doctors={doctors} onClose={()=>setModal(null)} onSaved={data=>{if(modal.type==='patient'){setPatients(p=>[...p,data]);navigate('Patients');notify('Patient registered.');}else{setOrders(o=>[...o,data]);navigate('Lab orders');setLabTab('worklist');setDetailTab(null);setDetail(data);notify('Lab order created. Ready for sample collection.');}setModal(null);}}/>}
+  {assigning&&<AssignDoctorDialog patient={assigning} doctors={doctors} onClose={()=>setAssigning(null)} onSaved={p=>{setAssigning(null);upsert(setPatients)(p);notify(p.doctorId?`${p.name} assigned to ${doctorName(p.doctorId)}.`:`Doctor removed from ${p.name}.`);}}/>}
+  {detail&&<OrderDetail key={detail.id} organizationName={organizationName} initialTab={detailTab} order={detail} patient={patients.find(p=>p.id===detail.patientId)} demo={demo} onClose={()=>setDetail(null)} onChanged={onChanged}/>}
+  {toast&&<div className="toast" role="status"><Icon name="check" size={18}/><span>{toast}</span><button className="ghost icon" aria-label="Dismiss notification" onClick={()=>setToast('')}><Icon name="close" size={14}/></button></div>}
  </div>;
 }

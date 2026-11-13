@@ -1,0 +1,145 @@
+import React,{useCallback,useEffect,useState} from 'react';
+import {api,Icon,Dialog,Empty,PageHeader,Tabs,money,date,todayISO} from './ui.jsx';
+
+const PAYMENT_METHODS=['Cash','Card','Bank transfer','Mobile wallet','Other'];
+const EXPENSE_CATEGORIES=['Rent','Salaries','Supplies','Utilities','Maintenance','Marketing','Other'];
+const monthStart=()=>todayISO().slice(0,8)+'01';
+const sourceLabel=t=>t==='order'?'Lab order':'Pharmacy sale';
+
+function PaymentDialog({bill,onClose,onSaved}){
+ const [amount,setAmount]=useState(String(bill.due)),[method,setMethod]=useState('Cash'),[noteText,setNote]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const submit=async e=>{
+  e.preventDefault();setBusy(true);setError('');
+  try{onSaved(await api('payments',{sourceType:bill.sourceType,sourceId:bill.id,amount:Number(amount),method,note:noteText}));}
+  catch(err){setError(err.message);}finally{setBusy(false);}
+ };
+ return <Dialog title="Record payment" description={`${sourceLabel(bill.sourceType)} ${bill.number}${bill.patientName?' · '+bill.patientName:''}`} onClose={onClose} busy={busy}>
+  <form className="form" onSubmit={submit}>
+   <dl className="facts"><div><dt>Bill total</dt><dd>{money(bill.total)}</dd></div><div><dt>Due</dt><dd><strong>{money(bill.due)}</strong></dd></div></dl>
+   <div className="form-row">
+    <label>Amount (Rs.)<input type="number" min="0.01" step="0.01" max={bill.due} required autoFocus value={amount} onChange={e=>setAmount(e.target.value)}/></label>
+    <label>Method<select value={method} onChange={e=>setMethod(e.target.value)}>{PAYMENT_METHODS.map(m=><option key={m}>{m}</option>)}</select></label>
+   </div>
+   <label>Note <span className="optional">Optional</span><input maxLength={200} value={noteText} onChange={e=>setNote(e.target.value)}/></label>
+   {error&&<div className="error" role="alert">{error}</div>}
+   <div className="form-actions"><button type="button" className="secondary" onClick={onClose} disabled={busy}>Cancel</button><button className="primary" disabled={busy||!(Number(amount)>0)||Number(amount)>bill.due}>{busy?'Saving…':'Record payment'}</button></div>
+  </form>
+ </Dialog>;
+}
+
+function VoidDialog({title,description,path,onClose,onSaved}){
+ const [reason,setReason]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const submit=async e=>{e.preventDefault();setBusy(true);setError('');try{onSaved(await api(path,{reason}));}catch(err){setError(err.message);}finally{setBusy(false);}};
+ return <Dialog title={title} description={description} onClose={onClose} busy={busy}>
+  <form className="form" onSubmit={submit}>
+   <p className="hint">Voided records stay in the list for audit and no longer count in totals.</p>
+   <label>Reason<input required minLength={2} maxLength={200} autoFocus value={reason} onChange={e=>setReason(e.target.value)}/></label>
+   {error&&<div className="error" role="alert">{error}</div>}
+   <div className="form-actions"><button type="button" className="secondary" onClick={onClose} disabled={busy}>Cancel</button><button className="danger" disabled={busy||reason.trim().length<2}>{busy?'Voiding…':'Void'}</button></div>
+  </form>
+ </Dialog>;
+}
+
+function ExpenseDialog({onClose,onSaved}){
+ const [busy,setBusy]=useState(false),[dirty,setDirty]=useState(false),[error,setError]=useState('');
+ const submit=async e=>{
+  e.preventDefault();const f=Object.fromEntries(new FormData(e.currentTarget));
+  setBusy(true);setError('');
+  try{onSaved(await api('expenses',{...f,amount:Number(f.amount)}));}catch(err){setError(err.message);}finally{setBusy(false);}
+ };
+ return <Dialog title="Add expense" onClose={onClose} dirty={dirty} busy={busy}>
+  <form className="form" onChange={()=>setDirty(true)} onSubmit={submit}>
+   <div className="form-row">
+    <label>Date<input name="date" type="date" required defaultValue={todayISO()} max={todayISO()}/></label>
+    <label>Category<select name="category" required defaultValue=""><option value="" disabled>Choose</option>{EXPENSE_CATEGORIES.map(c=><option key={c}>{c}</option>)}</select></label>
+   </div>
+   <label>Description<input name="description" required minLength={2} maxLength={200} autoComplete="off"/></label>
+   <div className="form-row">
+    <label>Amount (Rs.)<input name="amount" type="number" min="0.01" step="0.01" required/></label>
+    <label>Paid by<select name="method" defaultValue="Cash">{PAYMENT_METHODS.map(m=><option key={m}>{m}</option>)}</select></label>
+   </div>
+   {error&&<div className="error" role="alert">{error}</div>}
+   <div className="form-actions"><button type="button" className="secondary" onClick={onClose} disabled={busy}>Cancel</button><button className="primary" disabled={busy}>{busy?'Saving…':'Add expense'}</button></div>
+  </form>
+ </Dialog>;
+}
+
+function Breakdown({title,values,empty}){
+ const entries=Object.entries(values).sort((a,b)=>b[1]-a[1]);
+ return <section className="card pad"><h2 className="card-title">{title}</h2>{!entries.length?<p className="muted">{empty}</p>:<dl className="breakdown">{entries.map(([k,v])=><div key={k}><dt>{k}</dt><dd>{money(v)}</dd></div>)}</dl>}</section>;
+}
+
+function SummaryTab({onPay,refreshKey}){
+ const [preset,setPreset]=useState('month'),[from,setFrom]=useState(monthStart()),[to,setTo]=useState(todayISO()),[data,setData]=useState(null),[error,setError]=useState('');
+ const choose=p=>{setPreset(p);if(p==='today'){setFrom(todayISO());setTo(todayISO());}if(p==='month'){setFrom(monthStart());setTo(todayISO());}};
+ useEffect(()=>{
+  if(!from||!to)return;setError('');
+  api(`accounting/summary?from=${from}&to=${to}&tzOffset=${new Date().getTimezoneOffset()}`).then(setData).catch(e=>{setError(e.message);setData(null);});
+ },[from,to,refreshKey]);
+ return <>
+  <div className="toolbar card range-bar">
+   <div className="segmented" role="group" aria-label="Date range">{[['today','Today'],['month','This month'],['custom','Custom']].map(([k,t])=><button key={k} aria-pressed={preset===k} className={preset===k?'active':''} onClick={()=>choose(k)}>{t}</button>)}</div>
+   {preset==='custom'&&<div className="range-inputs"><label>From<input type="date" value={from} max={to} onChange={e=>setFrom(e.target.value)}/></label><label>To<input type="date" value={to} min={from} max={todayISO()} onChange={e=>setTo(e.target.value)}/></label></div>}
+  </div>
+  {error&&<div className="error" role="alert">{error}</div>}
+  {!data?!error&&<p className="muted" role="status">Loading…</p>:<>
+   <div className="kpis">
+    <div className="kpi"><span>Billed</span><strong>{money(data.income.total)}</strong><small>Lab {money(data.income.lab)} · Pharmacy {money(data.income.pharmacy)}</small></div>
+    <div className="kpi"><span>Received</span><strong>{money(data.received.total)}</strong><small>Payments recorded in range</small></div>
+    <div className="kpi"><span>Expenses</span><strong>{money(data.expenses.total)}</strong><small>Recorded in range</small></div>
+    <div className="kpi"><span>Net cash</span><strong className={data.net<0?'neg':''}>{money(data.net)}</strong><small>Received − expenses</small></div>
+    <div className="kpi warn"><span>Amounts due</span><strong>{money(data.outstanding.total)}</strong><small>All unpaid bills, any date</small></div>
+   </div>
+   <div className="grid-2">
+    <Breakdown title="Received by method" values={data.received.byMethod} empty="No payments in this range."/>
+    <Breakdown title="Expenses by category" values={data.expenses.byCategory} empty="No expenses in this range."/>
+   </div>
+   <section className="card">
+    <div className="card-head"><h2 className="card-title">Amounts due</h2><span className="toolbar-note">Oldest first{data.outstanding.items.length===50?' · first 50 shown':''}</span></div>
+    {!data.outstanding.items.length?<p className="table-empty">Nothing is due. All bills are fully paid.</p>
+    :<div className="tablewrap"><table className="table"><thead><tr><th>Bill</th><th>Type</th><th>Patient</th><th>Date</th><th className="num">Total</th><th className="num">Due</th><th><span className="sr-only">Actions</span></th></tr></thead>
+     <tbody>{data.outstanding.items.map(b=><tr key={b.sourceType+b.id}><td><strong className="mono">{b.number}</strong></td><td>{sourceLabel(b.sourceType)}</td><td>{b.patientName||<span className="muted">Walk-in</span>}</td><td className="nowrap">{date(b.createdAt)}</td><td className="num">{money(b.total)}</td><td className="num"><strong>{money(b.due)}</strong></td><td className="row-actions"><button className="ghost strong" onClick={()=>onPay(b)}>Record payment</button></td></tr>)}</tbody></table></div>}
+   </section>
+   <section className="card">
+    <div className="card-head"><h2 className="card-title">Daily totals</h2></div>
+    {!data.daily.length?<p className="table-empty">No activity in this range.</p>
+    :<div className="tablewrap"><table className="table compact"><thead><tr><th>Date</th><th className="num">Billed</th><th className="num">Received</th><th className="num">Expenses</th><th className="num">Net cash</th></tr></thead>
+     <tbody>{data.daily.map(d=><tr key={d.date}><td className="nowrap">{d.date}</td><td className="num">{money(d.income)}</td><td className="num">{money(d.received)}</td><td className="num">{money(d.expenses)}</td><td className={'num '+(d.received-d.expenses<0?'neg':'')}>{money(d.received-d.expenses)}</td></tr>)}</tbody></table></div>}
+   </section>
+  </>}
+ </>;
+}
+
+function RecordsTab({kind,refreshKey,onVoid,onAdd}){
+ const [rows,setRows]=useState(null),[error,setError]=useState('');
+ useEffect(()=>{api(kind).then(setRows).catch(e=>setError(e.message));},[kind,refreshKey]);
+ const payments=kind==='payments';
+ return <section className="card">
+  {onAdd&&<div className="card-head"><h2 className="card-title">Expenses</h2><button className="primary" onClick={onAdd}><Icon name="plus" size={16}/>Add expense</button></div>}
+  {error&&<div className="error" role="alert">{error}</div>}
+  {!rows?<p className="muted pad" role="status">Loading…</p>:!rows.length?<Empty icon="wallet" title={payments?'No payments yet':'No expenses yet'} detail={payments?'Payments recorded from Amounts due or at a pharmacy sale appear here.':'Record rent, salaries, supplies and other costs here.'} action={onAdd?'Add expense':undefined} onAction={onAdd}/>
+  :<div className="tablewrap"><table className="table"><thead><tr><th>Date</th>{payments?<><th>Bill</th><th>Patient</th></>:<><th>Category</th><th>Description</th></>}<th>Method</th><th className="num">Amount</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
+   <tbody>{rows.map(r=><tr key={r.id} className={r.status==='Voided'?'inactive':''}>
+    <td className="nowrap">{payments?date(r.at):r.date}</td>
+    {payments?<><td><span className="mono">{r.sourceNumber}</span><span className="sub">{sourceLabel(r.sourceType)}</span></td><td>{r.patientName||<span className="muted">Walk-in</span>}</td></>:<><td>{r.category}</td><td>{r.description}</td></>}
+    <td>{r.method}</td><td className="num">{money(r.amount)}</td>
+    <td>{r.status==='Voided'?<span className="badge badge-neutral" title={r.voidReason}>Voided</span>:<span className="badge badge-success">Recorded</span>}{r.status==='Voided'&&<span className="sub">{r.voidReason}</span>}</td>
+    <td className="row-actions">{r.status==='Recorded'&&<button className="ghost" onClick={()=>onVoid(r)}>Void</button>}</td>
+   </tr>)}</tbody></table></div>}
+ </section>;
+}
+
+export default function AccountingPage({notify}){
+ const [tab,setTab]=useState('summary'),[key,setKey]=useState(0),[paying,setPaying]=useState(null),[voiding,setVoiding]=useState(null),[addingExpense,setAddingExpense]=useState(false);
+ const changed=useCallback(msg=>{setKey(k=>k+1);notify(msg);},[notify]);
+ return <>
+  <PageHeader title="Accounting" description="Billing from lab orders and pharmacy sales, payments received, and expenses."/>
+  <Tabs label="Accounting sections" value={tab} onChange={setTab} tabs={[['summary','Summary'],['payments','Payments'],['expenses','Expenses']]}/>
+  {tab==='summary'&&<SummaryTab refreshKey={key} onPay={setPaying}/>}
+  {tab==='payments'&&<RecordsTab kind="payments" refreshKey={key} onVoid={r=>setVoiding({kind:'payments',record:r})}/>}
+  {tab==='expenses'&&<RecordsTab kind="expenses" refreshKey={key} onVoid={r=>setVoiding({kind:'expenses',record:r})} onAdd={()=>setAddingExpense(true)}/>}
+  {paying&&<PaymentDialog bill={paying} onClose={()=>setPaying(null)} onSaved={p=>{setPaying(null);changed(`${money(p.amount)} received for ${p.sourceNumber}.`);}}/>}
+  {voiding&&<VoidDialog title={voiding.kind==='payments'?'Void payment':'Void expense'} description={`${money(voiding.record.amount)} · ${voiding.kind==='payments'?voiding.record.sourceNumber:voiding.record.description}`} path={`${voiding.kind}/${voiding.record.id}/void`} onClose={()=>setVoiding(null)} onSaved={()=>{setVoiding(null);changed(voiding.kind==='payments'?'Payment voided. The amount is due again.':'Expense voided.');}}/>}
+  {addingExpense&&<ExpenseDialog onClose={()=>setAddingExpense(false)} onSaved={e=>{setAddingExpense(false);changed(`Expense of ${money(e.amount)} added.`);}}/>}
+ </>;
+}

@@ -1,0 +1,160 @@
+import type { Express } from 'express';
+import { randomUUID } from 'node:crypto';
+import type { Store, Data } from './store.js';
+
+// Pharmacy stock. No medicine list is built in: medicines are added by staff or imported from the
+// laboratory's own list. Money is handled in whole paisa internally to avoid rounding drift.
+function fail(message:string,status=400):never{throw Object.assign(new Error(message),{status});}
+const MAX_PRICE=1_000_000,MAX_STOCK=1_000_000;
+export const toPaisa=(rupees:number)=>Math.round(rupees*100);
+export const toRupees=(paisa:number)=>paisa/100;
+
+const text=(label:string,min:number,max:number,optional=false)=>(v:unknown)=>{
+ if(optional&&(v===undefined||v===null||v===''))return '';
+ if(typeof v!=='string'||v.trim().length<min||v.trim().length>max)fail(`${label} must be ${min}–${max} characters.`);
+ return v.trim();
+};
+const wholeNumber=(label:string,max:number,optional=false)=>(v:unknown)=>{
+ if(optional&&(v===undefined||v===null||v===''))return 0;
+ if(typeof v!=='number'||!Number.isInteger(v)||v<0||v>max)fail(`${label} must be a whole number from 0 to ${max.toLocaleString('en-US')}.`);
+ return v;
+};
+const validators={
+ name:text('Medicine name',2,120),
+ strength:text('Strength',0,40,true),
+ form:text('Form',2,30),
+ price:(v:unknown)=>{if(typeof v!=='number'||!Number.isFinite(v)||v<=0||v>MAX_PRICE||Math.abs(v*100-Math.round(v*100))>1e-6)fail('Price must be more than 0 and up to 1,000,000 rupees, with at most 2 decimals.');return v;},
+ stock:wholeNumber('Stock',MAX_STOCK),
+ reorderLevel:wholeNumber('Reorder level',MAX_STOCK,true),
+ expiry:(v:unknown)=>{if(v===undefined||v===null||v==='')return '';if(typeof v!=='string'||!/^\d{4}-(0[1-9]|1[0-2])$/.test(v))fail('Expiry must be a month in the form YYYY-MM.');return v;},
+ active:(v:unknown)=>{if(typeof v!=='boolean')fail('Active must be true or false.');return v;},
+};
+type Field=keyof typeof validators;
+const CREATE:Field[]=['name','strength','form','price','stock','reorderLevel','expiry'];
+const EDIT:Field[]=['name','strength','form','price','reorderLevel','expiry','active'];
+const key=(m:{name:string;strength:string;form:string})=>[m.name,m.strength,m.form].map(x=>x.trim().toLowerCase().replace(/\s+/g,' ')).join('|');
+
+function parseMedicine(body:any){
+ if(!body||typeof body!=='object')fail('Send the medicine details.');
+ const unknown=Object.keys(body).filter(k=>!(CREATE as string[]).includes(k)&&body[k]!==undefined);
+ if(unknown.length)fail(`Unknown fields: ${unknown.join(', ')}.`);
+ return Object.fromEntries(CREATE.map(k=>[k,validators[k](body[k])])) as {name:string;strength:string;form:string;price:number;stock:number;reorderLevel:number;expiry:string};
+}
+
+export function registerPharmacy(app:Express,store:Store,tenant:string,actor:string){
+ const medicines=()=>store.list('medicines',tenant);
+ const findMedicine=async(id:string)=>{const m=(await medicines()).find(x=>x.id===id);if(!m)fail('Medicine not found.',404);return m;};
+ const move=(medicine:Data,type:string,from:number,to:number,reason:string,extra:object={})=>
+  store.add('stockMovements',tenant,{id:randomUUID(),medicineId:medicine.id,type,from,to,change:to-from,reason,at:new Date().toISOString(),actor,...extra});
+ const create=async(m:ReturnType<typeof parseMedicine>)=>{
+  const at=new Date().toISOString();
+  const record=await store.add('medicines',tenant,{id:randomUUID(),...m,active:true,rev:0,createdAt:at,updatedAt:at,updatedBy:actor});
+  await move(record,'Opening stock',0,m.stock,'Added to catalog');
+  return record;
+ };
+
+ app.get('/api/medicines',async(_req,res)=>{res.json((await medicines()).sort((a,b)=>String(a.name).localeCompare(String(b.name))||String(a.strength).localeCompare(String(b.strength))));});
+
+ app.post('/api/medicines',async(req,res)=>{
+  const m=parseMedicine(req.body);
+  if((await medicines()).some(x=>key(x as any)===key(m)))fail('This medicine (same name, strength and form) is already in stock. Edit its quantity instead.',409);
+  res.status(201).json(await create(m));
+ });
+
+ // Imports up to 100 rows per request; the web app sends larger lists in batches.
+ app.post('/api/medicines/import',async(req,res)=>{
+  const rows=req.body?.rows;
+  if(!Array.isArray(rows)||!rows.length||rows.length>100)fail('Send between 1 and 100 rows per import request.');
+  const existing=new Set((await medicines()).map(x=>key(x as any)));
+  const created:Data[]=[],skipped:{row:number;name:string}[]=[],errors:{row:number;error:string}[]=[];
+  for(const [i,row] of rows.entries()){
+   let m;try{m=parseMedicine(row);}catch(e:any){errors.push({row:i+1,error:e.message});continue;}
+   if(existing.has(key(m))){skipped.push({row:i+1,name:m.name});continue;}
+   existing.add(key(m));created.push(await create(m));
+  }
+  res.json({created,skipped,errors});
+ });
+
+ app.patch('/api/medicines/:id',async(req,res)=>{
+  const body=req.body&&typeof req.body==='object'?req.body:{};
+  const keys=Object.keys(body);
+  if(!keys.length)fail('Send at least one field to change.');
+  if(keys.includes('stock'))fail('Change the quantity with "Set quantity" so the change is recorded with a reason.');
+  const unknown=keys.filter(k=>!(EDIT as string[]).includes(k));
+  if(unknown.length)fail(`Unknown fields: ${unknown.join(', ')}.`);
+  const values=Object.fromEntries(keys.map(k=>[k,validators[k as Field](body[k])]));
+  const m=await findMedicine(String(req.params.id));
+  const next={...m,...values} as any;
+  if((await medicines()).some(x=>x.id!==m.id&&key(x as any)===key(next)))fail('Another medicine already has this name, strength and form.',409);
+  res.json(await store.update('medicines',tenant,m.id,{...values,updatedAt:new Date().toISOString(),updatedBy:actor}));
+ });
+
+ // Sets the counted quantity. With expectedRev (the revision the user saw), a concurrent change is refused.
+ app.put('/api/medicines/:id/stock',async(req,res)=>{
+  const quantity=validators.stock(req.body?.quantity);
+  const reason=text('Reason',2,200)(req.body?.reason);
+  const seen=req.body?.expectedRev;
+  if(seen!==undefined&&(!Number.isInteger(seen)||seen<0))fail('expectedRev must be a whole number.');
+  const m=await findMedicine(String(req.params.id));
+  const rev=seen??(m.rev||0);
+  const updated=await store.update('medicines',tenant,m.id,{stock:quantity,rev:rev+1,updatedAt:new Date().toISOString(),updatedBy:actor},undefined,rev);
+  if(!updated)fail('This medicine was changed by someone else. Refresh and check the quantity before saving.',409);
+  await move(m,'Adjustment',m.stock,quantity,reason);
+  res.json(updated);
+ });
+
+ app.get('/api/medicines/:id/movements',async(req,res)=>{
+  const m=await findMedicine(String(req.params.id));
+  res.json((await store.list('stockMovements',tenant)).filter(x=>x.medicineId===m.id).sort((a,b)=>String(a.at).localeCompare(String(b.at))));
+ });
+
+ /** Takes quantity off stock with a revision guard, retrying on concurrent changes. */
+ const takeStock=async(medicineId:string,quantity:number)=>{
+  for(let attempt=0;attempt<8;attempt++){
+   const m=(await medicines()).find(x=>x.id===medicineId);
+   if(!m)fail('A selected medicine no longer exists.',409);
+   if(!m.active)fail(`${m.name} is inactive and cannot be sold.`,409);
+   if(m.stock<quantity)fail(`Not enough stock of ${m.name}${m.strength?' '+m.strength:''}: ${m.stock} available.`,409);
+   const updated=await store.update('medicines',tenant,m.id,{stock:m.stock-quantity,rev:(m.rev||0)+1},undefined,m.rev||0);
+   if(updated)return {before:m,after:updated};
+  }
+  fail('Stock is changing quickly. Please try again.',409);
+ };
+ const putBack=async(medicineId:string,quantity:number)=>{
+  for(let attempt=0;attempt<8;attempt++){
+   const m=(await medicines()).find(x=>x.id===medicineId);if(!m)return;
+   if(await store.update('medicines',tenant,m.id,{stock:m.stock+quantity,rev:(m.rev||0)+1},undefined,m.rev||0))return;
+  }
+ };
+
+ app.get('/api/pharmacy/sales',async(_req,res)=>{res.json((await store.list('pharmacySales',tenant)).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))));});
+
+ // Stock and the sale are separate records with no shared transaction: lines are taken one by one and
+ // put back if a later line fails. The sale is saved only after every line succeeded.
+ app.post('/api/pharmacy/sales',async(req,res)=>{
+  const items=req.body?.items,patientId=req.body?.patientId;
+  if(!Array.isArray(items)||!items.length||items.length>50)fail('Add between 1 and 50 medicines to the sale.');
+  const all=await medicines();
+  for(const item of items){
+   if(!item||typeof item.medicineId!=='string'||!all.some(m=>m.id===item.medicineId))fail('Choose medicines from the stock list.');
+   if(!Number.isInteger(item.quantity)||item.quantity<1||item.quantity>10_000)fail('Each quantity must be a whole number from 1 to 10,000.');
+  }
+  if(new Set(items.map((i:any)=>i.medicineId)).size!==items.length)fail('List each medicine once.');
+  let patient:Data|undefined;
+  if(patientId!==undefined&&patientId!==null&&patientId!==''){
+   patient=(await store.list('patients',tenant)).find(p=>p.id===patientId);
+   if(!patient)fail('Choose a registered patient or leave the patient empty for a walk-in sale.');
+  }
+  const taken:{before:Data;quantity:number}[]=[];
+  try{
+   for(const item of items){const r=await takeStock(item.medicineId,item.quantity);taken.push({before:r!.before,quantity:item.quantity});}
+  }catch(e){for(const t of taken)await putBack(t.before.id,t.quantity);throw e;}
+  const id=randomUUID(),at=new Date().toISOString();
+  const lines=taken.map(t=>{const unit=toPaisa(t.before.price);return {medicineId:t.before.id,name:t.before.name,strength:t.before.strength,form:t.before.form,unitPrice:toRupees(unit),quantity:t.quantity,lineTotal:toRupees(unit*t.quantity)};});
+  const sale={id,number:'RX-'+id.slice(0,8).toUpperCase(),patientId:patient?.id??null,patientName:patient?.name??null,items:lines,total:toRupees(taken.reduce((s,t)=>s+toPaisa(t.before.price)*t.quantity,0)),createdAt:at,actor};
+  try{await store.add('pharmacySales',tenant,sale);}
+  catch(e){for(const t of taken)await putBack(t.before.id,t.quantity);throw e;}
+  for(const t of taken)await move(t.before,'Sale',t.before.stock,t.before.stock-t.quantity,'Sale '+sale.number,{saleId:id});
+  res.status(201).json(sale);
+ });
+}
