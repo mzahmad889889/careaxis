@@ -15,7 +15,7 @@ describe('medicine CSV import',()=>{
  it('maps common header names and converts numbers, leaving validation to the server',()=>{
   const {items,problems}=mapCsv(parseCsv('Medicine Name,Dosage Form,Unit Price,Qty,Reorder Level,Expiry\nDemo A,Tablet,"1,250.50",40,5,2027-06\nDemo B,Syrup,abc,,,'));
   expect(problems).toEqual([]);
-  expect(items[0]).toEqual({name:'Demo A',strength:'',form:'Tablet',price:1250.5,stock:40,reorderLevel:5,expiry:'2027-06'});
+  expect(items[0]).toEqual({name:'Demo A',strength:'',form:'Tablet',price:1250.5,discount:undefined,stock:40,reorderLevel:5,expiry:'2027-06',check:''});
   expect(Number.isNaN(items[1].price)).toBe(true);
   expect(items[1].stock).toBeUndefined();
  });
@@ -23,5 +23,10 @@ describe('medicine CSV import',()=>{
  it('reports missing required columns or an empty file',()=>{
   expect(mapCsv(parseCsv('name,price\nDemo,1')).problems[0]).toMatch(/Missing columns: form, stock/);
   expect(mapCsv(parseCsv('name,form,price,stock')).problems[0]).toMatch(/at least one medicine/);
+ });
+
+ it('reads an optional discount percent and review note',()=>{
+  const {items}=mapCsv(parseCsv('name,form,price,disc %,stock,check\nDemo A,Tablet,100,3%,2,Price hard to read\nDemo B,Syrup,50,,1,'));
+  expect(items.map(i=>[i.discount,i.check])).toEqual([[3,'Price hard to read'],[undefined,'']]);
  });
 });

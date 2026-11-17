@@ -99,6 +99,14 @@ Implemented as described in the README. Known limits:
 - Checks (local browser): 1440 px, 1024 px and 375 px with no horizontal scroll; phone menu; Urdu right-to-left in dark mode; plan cards; Sign in, Home and Back. Scroll fade-in is skipped with reduced motion and never hides content if scripts fail.
 - Fixed during checks: plans loaded after the page appeared stayed invisible (fade-in did not see them); section titles hidden under the sticky header when using the menu links.
 
+## Pharmacy discounts and invoice import (17 November 2026)
+
+- Medicines carry a default discount % (0–100); sale lines use it or a per-line percent; totals are calculated on the server in paisa.
+- Import preview is editable; rows to check are highlighted; existing medicines can be skipped or topped up ("New stock received", reason "Imported") with updated price and discount.
+- The 12 supplier invoices of 12 Nov 2026 were transcribed into imports/pharmacy-stock-12-nov-2026.csv (not committed; *.csv is ignored): 580 medicines, 1,547 units. Each line was checked against the invoice amount; 28 rows carry a review note.
+- Verification: npm test 18 files, 120 tests passed (new: discount defaults, per-line override and validation; import top-up and skip; CSV discount/check columns). Browser (demo, local): the file loads with 28 rows to check, imports 580 medicines with 0 errors, and a sale applies 13% and a 5% override correctly.
+- Known limits: medicines whose invoice name had no form word are imported with form "Other"; strength is left inside the name.
+
 ## Remaining / roadmap
 
 - Rejection reporting, label-printer templates, configurable organization/report identity and analyzer integrations.

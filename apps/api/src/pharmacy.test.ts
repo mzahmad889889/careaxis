@@ -117,3 +117,32 @@ describe('pharmacy sales',()=>{
   expect(await stockOf(a.id)).toBe(100);
  });
 });
+
+describe('medicine discount percent',()=>{
+ it('stores a default discount, applies it at sale and lets each line override it',async()=>{
+  const a=await addMed({price:100,discount:3});
+  const b=await addMed({name:'Demo Medicine B',price:50});
+  expect(a.discount).toBe(3);expect(b.discount).toBe(0);
+  for(const bad of [-1,101,2.555,'5'])expect((await call('post','medicines',med({name:'Demo Bad',discount:bad}))).status).toBe(400);
+  const sale=await call('post','pharmacy/sales',{items:[{medicineId:a.id,quantity:2},{medicineId:b.id,quantity:3,discount:10}]});
+  expect(sale.status).toBe(201);
+  expect(sale.body.items.map((i:any)=>[i.discount,i.lineTotal])).toEqual([[3,194],[10,135]]);
+  expect(sale.body.total).toBe(329);
+  expect((await call('post','pharmacy/sales',{items:[{medicineId:a.id,quantity:1,discount:150}]})).status).toBe(400);
+  expect((await call('patch','medicines/'+a.id,{price:120,discount:12.5})).body).toMatchObject({price:120,discount:12.5});
+ });
+
+ it('can add imported quantities to medicines already in stock and update their price and discount',async()=>{
+  const a=await addMed({price:100,stock:5});
+  const rows=[{...med(),price:110,discount:2,stock:7},{...med({name:'Demo Medicine New'}),discount:1,stock:4}];
+  const skip=(await call('post','medicines/import',{rows})).body;
+  expect(skip.skipped).toHaveLength(1);expect(skip.created).toHaveLength(1);
+  const add=(await call('post','medicines/import',{rows,existing:'add'})).body;
+  expect(add.updated).toHaveLength(2);
+  expect(await stockOf(a.id)).toBe(12);
+  expect((await call('get','medicines')).body.find((m:any)=>m.id===a.id)).toMatchObject({price:110,discount:2});
+  const moves=(await call('get',`medicines/${a.id}/movements`)).body;
+  expect(moves.at(-1)).toMatchObject({type:'New stock received',change:7,reason:'Imported'});
+  expect((await call('post','medicines/import',{rows,existing:'replace'})).status).toBe(400);
+ });
+});

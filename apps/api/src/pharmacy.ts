@@ -16,6 +16,12 @@ const text=(label:string,min:number,max:number,optional=false)=>(v:unknown)=>{
  if(typeof v!=='string'||v.trim().length<min||v.trim().length>max)fail(`${label} must be ${min}–${max} characters.`);
  return v.trim();
 };
+/** A percent from 0 to 100 with at most 2 decimals; empty means 0. */
+function parseDiscount(v:unknown,label:string){
+ if(v===undefined||v===null||v==='')return 0;
+ if(typeof v!=='number'||!Number.isFinite(v)||v<0||v>100||Math.abs(v*100-Math.round(v*100))>1e-6)fail(`${label} must be a percent from 0 to 100 with at most 2 decimals.`);
+ return v;
+}
 const wholeNumber=(label:string,max:number,optional=false)=>(v:unknown)=>{
  if(optional&&(v===undefined||v===null||v===''))return 0;
  if(typeof v!=='number'||!Number.isInteger(v)||v<0||v>max)fail(`${label} must be a whole number from 0 to ${max.toLocaleString('en-US')}.`);
@@ -29,18 +35,20 @@ const validators={
  stock:wholeNumber('Stock',MAX_STOCK),
  reorderLevel:wholeNumber('Reorder level',MAX_STOCK,true),
  expiry:(v:unknown)=>{if(v===undefined||v===null||v==='')return '';if(typeof v!=='string'||!/^\d{4}-(0[1-9]|1[0-2])$/.test(v))fail('Expiry must be a month in the form YYYY-MM.');return v;},
+ // Default discount given at sale, in percent. Staff can change it on each sale line.
+ discount:(v:unknown)=>parseDiscount(v,'Discount'),
  active:(v:unknown)=>{if(typeof v!=='boolean')fail('Active must be true or false.');return v;},
 };
 type Field=keyof typeof validators;
-const CREATE:Field[]=['name','strength','form','price','stock','reorderLevel','expiry'];
-const EDIT:Field[]=['name','strength','form','price','reorderLevel','expiry','active'];
+const CREATE:Field[]=['name','strength','form','price','discount','stock','reorderLevel','expiry'];
+const EDIT:Field[]=['name','strength','form','price','discount','reorderLevel','expiry','active'];
 const key=(m:{name:string;strength:string;form:string})=>[m.name,m.strength,m.form].map(x=>x.trim().toLowerCase().replace(/\s+/g,' ')).join('|');
 
 function parseMedicine(body:any){
  if(!body||typeof body!=='object')fail('Send the medicine details.');
  const unknown=Object.keys(body).filter(k=>!(CREATE as string[]).includes(k)&&body[k]!==undefined);
  if(unknown.length)fail(`Unknown fields: ${unknown.join(', ')}.`);
- return Object.fromEntries(CREATE.map(k=>[k,validators[k](body[k])])) as {name:string;strength:string;form:string;price:number;stock:number;reorderLevel:number;expiry:string};
+ return Object.fromEntries(CREATE.map(k=>[k,validators[k](body[k])])) as {name:string;strength:string;form:string;price:number;discount:number;stock:number;reorderLevel:number;expiry:string};
 }
 
 export function registerPharmacy(app:Express,store:Store,tenant:string,actorOf:()=>string,notifier?:Notifier){
@@ -68,18 +76,26 @@ export function registerPharmacy(app:Express,store:Store,tenant:string,actorOf:(
   res.status(201).json(await create(m));
  });
 
- // Imports up to 100 rows per request; the web app sends larger lists in batches.
+ // Imports up to 100 rows per request; the web app sends larger lists in batches. A row for a medicine
+ // already in stock (same name, strength and form) is skipped, or with existing:"add" its quantity is
+ // added as stock received and its price and discount are updated to the row's values.
  app.post('/api/medicines/import',async(req,res)=>{const actor=actorOf();
-  const rows=req.body?.rows;
+  const rows=req.body?.rows,mode=req.body?.existing??'skip';
   if(!Array.isArray(rows)||!rows.length||rows.length>100)fail('Send between 1 and 100 rows per import request.');
-  const existing=new Set((await medicines()).map(x=>key(x as any)));
-  const created:Data[]=[],skipped:{row:number;name:string}[]=[],errors:{row:number;error:string}[]=[];
+  if(mode!=='skip'&&mode!=='add')fail('existing must be skip or add.');
+  const byKey=new Map((await medicines()).map(x=>[key(x as any),x]));
+  const created:Data[]=[],updated:Data[]=[],skipped:{row:number;name:string}[]=[],errors:{row:number;error:string}[]=[];
   for(const [i,row] of rows.entries()){
    let m;try{m=parseMedicine(row);}catch(e:any){errors.push({row:i+1,error:e.message});continue;}
-   if(existing.has(key(m))){skipped.push({row:i+1,name:m.name});continue;}
-   existing.add(key(m));created.push(await create(m));
+   const found=byKey.get(key(m));
+   if(!found){const record=await create(m);byKey.set(key(m),record);created.push(record);continue;}
+   if(mode==='skip'){skipped.push({row:i+1,name:m.name});continue;}
+   try{
+    const r=await addStock(found.id,m.stock,{price:m.price,discount:m.discount},'Imported');
+    byKey.set(key(m),r);updated.push(r);
+   }catch(e:any){errors.push({row:i+1,error:e.message});}
   }
-  res.json({created,skipped,errors});
+  res.json({created,updated,skipped,errors});
  });
 
  app.patch('/api/medicines/:id',async(req,res)=>{const actor=actorOf();
@@ -135,6 +151,16 @@ export function registerPharmacy(app:Express,store:Store,tenant:string,actorOf:(
   }
  };
 
+ /** Adds received quantity (and optionally new price/discount) with a revision guard, recording the movement. */
+ const addStock=async(medicineId:string,quantity:number,changes:Record<string,unknown>,reason:string)=>{
+  for(let attempt=0;attempt<8;attempt++){
+   const m=(await medicines()).find(x=>x.id===medicineId);if(!m)fail('Medicine not found.',404);
+   const updated=await store.update('medicines',tenant,m.id,{...changes,stock:m.stock+quantity,rev:(m.rev||0)+1,updatedAt:new Date().toISOString(),updatedBy:actorOf()},undefined,m.rev||0);
+   if(updated){if(quantity)await move(m,'New stock received',m.stock,m.stock+quantity,reason);return updated;}
+  }
+  return fail('Stock is changing quickly. Please try again.',409);
+ };
+
  app.get('/api/pharmacy/sales',async(_req,res)=>{const actor=actorOf();res.json((await store.list('pharmacySales',tenant)).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))));});
 
  // Stock and the sale are separate records with no shared transaction: lines are taken one by one and
@@ -146,6 +172,8 @@ export function registerPharmacy(app:Express,store:Store,tenant:string,actorOf:(
   for(const item of items){
    if(!item||typeof item.medicineId!=='string'||!all.some(m=>m.id===item.medicineId))fail('Choose medicines from the stock list.');
    if(!Number.isInteger(item.quantity)||item.quantity<1||item.quantity>10_000)fail('Each quantity must be a whole number from 1 to 10,000.');
+   if(item.discount!==undefined&&item.discount!==null)parseDiscount(item.discount,'Each discount');
+   if(Object.keys(item).some(k=>!['medicineId','quantity','discount'].includes(k)))fail('Each sale line has a medicine, a quantity and an optional discount.');
   }
   if(new Set(items.map((i:any)=>i.medicineId)).size!==items.length)fail('List each medicine once.');
   let patient:Data|undefined;
@@ -155,13 +183,15 @@ export function registerPharmacy(app:Express,store:Store,tenant:string,actorOf:(
    if(patient.archived)fail('This patient is archived. Restore the patient before making a sale.');
   }
   const suggestion=await pendingSuggestion(store,tenant,suggestionId,'medicines',patient?.id??null);
-  const taken:{before:Data;quantity:number}[]=[];
+  const taken:{before:Data;quantity:number;discount:number}[]=[];
   try{
-   for(const item of items){const r=await takeStock(item.medicineId,item.quantity);taken.push({before:r!.before,quantity:item.quantity});}
+   // Each line uses the discount sent with it, or the medicine's default discount.
+   for(const item of items){const r=await takeStock(item.medicineId,item.quantity);taken.push({before:r!.before,quantity:item.quantity,discount:item.discount??r!.before.discount??0});}
   }catch(e){for(const t of taken)await putBack(t.before.id,t.quantity);throw e;}
   const id=randomUUID(),at=new Date().toISOString();
-  const lines=taken.map(t=>{const unit=toPaisa(t.before.price);return {medicineId:t.before.id,name:t.before.name,strength:t.before.strength,form:t.before.form,unitPrice:toRupees(unit),quantity:t.quantity,lineTotal:toRupees(unit*t.quantity)};});
-  const sale={id,number:'RX-'+id.slice(0,8).toUpperCase(),patientId:patient?.id??null,patientName:patient?.name??null,items:lines,total:toRupees(taken.reduce((s,t)=>s+toPaisa(t.before.price)*t.quantity,0)),createdAt:at,actor};
+  const linePaisa=(t:{before:Data;quantity:number;discount:number})=>Math.round(toPaisa(t.before.price)*t.quantity*(100-t.discount)/100);
+  const lines=taken.map(t=>({medicineId:t.before.id,name:t.before.name,strength:t.before.strength,form:t.before.form,unitPrice:toRupees(toPaisa(t.before.price)),quantity:t.quantity,discount:t.discount,lineTotal:toRupees(linePaisa(t))}));
+  const sale={id,number:'RX-'+id.slice(0,8).toUpperCase(),patientId:patient?.id??null,patientName:patient?.name??null,items:lines,total:toRupees(taken.reduce((s,t)=>s+linePaisa(t),0)),createdAt:at,actor};
   try{await store.add('pharmacySales',tenant,sale);}
   catch(e){for(const t of taken)await putBack(t.before.id,t.quantity);throw e;}
   for(const t of taken)await move(t.before,'Sale',t.before.stock,t.before.stock-t.quantity,'Sale '+sale.number,{saleId:id});
