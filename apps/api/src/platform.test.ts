@@ -16,6 +16,7 @@ const as=(cookie:any)=>({
  post:(p:string,b:object={})=>request(app).post('/api/'+p).set('Cookie',cookie).send(b),
  put:(p:string,b:object={})=>request(app).put('/api/'+p).set('Cookie',cookie).send(b),
  patch:(p:string,b:object={})=>request(app).patch('/api/'+p).set('Cookie',cookie).send(b),
+ del:(p:string)=>request(app).delete('/api/'+p).set('Cookie',cookie),
 });
 const login=(email:string,password=PW)=>request(app).post('/api/login').send({email,password});
 const signupBody=(n:number,extra:object={})=>({organizationName:`Example Clinic ${n}`,ownerName:`Example Owner ${n}`,email:`clinic${n}@example.test`,phone:'03001234567',password:PW,...extra});
@@ -129,5 +130,29 @@ describe('subscriptions',()=>{
   const pay=(await owner.get('platform/organizations')).body[0].payments[0];
   expect((await owner.post(`platform/organizations/${org.id}/payments/${pay.id}/reject`,{note:'Not received'})).body).toMatchObject({status:'expired'});
   expect((await a.get('patients')).status).toBe(402);
+ });
+});
+
+describe('starter medicine list',()=>{
+ it('copies the owner’s medicines (no quantities) to new and, on request, existing workspaces',async()=>{
+  const early=await signup(1);
+  await owner.post('medicines',{name:'Demo Starter A',form:'Tablet',price:100,discount:3,stock:40,reorderLevel:5});
+  await owner.post('medicines',{name:'Demo Starter B',form:'Syrup',price:50,stock:7});
+  expect((await early.get('platform/starter-medicines')).status).toBe(403);
+  expect((await early.post('platform/starter-medicines/from-my-stock')).status).toBe(403);
+  expect((await owner.post('platform/starter-medicines/from-my-stock')).body.count).toBe(2);
+  const fresh=await signup(2);
+  const meds=(await fresh.get('medicines')).body;
+  expect(meds.map((m:any)=>[m.name,m.price,m.discount,m.stock])).toEqual([['Demo Starter A',100,3,0],['Demo Starter B',50,0,0]]);
+  // An existing workspace sees what is missing and loads it once; its own medicines are kept.
+  await early.post('medicines',{name:'Demo Starter A',form:'Tablet',price:120,stock:2});
+  expect((await early.get('medicines/starter')).body).toEqual({total:2,missing:1});
+  expect((await early.post('medicines/starter/load')).body).toEqual({added:1,skipped:1});
+  expect((await early.get('medicines/starter')).body.missing).toBe(0);
+  expect((await early.get('medicines')).body.find((m:any)=>m.name==='Demo Starter A')).toMatchObject({price:120,stock:2});
+  expect((await owner.get('medicines')).body.find((m:any)=>m.name==='Demo Starter A').stock).toBe(40);
+  expect((await owner.del('platform/starter-medicines')).body.count).toBe(0);
+  const later=await signup(3);
+  expect((await later.get('medicines')).body).toEqual([]);
  });
 });

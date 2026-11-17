@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import type { Store, Data } from './store.js';
 import type { Notifier } from './notifications.js';
 import { pendingSuggestion,completeSuggestion } from './clinical.js';
+import { starterList,loadStarter } from './platform.js';
+import { currentTenant } from './access.js';
 
 // Pharmacy stock. No medicine list is built in: medicines are added by staff or imported from the
 // laboratory's own list. Money is handled in whole paisa internally to avoid rounding drift.
@@ -69,6 +71,14 @@ export function registerPharmacy(app:Express,store:Store,tenant:string,actorOf:(
  };
 
  app.get('/api/medicines',async(_req,res)=>{const actor=actorOf();res.json((await medicines()).sort((a,b)=>String(a.name).localeCompare(String(b.name))||String(a.strength).localeCompare(String(b.strength))));});
+
+ // Starter medicine list published by the platform owner: how many this workspace does not have yet.
+ app.get('/api/medicines/starter',async(_req,res)=>{
+  const have=new Set((await medicines()).map(x=>key(x as any)));
+  const items=await starterList(store);
+  res.json({total:items.length,missing:items.filter(s=>!have.has(key({name:s.name,strength:s.strength||'',form:s.form}))).length});
+ });
+ app.post('/api/medicines/starter/load',async(_req,res)=>{res.json(await loadStarter(store,currentTenant(),actorOf()));});
 
  app.post('/api/medicines',async(req,res)=>{const actor=actorOf();
   const m=parseMedicine(req.body);

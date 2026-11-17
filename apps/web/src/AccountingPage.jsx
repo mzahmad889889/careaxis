@@ -1,5 +1,5 @@
 import React,{useCallback,useEffect,useState} from 'react';
-import {api,Icon,Dialog,Empty,PageHeader,Tabs,money,date,todayISO,useCan} from './ui.jsx';
+import {IconButton,api,Icon,Dialog,Empty,PageHeader,Tabs,money,date,todayISO,useCan} from './ui.jsx';
 import {t} from './i18n.js';
 
 const PAYMENT_METHODS=['Cash','Card','Bank transfer','Mobile wallet','Other'];
@@ -125,7 +125,7 @@ function RecordsTab({kind,refreshKey,onVoid,onAdd}){
     {payments?<><td><span className="mono">{r.sourceNumber}</span><span className="sub">{sourceLabel(r.sourceType)}</span></td><td>{r.patientName||<span className="muted">{t('Walk-in')}</span>}</td></>:<><td>{t(r.category)}</td><td>{r.description}</td></>}
     <td>{t(r.method)}</td><td className="num">{money(r.amount)}</td>
     <td>{r.status==='Voided'?<span className="badge badge-neutral" title={r.voidReason}>{t('Voided')}</span>:<span className="badge badge-success">{t('Recorded')}</span>}{r.status==='Voided'&&<span className="sub">{r.voidReason}</span>}</td>
-    <td className="row-actions">{r.status==='Recorded'&&onVoid&&<button className="ghost" onClick={()=>onVoid(r)}>{t('Void')}</button>}</td>
+    <td className="row-actions">{r.status==='Recorded'&&onVoid&&<IconButton icon="xcircle" tone="danger" label={t('Void')} onClick={()=>onVoid(r)}/>}</td>
    </tr>)}</tbody></table></div>}
  </section>;
 }

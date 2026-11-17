@@ -107,6 +107,12 @@ Implemented as described in the README. Known limits:
 - Verification: npm test 18 files, 120 tests passed (new: discount defaults, per-line override and validation; import top-up and skip; CSV discount/check columns). Browser (demo, local): the file loads with 28 rows to check, imports 580 medicines with 0 errors, and a sale applies 13% and a 5% override correctly.
 - Known limits: medicines whose invoice name had no form word are imported with form "Other"; strength is left inside the name.
 
+## Starter medicine list (17 November 2026)
+
+- Owner-published starter list (copied from the owner's active stock, quantities excluded) stored in the platform namespace; seeded into new workspaces at sign-up (best effort) and loadable by existing workspaces.
+- Verification: 18 files, 121 tests passed (new: owner-only publishing, seeding with stock 0, load once without changing existing medicines, removal). Browser (demo, local): published 580 medicines; a new sign-up started with 580 at stock 0; an older clinic added the 580 from the Pharmacy button.
+- Known limit: medicines start at stock 0, so they show as low stock until each clinic sets its quantities.
+
 ## Remaining / roadmap
 
 - Rejection reporting, label-printer templates, configurable organization/report identity and analyzer integrations.

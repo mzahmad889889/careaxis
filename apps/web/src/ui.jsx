@@ -23,6 +23,13 @@ const paths={
  upload:'M12 15V3 M7 8l5-5 5 5 M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2',
  edit:'M4 20h4L18 10l-4-4L4 16z M13 7l4 4',
  user:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M4 21a8 8 0 0 1 16 0',
+ trash:'M3 6h18 M8 6V4h8v2 M19 6l-1 14H6L5 6 M10 11v6 M14 11v6',
+ eye:'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6',
+ ban:'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20 M4.9 4.9l14.2 14.2',
+ restore:'M3 12a9 9 0 1 0 3-6.7L3 8 M3 3v5h5',
+ key:'M15.5 7.5l3 3L22 7l-3-3 M11.4 11.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8z M11.4 11.6L21 2',
+ xcircle:'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20 M15 9l-6 6 M9 9l6 6',
+ boxes:'M21 8l-9-5-9 5 9 5 9-5z M3 8v8l9 5 9-5V8 M12 13v8',
  bell:'M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9 M10.3 21a1.94 1.94 0 0 0 3.4 0',
  sun:'M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10 M12 1v2 M12 21v2 M4.2 4.2l1.4 1.4 M18.4 18.4l1.4 1.4 M1 12h2 M21 12h2 M4.2 19.8l1.4-1.4 M18.4 5.6l1.4-1.4',
  moon:'M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z',
@@ -37,6 +44,8 @@ export const money=n=>{const v=Number(n||0),d=Number.isInteger(v)?0:2;return (v<
 export const todayISO=()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10);};
 export function Tabs({tabs,value,onChange,label}){return <div className="tabs" role="tablist" aria-label={label}>{tabs.map(tx=>{const [key,text,count]=Array.isArray(tx)?tx:[tx,tx];return <button key={key} type="button" role="tab" aria-selected={value===key} className={value===key?'active':''} onClick={()=>onChange(key)}>{text}{count!==undefined&&<span className="count">{count}</span>}</button>;})}</div>;}
 export function PageHeader({title,description,children}){return <div className="page-header"><div><h1>{title}</h1>{description&&<p>{description}</p>}</div>{children&&<div className="page-actions">{children}</div>}</div>;}
+/** Icon-only action with a visible tooltip and an accessible name (label). */
+export function IconButton({icon,label,onClick,disabled,tone,...props}){return <button type="button" className={'icon-btn'+(tone?' '+tone:'')} aria-label={label} data-tip={label} onClick={onClick} disabled={disabled} {...props}><Icon name={icon} size={17}/></button>;}
 export const date=value=>value?new Date(value).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'—';
 export const stages=['Ordered','Collected','Processing','Review','Verified'];
 export const stageLabel={Ordered:'Awaiting collection',Collected:'Sample collected',Processing:'Processing',Review:'Awaiting review',Verified:'Verified'};

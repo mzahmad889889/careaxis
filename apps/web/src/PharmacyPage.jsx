@@ -1,5 +1,5 @@
 import React,{useEffect,useMemo,useState} from 'react';
-import {api,Icon,Dialog,Empty,PageHeader,Tabs,money,date,useCan} from './ui.jsx';
+import {IconButton,api,Icon,Dialog,Empty,PageHeader,Tabs,money,date,useCan} from './ui.jsx';
 import {t,plural} from './i18n.js';
 
 const FORMS=['Tablet','Capsule','Syrup','Suspension','Injection','Infusion','Cream','Ointment','Gel','Drops','Inhaler','Sachet','Suppository','Other'];
@@ -182,10 +182,15 @@ function StockTab({medicines,onSaved,onImported,startImport,onImportClosed}){
  const q=query.trim().toLowerCase();
  const shown=medicines.filter(m=>(filter==='all'?m.active:filter==='low'?isLow(m):!m.active)&&label(m).toLowerCase().includes(q));
  const low=medicines.filter(isLow).length;
+ // Starter list from CareAxis: offered while this workspace is missing some of its medicines.
+ const [starter,setStarter]=useState(null),[loadingStarter,setLoadingStarter]=useState(false);
+ useEffect(()=>{if(manage)api('medicines/starter').then(setStarter).catch(()=>{});},[manage,medicines.length]);
+ const loadStarter=async()=>{setLoadingStarter(true);setError('');try{const r=await api('medicines/starter/load',{});onImported(r.added);}catch(e){setError(e.message);}finally{setLoadingStarter(false);}};
  const toggle=async m=>{setBusyId(m.id);setError('');try{onSaved(await api('medicines/'+m.id,{active:!m.active},'PATCH'),m.active?t('{name} hidden from sales.',{name:m.name}):t('{name} available again.',{name:m.name}));}catch(e){setError(e.message);}finally{setBusyId('');}};
  return <>
   {manage&&<div className="page-subactions"><button className="secondary" onClick={()=>setImporting(true)}><Icon name="upload" size={16}/>{t('Import CSV')}</button><button className="primary" onClick={()=>setEditing('new')}><Icon name="plus" size={16}/>{t('Add medicine')}</button></div>}
   {error&&<div className="error" role="alert">{error}</div>}
+  {manage&&starter?.missing>0&&<div className="callout starter-callout"><span><strong>{t('Starter medicine list available')}</strong> {t('{n} medicines with prices and discounts are ready to add. They start with stock 0; medicines you already have are not changed.',{n:starter.missing})}</span><button className="primary small" disabled={loadingStarter} onClick={loadStarter}>{loadingStarter?t('Adding…'):t('Add {n} medicines',{n:starter.missing})}</button></div>}
   <section className="card">
    <div className="toolbar">
     <div className="search"><Icon name="search" size={16}/><input aria-label={t('Search medicines')} placeholder={t('Search by name, strength or form')} value={query} onChange={e=>setQuery(e.target.value)}/></div>
@@ -198,7 +203,7 @@ function StockTab({medicines,onSaved,onImported,startImport,onImportClosed}){
      <td>{t(m.form)}</td><td className="num">{money(m.price)}</td><td className="num">{m.discount?`${m.discount}%`:<span className="muted">—</span>}</td>
      <td className="num"><span className={isLow(m)?'stock-low':''}>{m.stock}</span>{isLow(m)&&<span className="badge badge-warning" style={{marginLeft:8}}>{t('Low')}</span>}</td>
      <td className="num muted">{m.reorderLevel||'—'}</td><td className="nowrap">{m.expiry||<span className="muted">—</span>}</td>
-     <td className="row-actions">{manage&&<><button className="ghost strong" onClick={()=>setSetting(m)}>{t('Set quantity')}</button><button className="ghost" onClick={()=>setEditing(m)}>{t('Edit')}</button></>}<button className="ghost" onClick={()=>setHistory(m)}>{t('History')}</button>{manage&&<button className="ghost" disabled={busyId===m.id} onClick={()=>toggle(m)}>{m.active?t('Deactivate'):t('Reactivate')}</button>}</td>
+     <td className="row-actions">{manage&&<><IconButton icon="boxes" tone="primary" label={t('Set quantity of {name}',{name:m.name})} onClick={()=>setSetting(m)}/><IconButton icon="edit" label={t('Edit {name}',{name:m.name})} onClick={()=>setEditing(m)}/></>}<IconButton icon="clock" label={t('Stock history of {name}',{name:m.name})} onClick={()=>setHistory(m)}/>{manage&&(m.active?<IconButton icon="ban" tone="danger" label={t('Deactivate {name}',{name:m.name})} disabled={busyId===m.id} onClick={()=>toggle(m)}/>:<IconButton icon="restore" tone="primary" label={t('Reactivate {name}',{name:m.name})} disabled={busyId===m.id} onClick={()=>toggle(m)}/>)}</td>
     </tr>)}</tbody></table>{!shown.length&&<p className="table-empty">{t('No medicines in this view.')}</p>}</div>}
   </section>
   {editing&&<MedicineForm medicine={editing==='new'?null:editing} onClose={()=>setEditing(null)} onSaved={(m,msg)=>{setEditing(null);onSaved(m,msg);}}/>}

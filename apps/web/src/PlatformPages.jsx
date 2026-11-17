@@ -46,6 +46,21 @@ export function SubscriptionsPage({notify}){
  </>;
 }
 
+/** The owner publishes their own pharmacy list as the starter list for new clinics (quantities are not copied). */
+function StarterMedicines({notify}){
+ const [info,setInfo]=useState(null),[busy,setBusy]=useState(''),[error,setError]=useState('');
+ useEffect(()=>{api('platform/starter-medicines').then(setInfo).catch(e=>setError(e.message));},[]);
+ const run=async(kind)=>{setBusy(kind);setError('');try{const r=kind==='copy'?await api('platform/starter-medicines/from-my-stock',{}):await api('platform/starter-medicines',undefined,'DELETE');setInfo(r);notify(kind==='copy'?t('Starter list updated: {n} medicines.',{n:r.count}):t('Starter list removed.'));}catch(e){setError(e.message);}finally{setBusy('');}};
+ return <section className="card pad settings-section" aria-labelledby="starter-h">
+  <h2 id="starter-h" className="card-title"><Icon name="pill" size={18}/>{t('Starter medicine list')}</h2>
+  <p className="muted">{t('New clinics get these medicines with their price and discount, and stock 0. Clinics that already have an account can load them from their Pharmacy page.')}</p>
+  {!info?error?null:<p className="muted" role="status">{t('Loading…')}</p>:<p><strong>{info.count?t('{n} medicines in the starter list',{n:info.count}):t('No starter list yet')}</strong>{info.updatedAt&&<span className="muted"> · {t('Updated {date}',{date:date(info.updatedAt)})}</span>}</p>}
+  {error&&<div className="error" role="alert">{error}</div>}
+  <div className="form-actions start"><button className="primary" disabled={!!busy} onClick={()=>run('copy')}>{busy==='copy'?t('Saving…'):t('Copy from my pharmacy stock')}</button>{info?.count>0&&<button className="secondary" disabled={!!busy} onClick={()=>run('clear')}>{busy==='clear'?t('Saving…'):t('Remove starter list')}</button>}</div>
+  <p className="hint">{t('Copying replaces the list with the active medicines in your own Pharmacy stock right now. Your quantities are never shared.')}</p>
+ </section>;
+}
+
 export function PlatformSettingsPage({notify}){
  const [s,setS]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[dirty,setDirty]=useState(false);
  useEffect(()=>{api('platform/settings').then(v=>setS({...v,plans:v.plans.map(p=>({...p,price:String(p.price)}))})).catch(e=>setError(e.message));},[]);
@@ -70,5 +85,6 @@ export function PlatformSettingsPage({notify}){
    {error&&<div className="error" role="alert">{error}</div>}
    <div className="form-actions"><button className="primary" disabled={busy||!dirty}>{busy?t('Saving…'):t('Save changes')}</button></div>
   </form>
+  <StarterMedicines notify={notify}/>
  </>;
 }

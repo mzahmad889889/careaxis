@@ -1,5 +1,5 @@
 import React,{useState} from 'react';
-import {api,Icon,Dialog,Empty,PageHeader,useCan} from './ui.jsx';
+import {IconButton,api,Icon,Dialog,Empty,PageHeader,useCan} from './ui.jsx';
 import {t} from './i18n.js';
 
 function DoctorForm({doctor,onClose,onSaved}){
@@ -45,7 +45,7 @@ export default function DoctorsPage({doctors,patients,onSaved,onViewPatients,add
      <td><strong>{d.name}</strong></td><td>{d.specialty||<span className="muted">—</span>}</td><td>{d.phone||<span className="muted">—</span>}</td>
      <td className="num"><button className="link" onClick={()=>onViewPatients(d.id)} aria-label={t('View patients of {name}',{name:d.name})}>{count(d.id)}</button></td>
      <td><span className={'badge '+(d.active?'badge-success':'badge-neutral')}>{d.active?t('Active'):t('Inactive')}</span></td>
-     <td className="row-actions"><button className="ghost" onClick={()=>onViewPatients(d.id)}>{t('Patients')}</button>{manage&&<><button className="ghost" onClick={()=>setEditing(d)}>{t('Edit')}</button><button className="ghost" disabled={busyId===d.id} onClick={()=>toggle(d)}>{d.active?t('Deactivate'):t('Reactivate')}</button></>}</td>
+     <td className="row-actions"><IconButton icon="users" label={t('View patients of {name}',{name:d.name})} onClick={()=>onViewPatients(d.id)}/>{manage&&<><IconButton icon="edit" label={t('Edit {name}',{name:d.name})} onClick={()=>setEditing(d)}/>{d.active?<IconButton icon="ban" tone="danger" label={t('Deactivate {name}',{name:d.name})} disabled={busyId===d.id} onClick={()=>toggle(d)}/>:<IconButton icon="restore" tone="primary" label={t('Reactivate {name}',{name:d.name})} disabled={busyId===d.id} onClick={()=>toggle(d)}/>}</>}</td>
     </tr>)}</tbody></table>{!shown.length&&<p className="table-empty">{t('No doctors match “{query}”.',{query})}</p>}</div>}
   </section>
   {editing&&<DoctorForm doctor={editing==='new'?null:editing} onClose={()=>{if(editing==='new')onAddClosed?.();setEditing(null);}} onSaved={(d,m)=>{if(editing==='new')onAddClosed?.();setEditing(null);onSaved(d,m);}}/>}

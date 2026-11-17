@@ -1,5 +1,5 @@
 import React,{useCallback,useEffect,useState} from 'react';
-import {api,Icon,Dialog,Empty,Badge,PageHeader,money,date,stages,todayISO,ageText,CanContext} from './ui.jsx';
+import {IconButton,api,Icon,Dialog,Empty,Badge,PageHeader,money,date,stages,todayISO,ageText,CanContext} from './ui.jsx';
 import OrderDetail from './OrderDetail.jsx';
 import CatalogAdmin from './CatalogAdmin.jsx';
 import {SampleLookup} from './SampleSection.jsx';
@@ -308,12 +308,12 @@ export default function App(){
         <td>{p.doctorId?doctorName(p.doctorId)||t('Unknown'):<span className="muted">{t('Not assigned')}</span>}</td>
         <td className="nowrap">{date(p.createdAt)}</td>
         <td className="row-actions">
-         {p.archived?(can('patients.delete')&&<button className="ghost strong" onClick={()=>restorePatient(p)}>{t('Restore')}</button>):<>
-          <button className="ghost strong" onClick={()=>viewPatient(p.id)} aria-label={t('Open record of {name}',{name:p.name})}>{t('Record')}</button>
-          {can('patients.edit')&&<button className="ghost" onClick={()=>go('patients/edit/'+p.id)} aria-label={t('Edit {name}',{name:p.name})}>{t('Edit')}</button>}
-          {can('patients.edit')&&<button className="ghost" onClick={()=>setAssigning(p)}>{p.doctorId?t('Change doctor'):t('Assign doctor')}</button>}
+         {p.archived?(can('patients.delete')&&<IconButton icon="restore" tone="primary" label={t('Restore {name}',{name:p.name})} onClick={()=>restorePatient(p)}/>):<>
           {can('orders.create')&&<button className="ghost strong" onClick={()=>newOrder(p.id)}>{t('Lab order')}</button>}
-          {can('patients.delete')&&<button className="ghost danger-text" onClick={()=>setRemoving(p)} aria-label={t('Delete or archive {name}',{name:p.name})}>{t('Delete')}</button>}
+          <IconButton icon="eye" label={t('Open record of {name}',{name:p.name})} onClick={()=>viewPatient(p.id)}/>
+          {can('patients.edit')&&<IconButton icon="edit" label={t('Edit {name}',{name:p.name})} onClick={()=>go('patients/edit/'+p.id)}/>}
+          {can('patients.edit')&&<IconButton icon="doctor" label={p.doctorId?t('Change doctor'):t('Assign doctor')} onClick={()=>setAssigning(p)}/>}
+          {can('patients.delete')&&<IconButton icon="trash" tone="danger" label={t('Delete or archive {name}',{name:p.name})} onClick={()=>setRemoving(p)}/>}
          </>}
         </td>
        </tr>)}</tbody></table></div>}

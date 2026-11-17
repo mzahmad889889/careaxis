@@ -94,6 +94,25 @@ function parsePayment(b:any,settings:PlatformSettings){
  return {id:randomUUID(),planId:plan.id,planName:plan.name,planPrice:plan.price,method:b.method,amount:b.amount,reference,status:'pending'};
 }
 
+// --- Starter medicine list -------------------------------------------------------------------------
+// The platform owner can publish their own medicine list (names, forms, prices, discounts) as a starter
+// list. New workspaces receive it with stock 0; existing workspaces can load it from the Pharmacy page.
+// Quantities are never copied.
+const medKey=(m:{name:string;strength?:string;form:string})=>[m.name,m.strength||'',m.form].map(x=>String(x).trim().toLowerCase().replace(/\s+/g,' ')).join('|');
+export async function starterList(raw:Store):Promise<Data[]>{return (await raw.list('starter',PLATFORM)).find(x=>x.id==='medicines')?.items||[];}
+/** Adds starter medicines a workspace does not have yet (same name, strength and form), with stock 0. */
+export async function loadStarter(raw:Store,tenant:string,actor:string){
+ const items=await starterList(raw);
+ const have=new Set((await raw.list('medicines',tenant)).map(m=>medKey(m as any)));
+ const at=new Date().toISOString();let added=0;
+ for(const s of items){
+  if(have.has(medKey(s as any)))continue;have.add(medKey(s as any));
+  await raw.add('medicines',tenant,{id:randomUUID(),name:s.name,strength:s.strength||'',form:s.form,price:s.price,discount:s.discount||0,stock:0,reorderLevel:s.reorderLevel||0,expiry:'',active:true,rev:0,createdAt:at,updatedAt:at,updatedBy:actor,fromStarter:true});
+  added++;
+ }
+ return {added,skipped:items.length-added};
+}
+
 export type SessionStarter=(res:Response,user:SessionUser)=>void;
 
 /** Public routes: sign-up options and the 3-step sign-up itself. Registered before the sign-in check. */
@@ -126,6 +145,8 @@ export function registerSignup(app:Express,raw:Store,startSession:SessionStarter
     trialEndsAt:new Date(now+settings.trialDays*DAY).toISOString(),paidUntil:null,
     payments:payment?[{...payment,submittedAt:at,submittedBy:email}]:[],createdAt:at});
    if(logo)await raw.add('logos',PLATFORM,{id:tenant,...logo});
+   // The starter medicine list is best effort: a failure here never blocks the sign-up.
+   try{await loadStarter(raw,tenant,email);}catch{/* the clinic can load it later from Pharmacy */}
    await raw.add('users',tenant,{id:userId,name:ownerName,email,role:'admin',phone,doctorId:null,active:true,accountOwner:true,passwordHash:hashPassword(password),createdAt:at,createdBy:email,updatedAt:at});
   }catch(e){await releaseEmail(raw,email);throw e;}
   startSession(res,{id:userId,name:ownerName,email,role:'admin',doctorId:null,owner:false,tenant});
@@ -198,6 +219,19 @@ export function registerOrganization(app:Express,raw:Store,defaultTenant:string,
   const updated=await raw.update('organizations',PLATFORM,org.id,changes);
   res.json({...updated,...subscriptionState(updated!)});
  });
+
+ // Starter list: published from the platform owner's own active medicines (no quantities).
+ app.get('/api/platform/starter-medicines',async(_req,res)=>{platformOnly();const doc=(await raw.list('starter',PLATFORM)).find(x=>x.id==='medicines');res.json({count:doc?.items?.length||0,updatedAt:doc?.updatedAt||null});});
+ app.post('/api/platform/starter-medicines/from-my-stock',async(_req,res)=>{
+  platformOnly();
+  const items=(await raw.list('medicines',defaultTenant)).filter(m=>m.active).map(m=>({name:m.name,strength:m.strength||'',form:m.form,price:m.price,discount:m.discount||0,reorderLevel:m.reorderLevel||0}));
+  if(!items.length)fail('Your pharmacy stock is empty. Add or import medicines first.');
+  const value={items,updatedAt:new Date().toISOString(),updatedBy:currentUser().email};
+  if((await raw.list('starter',PLATFORM)).some(x=>x.id==='medicines'))await raw.update('starter',PLATFORM,'medicines',value);
+  else await raw.add('starter',PLATFORM,{id:'medicines',...value});
+  res.json({count:items.length,updatedAt:value.updatedAt});
+ });
+ app.delete('/api/platform/starter-medicines',async(_req,res)=>{platformOnly();await raw.remove('starter',PLATFORM,'medicines');res.json({count:0,updatedAt:null});});
 
  return {orgOf,summary};
 }

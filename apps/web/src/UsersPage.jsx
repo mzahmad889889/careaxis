@@ -1,5 +1,5 @@
 import React,{useEffect,useState} from 'react';
-import {api,Icon,Dialog,Empty,PageHeader,date} from './ui.jsx';
+import {IconButton,api,Icon,Dialog,Empty,PageHeader,date} from './ui.jsx';
 import {t} from './i18n.js';
 
 export const ROLE_OPTIONS=[['reception','Receptionist','Registers patients, creates lab orders, collects samples and takes payments.'],['lab','Lab assistant','Lab worklist: sample collection and rejection, entering results.'],['doctor','Doctor','Sees only assigned patients, their orders and reports; reviews and verifies results.'],['pharmacy','Pharmacist','Medicine stock, imports and sales.'],['accounts','Accountant','Accounting summary, payments and expenses.'],['admin','Administrator','Full access, including users, tests and prices.']];
@@ -92,7 +92,7 @@ export default function UsersPage({ownerEmail,notify,onDoctorsChanged,startAddin
      <td><strong>{u.name}</strong></td><td>{u.email}</td><td>{roleLabel(u.role)}</td><td>{u.phone||<span className="muted">—</span>}</td>
      <td><span className={'badge '+(u.active?'badge-success':'badge-neutral')}>{u.active?t('Active'):t('Disabled')}</span></td>
      <td className="nowrap">{date(u.updatedAt)}</td>
-     <td className="row-actions"><button className="ghost" onClick={()=>setEditing(u)}>{t('Edit')}</button><button className="ghost" onClick={()=>setResetting(u)}>{t('Reset password')}</button><button className="ghost" disabled={busyId===u.id} onClick={()=>toggle(u)}>{u.active?t('Disable'):t('Enable')}</button></td>
+     <td className="row-actions"><IconButton icon="edit" label={t('Edit {name}',{name:u.name})} onClick={()=>setEditing(u)}/><IconButton icon="key" label={t('Reset password of {name}',{name:u.name})} onClick={()=>setResetting(u)}/>{u.active?<IconButton icon="ban" tone="danger" label={t('Disable {name}',{name:u.name})} disabled={busyId===u.id} onClick={()=>toggle(u)}/>:<IconButton icon="restore" tone="primary" label={t('Enable {name}',{name:u.name})} disabled={busyId===u.id} onClick={()=>toggle(u)}/>}</td>
     </tr>)}</tbody></table>{!shown.length&&<p className="table-empty">{t('No users with this role.')}</p>}</div>}
   </section>
   {editing&&<UserForm user={editing==='new'?null:editing} onClose={()=>{if(editing==='new')onAddClosed?.();setEditing(null);}} onSaved={saved}/>}

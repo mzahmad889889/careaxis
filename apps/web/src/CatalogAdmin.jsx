@@ -1,5 +1,5 @@
 import React,{useState} from 'react';
-import {api,Icon,Dialog,Empty,money,date} from './ui.jsx';
+import {IconButton,api,Icon,Dialog,Empty,money,date} from './ui.jsx';
 import {t} from './i18n.js';
 
 const MAX_PRICE=1000000;
@@ -66,8 +66,8 @@ export default function CatalogAdmin({catalog,search,setSearch,onSaved}){
    <p>{tx.sample}</p>
    <p className="muted" style={{fontSize:10,marginTop:6}}>{tx.updatedBy?t('Updated {date} by {user}',{date:date(tx.updatedAt),user:tx.updatedBy}):t('Updated {date}',{date:date(tx.updatedAt)})}</p>
    <div style={{display:'flex',gap:10,marginTop:16,flexWrap:'wrap'}}>
-    <button className="secondary" onClick={()=>setEditing(tx)} aria-label={t('Edit {name}',{name:tx.name})}>{t('Edit')}</button>
-    {tx.active?<button className="secondary" onClick={()=>setDeactivating(tx)} aria-label={t('Deactivate {name}',{name:tx.name})}>{t('Deactivate')}</button>:<button className="secondary" disabled={busyId===tx.id} onClick={()=>reactivate(tx)} aria-label={t('Reactivate {name}',{name:tx.name})}>{busyId===tx.id?t('Reactivating…'):t('Reactivate')}</button>}
+    <IconButton icon="edit" label={t('Edit {name}',{name:tx.name})} onClick={()=>setEditing(tx)}/>
+    {tx.active?<IconButton icon="ban" tone="danger" label={t('Deactivate {name}',{name:tx.name})} onClick={()=>setDeactivating(tx)}/>:<IconButton icon="restore" tone="primary" label={t('Reactivate {name}',{name:tx.name})} disabled={busyId===tx.id} onClick={()=>reactivate(tx)}/>}
    </div>
    <div><span><Icon name="clock" size={15}/> {t('{tat} turnaround',{tat:tx.tat})}</span><b>{money(tx.price)}</b></div>
   </article>)}</div>}
