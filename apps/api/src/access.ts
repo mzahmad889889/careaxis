@@ -45,7 +45,7 @@ export const ROUTE_RULES:[string,RegExp,Capability|null][]=[
  R('PUT',`orders/${ID}/results`,'results.enter'),R('POST',`orders/${ID}/(verify|return)`,'results.review'),
  R('GET','medicines','medicines.view'),R('GET','medicines/starter','medicines.manage'),R('POST','medicines/starter/load','medicines.manage'),R('GET',`medicines/${ID}/movements`,'medicines.view'),
  R('POST','medicines','medicines.manage'),R('POST','medicines/import','medicines.manage'),R('PATCH',`medicines/${ID}`,'medicines.manage'),R('PUT',`medicines/${ID}/stock`,'medicines.manage'),
- R('GET','pharmacy/sales','sales.view'),R('POST','pharmacy/sales','sales.create'),
+ R('GET','pharmacy/sales','sales.view'),R('GET','pharmacy/settings','medicines.view'),R('PUT','pharmacy/settings','medicines.manage'),R('GET',`medicines/barcode/${ID}`,'medicines.view'),R('POST','pharmacy/sales','sales.create'),
  R('GET','payments','payments.view'),R('POST','payments','payments.record'),R('POST',`payments/${ID}/void`,'payments.void'),
  R('GET','expenses','expenses.manage'),R('POST','expenses','expenses.manage'),R('POST',`expenses/${ID}/void`,'expenses.manage'),
  R('GET','accounting/summary','accounting.view'),

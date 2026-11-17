@@ -136,14 +136,14 @@ describe('subscriptions',()=>{
 describe('starter medicine list',()=>{
  it('copies the owner’s medicines (no quantities) to new and, on request, existing workspaces',async()=>{
   const early=await signup(1);
-  await owner.post('medicines',{name:'Demo Starter A',form:'Tablet',price:100,discount:3,stock:40,reorderLevel:5});
+  await owner.post('medicines',{name:'Demo Starter A',form:'Tablet',price:100,discount:3,stock:40,reorderLevel:5,barcode:'8960000000001'});
   await owner.post('medicines',{name:'Demo Starter B',form:'Syrup',price:50,stock:7});
   expect((await early.get('platform/starter-medicines')).status).toBe(403);
   expect((await early.post('platform/starter-medicines/from-my-stock')).status).toBe(403);
   expect((await owner.post('platform/starter-medicines/from-my-stock')).body.count).toBe(2);
   const fresh=await signup(2);
   const meds=(await fresh.get('medicines')).body;
-  expect(meds.map((m:any)=>[m.name,m.price,m.discount,m.stock])).toEqual([['Demo Starter A',100,3,0],['Demo Starter B',50,0,0]]);
+  expect(meds.map((m:any)=>[m.name,m.price,m.discount,m.stock,m.barcode])).toEqual([['Demo Starter A',100,3,0,'8960000000001'],['Demo Starter B',50,0,0,'']]);
   // An existing workspace sees what is missing and loads it once; its own medicines are kept.
   await early.post('medicines',{name:'Demo Starter A',form:'Tablet',price:120,stock:2});
   expect((await early.get('medicines/starter')).body).toEqual({total:2,missing:1});

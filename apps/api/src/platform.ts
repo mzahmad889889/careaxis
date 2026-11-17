@@ -103,11 +103,12 @@ export async function starterList(raw:Store):Promise<Data[]>{return (await raw.l
 /** Adds starter medicines a workspace does not have yet (same name, strength and form), with stock 0. */
 export async function loadStarter(raw:Store,tenant:string,actor:string){
  const items=await starterList(raw);
- const have=new Set((await raw.list('medicines',tenant)).map(m=>medKey(m as any)));
+ const existing=await raw.list('medicines',tenant);
+ const have=new Set(existing.map(m=>medKey(m as any))),codes=new Set(existing.map(m=>m.barcode).filter(Boolean));
  const at=new Date().toISOString();let added=0;
  for(const s of items){
   if(have.has(medKey(s as any)))continue;have.add(medKey(s as any));
-  await raw.add('medicines',tenant,{id:randomUUID(),name:s.name,strength:s.strength||'',form:s.form,price:s.price,discount:s.discount||0,stock:0,reorderLevel:s.reorderLevel||0,expiry:'',active:true,rev:0,createdAt:at,updatedAt:at,updatedBy:actor,fromStarter:true});
+  await raw.add('medicines',tenant,{id:randomUUID(),name:s.name,strength:s.strength||'',form:s.form,price:s.price,discount:s.discount||0,sellPrice:null,barcode:s.barcode&&!codes.has(s.barcode)?(codes.add(s.barcode),s.barcode):'',stock:0,reorderLevel:s.reorderLevel||0,expiry:'',active:true,rev:0,createdAt:at,updatedAt:at,updatedBy:actor,fromStarter:true});
   added++;
  }
  return {added,skipped:items.length-added};
@@ -224,7 +225,7 @@ export function registerOrganization(app:Express,raw:Store,defaultTenant:string,
  app.get('/api/platform/starter-medicines',async(_req,res)=>{platformOnly();const doc=(await raw.list('starter',PLATFORM)).find(x=>x.id==='medicines');res.json({count:doc?.items?.length||0,updatedAt:doc?.updatedAt||null});});
  app.post('/api/platform/starter-medicines/from-my-stock',async(_req,res)=>{
   platformOnly();
-  const items=(await raw.list('medicines',defaultTenant)).filter(m=>m.active).map(m=>({name:m.name,strength:m.strength||'',form:m.form,price:m.price,discount:m.discount||0,reorderLevel:m.reorderLevel||0}));
+  const items=(await raw.list('medicines',defaultTenant)).filter(m=>m.active).map(m=>({name:m.name,strength:m.strength||'',form:m.form,price:m.price,discount:m.discount||0,barcode:m.barcode||'',reorderLevel:m.reorderLevel||0}));
   if(!items.length)fail('Your pharmacy stock is empty. Add or import medicines first.');
   const value={items,updatedAt:new Date().toISOString(),updatedBy:currentUser().email};
   if((await raw.list('starter',PLATFORM)).some(x=>x.id==='medicines'))await raw.update('starter',PLATFORM,'medicines',value);

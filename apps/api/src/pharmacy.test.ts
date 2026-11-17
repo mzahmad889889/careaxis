@@ -15,7 +15,8 @@ const med=(extra:object={})=>({name:'Demo Medicine A',strength:'10 mg',form:'Tab
 const addMed=async(extra:object={})=>{const r=await call('post','medicines',med(extra));expect(r.status).toBe(201);return r.body;};
 const stockOf=async(id:string)=>(await call('get','medicines')).body.find((m:any)=>m.id===id).stock;
 
-beforeEach(async()=>{store=new MemoryStore();({a:app,c:cookie}=await signIn('lab-a'));});
+// Sales here are priced at the retail price (markup 0%); markup has its own tests.
+beforeEach(async()=>{store=new MemoryStore();({a:app,c:cookie}=await signIn('lab-a'));await call('put','pharmacy/settings',{markup:0});});
 
 describe('medicines',()=>{
  it('requires sign-in and starts with an empty list',async()=>{
@@ -144,5 +145,33 @@ describe('medicine discount percent',()=>{
   const moves=(await call('get',`medicines/${a.id}/movements`)).body;
   expect(moves.at(-1)).toMatchObject({type:'New stock received',change:7,reason:'Imported'});
   expect((await call('post','medicines/import',{rows,existing:'replace'})).status).toBe(400);
+ });
+});
+
+describe('sell price, markup and barcodes',()=>{
+ it('sells at retail price plus the markup unless a sell price is set',async()=>{
+  await call('put','pharmacy/settings',{markup:10});
+  const a=await addMed({price:200,discount:5});
+  const b=await addMed({name:'Demo Medicine B',price:100,sellPrice:125});
+  const sale=(await call('post','pharmacy/sales',{items:[{medicineId:a.id,quantity:1},{medicineId:b.id,quantity:2,discount:0}]})).body;
+  expect(sale.items.map((i:any)=>[i.retailPrice,i.unitPrice,i.lineTotal])).toEqual([[200,220,209],[100,125,250]]);
+  expect(sale.total).toBe(459);
+  for(const bad of [-1,501,'5'])expect((await call('put','pharmacy/settings',{markup:bad})).status).toBe(400);
+  expect((await call('post','medicines',med({name:'Demo Bad',sellPrice:0}))).status).toBe(400);
+  // Resetting makes hand-set sell prices follow the markup again.
+  expect((await call('put','pharmacy/settings',{markup:20,resetCustom:true})).body).toEqual({markup:20,reset:1});
+  expect((await call('get','medicines')).body.find((m:any)=>m.id===b.id).sellPrice).toBeNull();
+  expect((await call('get','pharmacy/settings')).body.markup).toBe(20);
+ });
+
+ it('finds medicines by barcode and keeps barcodes unique',async()=>{
+  const a=await addMed({barcode:'8961234567890'});
+  expect((await call('get','medicines/barcode/8961234567890')).body.id).toBe(a.id);
+  expect((await call('get','medicines/barcode/0000000')).status).toBe(404);
+  expect((await call('post','medicines',med({name:'Demo Other',barcode:'8961234567890'}))).status).toBe(409);
+  expect((await call('post','medicines',med({name:'Demo Other',barcode:'bad code!'}))).status).toBe(400);
+  const b=await addMed({name:'Demo Other'});
+  expect((await call('patch','medicines/'+b.id,{barcode:'8961234567890'})).status).toBe(409);
+  expect((await call('patch','medicines/'+b.id,{barcode:'ABC-123'})).body.barcode).toBe('ABC-123');
  });
 });

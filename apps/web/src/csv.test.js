@@ -15,7 +15,7 @@ describe('medicine CSV import',()=>{
  it('maps common header names and converts numbers, leaving validation to the server',()=>{
   const {items,problems}=mapCsv(parseCsv('Medicine Name,Dosage Form,Unit Price,Qty,Reorder Level,Expiry\nDemo A,Tablet,"1,250.50",40,5,2027-06\nDemo B,Syrup,abc,,,'));
   expect(problems).toEqual([]);
-  expect(items[0]).toEqual({name:'Demo A',strength:'',form:'Tablet',price:1250.5,discount:undefined,stock:40,reorderLevel:5,expiry:'2027-06',check:''});
+  expect(items[0]).toEqual({name:'Demo A',strength:'',form:'Tablet',price:1250.5,sellPrice:undefined,barcode:'',discount:undefined,stock:40,reorderLevel:5,expiry:'2027-06',check:''});
   expect(Number.isNaN(items[1].price)).toBe(true);
   expect(items[1].stock).toBeUndefined();
  });

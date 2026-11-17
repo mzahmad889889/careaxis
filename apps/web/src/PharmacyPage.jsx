@@ -1,12 +1,17 @@
 import React,{useEffect,useMemo,useState} from 'react';
 import {IconButton,api,Icon,Dialog,Empty,PageHeader,Tabs,money,date,useCan} from './ui.jsx';
 import {t,plural} from './i18n.js';
+import {printReceipt} from './receipt.js';
 
 const FORMS=['Tablet','Capsule','Syrup','Suspension','Injection','Infusion','Cream','Ointment','Gel','Drops','Inhaler','Sachet','Suppository','Other'];
 const ADJUST_REASONS=['Physical count','New stock received','Damaged or expired removed','Returned to supplier','Correction'];
 const PAYMENT_METHODS=['Cash','Card','Bank transfer','Mobile wallet','Other'];
 const label=m=>[m.name,m.strength,m.form].filter(Boolean).join(' · ');
 const isLow=m=>m.active&&m.stock<=m.reorderLevel;
+/** Price charged at the counter: own sell price, or retail price + markup % (same rule as the server). */
+export const sellOf=(m,markup)=>m.sellPrice??Math.round(m.price*(100+(markup||0)))/100;
+// Scanners type the code then Enter; inside forms Enter must not submit, so it moves to the next field.
+const nextOnEnter=e=>{if(e.key==='Enter'){e.preventDefault();const f=e.currentTarget.form;const els=[...f.elements].filter(x=>!x.disabled&&x.type!=='hidden');els[els.indexOf(e.currentTarget)+1]?.focus();}};
 
 // --- CSV import -------------------------------------------------------------------------------
 /** Minimal RFC 4180 CSV parser: quoted fields, escaped quotes, CRLF and a leading BOM. */
@@ -24,7 +29,7 @@ export function parseCsv(text){
  if(field!==''||row.length){row.push(field);rows.push(row);}
  return rows.filter(r=>r.some(x=>x.trim()!==''));
 }
-const HEADERS={name:['name','medicine','medicine name','product','item','item name','product name'],strength:['strength','dose','potency'],form:['form','dosage form','type'],price:['price','unit price','sale price','price (rs)','mrp','t.price','trade price'],discount:['discount','discount %','disc','disc %','dis%','dis %','percent','%'],stock:['stock','quantity','qty','opening stock'],reorderLevel:['reorder level','reorder_level','reorderlevel','minimum stock','min stock'],expiry:['expiry','expiry month','expiry date','exp'],check:['check','note','review']};
+const HEADERS={sellPrice:['sell price','selling price','sale price (sell)','sp'],barcode:['barcode','bar code','ean','upc','code'],name:['name','medicine','medicine name','product','item','item name','product name'],strength:['strength','dose','potency'],form:['form','dosage form','type'],price:['price','unit price','sale price','price (rs)','mrp','t.price','trade price'],discount:['discount','discount %','disc','disc %','dis%','dis %','percent','%'],stock:['stock','quantity','qty','opening stock'],reorderLevel:['reorder level','reorder_level','reorderlevel','minimum stock','min stock'],expiry:['expiry','expiry month','expiry date','exp'],check:['check','note','review']};
 /** Maps CSV rows to medicine objects; returns the mapping problems separately. */
 export function mapCsv(rows){
  if(rows.length<2)return {items:[],problems:[t('The file needs a header row and at least one medicine.')]};
@@ -33,7 +38,7 @@ export function mapCsv(rows){
  const missing=['name','form','price','stock'].filter(k=>index[k]<0);
  if(missing.length)return {items:[],problems:[t('Missing columns: {columns}. Expected columns: name, strength, form, price, discount, stock, reorder level, expiry.',{columns:missing.join(', ')})]};
  const num=v=>{const tx=String(v??'').replace(/,/g,'').replace(/%$/,'').trim();return tx===''?undefined:Number(tx);};
- const items=rows.slice(1).map(r=>{const get=k=>index[k]>=0?(r[index[k]]??'').trim():'';return {name:get('name'),strength:get('strength'),form:get('form'),price:num(get('price')),discount:num(get('discount')),stock:num(get('stock')),reorderLevel:num(get('reorderLevel')),expiry:get('expiry'),check:get('check')};});
+ const items=rows.slice(1).map(r=>{const get=k=>index[k]>=0?(r[index[k]]??'').trim():'';return {name:get('name'),strength:get('strength'),form:get('form'),price:num(get('price')),sellPrice:num(get('sellPrice')),barcode:get('barcode'),discount:num(get('discount')),stock:num(get('stock')),reorderLevel:num(get('reorderLevel')),expiry:get('expiry'),check:get('check')};});
  return {items,problems:[]};
 }
 // What is sent to the server for one preview row (the review note stays in the browser).
@@ -108,12 +113,13 @@ function ImportDialog({onClose,onDone}){
 }
 
 // --- Stock ------------------------------------------------------------------------------------
-function MedicineForm({medicine,onClose,onSaved}){
+function MedicineForm({medicine,markup,onClose,onSaved}){
+ const [retail,setRetail]=useState(medicine?.price??'');
  const editing=!!medicine,[busy,setBusy]=useState(false),[dirty,setDirty]=useState(false),[error,setError]=useState('');
  const submit=async e=>{
   e.preventDefault();
   const f=Object.fromEntries(new FormData(e.currentTarget));
-  const body={name:f.name,strength:f.strength,form:f.form,price:Number(f.price),discount:f.discount===''?0:Number(f.discount),reorderLevel:f.reorderLevel===''?0:Number(f.reorderLevel),expiry:f.expiry};
+  const body={name:f.name,strength:f.strength,form:f.form,price:Number(f.price),sellPrice:f.sellPrice===''?null:Number(f.sellPrice),barcode:f.barcode.trim(),discount:f.discount===''?0:Number(f.discount),reorderLevel:f.reorderLevel===''?0:Number(f.reorderLevel),expiry:f.expiry};
   if(!editing)body.stock=Number(f.stock);
   setBusy(true);setError('');
   try{onSaved(editing?await api('medicines/'+medicine.id,body,'PATCH'):await api('medicines',body),editing?t('Medicine updated.'):t('Medicine added to stock.'));}
@@ -128,7 +134,11 @@ function MedicineForm({medicine,onClose,onSaved}){
    </div>
    <datalist id="medicine-forms">{FORMS.map(f=><option key={f} value={f}/>)}</datalist>
    <div className="form-row">
-    <label>{t('Price per unit (Rs.)')}<input name="price" type="number" step="0.01" min="0.01" max="1000000" defaultValue={medicine?.price} required/></label>
+    <label>{t('Retail price (Rs.)')}<input name="price" type="number" step="0.01" min="0.01" max="1000000" value={retail} onChange={e=>setRetail(e.target.value)} required/></label>
+    <label>{t('Sell price (Rs.)')} <span className="optional">{t('Optional')}</span><input name="sellPrice" type="number" step="0.01" min="0.01" max="1000000" defaultValue={medicine?.sellPrice??''} placeholder={Number(retail)>0?String(sellOf({price:Number(retail)},markup)):''}/><small className="hint">{t('Empty = retail price + {n}% markup',{n:markup})}</small></label>
+   </div>
+   <div className="form-row">
+    <label>{t('Barcode')} <span className="optional">{t('Optional')}</span><input name="barcode" maxLength={64} pattern="[A-Za-z0-9][A-Za-z0-9.\-]{2,63}" defaultValue={medicine?.barcode} onKeyDown={nextOnEnter} placeholder={t('Scan or type')} autoComplete="off"/></label>
     <label>{t('Discount %')} <span className="optional">{t('Optional')}</span><input name="discount" type="number" step="0.01" min="0" max="100" defaultValue={medicine?.discount||''} placeholder="0"/></label>
    </div>
    {!editing&&<label>{t('Opening stock')}<input name="stock" type="number" step="1" min="0" defaultValue="0" required/></label>}
@@ -176,11 +186,27 @@ function MovementsDialog({medicine,onClose}){
  </Dialog>;
 }
 
-function StockTab({medicines,onSaved,onImported,startImport,onImportClosed}){
+function PricingDialog({markup,onClose,onSaved}){
+ const [value,setValue]=useState(String(markup)),[reset,setReset]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const n=Number(value),ok=value!==''&&n>=0&&n<=500;
+ const submit=async e=>{e.preventDefault();setBusy(true);setError('');try{const r=await api('pharmacy/settings',{markup:n,resetCustom:reset},'PUT');onSaved(r,r.reset?t('Markup set to {n}%. {count} hand-set sell prices now follow it.',{n:r.markup,count:r.reset}):t('Markup set to {n}%.',{n:r.markup}));}catch(err){setError(err.message);}finally{setBusy(false);}};
+ return <Dialog title={t('Pricing')} description={t('Sell price = retail price + markup %, unless a medicine has its own sell price.')} onClose={onClose} busy={busy}>
+  <form className="form" onSubmit={submit}>
+   <label>{t('Markup %')}<input type="number" min="0" max="500" step="0.01" required value={value} onChange={e=>setValue(e.target.value)}/></label>
+   {ok&&<p className="hint">{t('Example: retail Rs. 100 sells for {price}.',{price:money(sellOf({price:100},n))})}</p>}
+   <label className="check-row"><input type="checkbox" checked={reset} onChange={e=>setReset(e.target.checked)}/>{t('Also replace sell prices set by hand')}</label>
+   {error&&<div className="error" role="alert">{error}</div>}
+   <div className="form-actions"><button type="button" className="secondary" onClick={onClose} disabled={busy}>{t('Cancel')}</button><button className="primary" disabled={busy||!ok}>{busy?t('Saving…'):t('Save')}</button></div>
+  </form>
+ </Dialog>;
+}
+
+function StockTab({medicines,markup,onMarkup,onSaved,onImported,startImport,onImportClosed}){
  const manage=useCan()('medicines.manage');
  const [query,setQuery]=useState(''),[filter,setFilter]=useState('all'),[editing,setEditing]=useState(null),[setting,setSetting]=useState(null),[history,setHistory]=useState(null),[importing,setImporting]=useState(!!startImport),[busyId,setBusyId]=useState(''),[error,setError]=useState('');
  const q=query.trim().toLowerCase();
- const shown=medicines.filter(m=>(filter==='all'?m.active:filter==='low'?isLow(m):!m.active)&&label(m).toLowerCase().includes(q));
+ const shown=medicines.filter(m=>(filter==='all'?m.active:filter==='low'?isLow(m):!m.active)&&(label(m).toLowerCase().includes(q)||(m.barcode&&m.barcode.toLowerCase()===q)));
+ const [pricing,setPricing]=useState(false);
  const low=medicines.filter(isLow).length;
  // Starter list from CareAxis: offered while this workspace is missing some of its medicines.
  const [starter,setStarter]=useState(null),[loadingStarter,setLoadingStarter]=useState(false);
@@ -188,25 +214,26 @@ function StockTab({medicines,onSaved,onImported,startImport,onImportClosed}){
  const loadStarter=async()=>{setLoadingStarter(true);setError('');try{const r=await api('medicines/starter/load',{});onImported(r.added);}catch(e){setError(e.message);}finally{setLoadingStarter(false);}};
  const toggle=async m=>{setBusyId(m.id);setError('');try{onSaved(await api('medicines/'+m.id,{active:!m.active},'PATCH'),m.active?t('{name} hidden from sales.',{name:m.name}):t('{name} available again.',{name:m.name}));}catch(e){setError(e.message);}finally{setBusyId('');}};
  return <>
-  {manage&&<div className="page-subactions"><button className="secondary" onClick={()=>setImporting(true)}><Icon name="upload" size={16}/>{t('Import CSV')}</button><button className="primary" onClick={()=>setEditing('new')}><Icon name="plus" size={16}/>{t('Add medicine')}</button></div>}
+  {manage&&<div className="page-subactions"><button className="secondary" onClick={()=>setPricing(true)}><Icon name="wallet" size={16}/>{t('Pricing: +{n}%',{n:markup})}</button><button className="secondary" onClick={()=>setImporting(true)}><Icon name="upload" size={16}/>{t('Import CSV')}</button><button className="primary" onClick={()=>setEditing('new')}><Icon name="plus" size={16}/>{t('Add medicine')}</button></div>}
   {error&&<div className="error" role="alert">{error}</div>}
   {manage&&starter?.missing>0&&<div className="callout starter-callout"><span><strong>{t('Starter medicine list available')}</strong> {t('{n} medicines with prices and discounts are ready to add. They start with stock 0; medicines you already have are not changed.',{n:starter.missing})}</span><button className="primary small" disabled={loadingStarter} onClick={loadStarter}>{loadingStarter?t('Adding…'):t('Add {n} medicines',{n:starter.missing})}</button></div>}
   <section className="card">
    <div className="toolbar">
-    <div className="search"><Icon name="search" size={16}/><input aria-label={t('Search medicines')} placeholder={t('Search by name, strength or form')} value={query} onChange={e=>setQuery(e.target.value)}/></div>
+    <div className="search"><Icon name="search" size={16}/><input aria-label={t('Search medicines')} placeholder={t('Search or scan a barcode')} value={query} onChange={e=>setQuery(e.target.value)}/></div>
     <div className="segmented" role="group" aria-label={t('Filter medicines')}>{[['all',t('In use')],['low',t('Low stock ({n})',{n:low})],['inactive',t('Inactive')]].map(([k,tx])=><button key={k} aria-pressed={filter===k} className={filter===k?'active':''} onClick={()=>setFilter(k)}>{tx}</button>)}</div>
    </div>
    {!medicines.length?<Empty icon="pill" title={t('No medicines yet')} detail={manage?t('Import your pharmacy’s medicine list from a CSV file, or add medicines one by one.'):t('The pharmacist adds medicines to stock.')} action={manage?t('Import CSV'):undefined} onAction={()=>setImporting(true)}/>
-   :<div className="tablewrap"><table className="table"><thead><tr><th>{t('Medicine')}</th><th>{t('Form')}</th><th className="num">{t('Price')}</th><th className="num">{t('Disc %')}</th><th className="num">{t('In stock')}</th><th className="num">{t('Reorder at')}</th><th>{t('Expiry')}</th><th><span className="sr-only">{t('Actions')}</span></th></tr></thead>
+   :<div className="tablewrap"><table className="table"><thead><tr><th>{t('Medicine')}</th><th>{t('Form')}</th><th className="num">{t('Retail price')}</th><th className="num">{t('Sell price')}</th><th className="num">{t('Disc %')}</th><th className="num">{t('In stock')}</th><th className="num">{t('Reorder at')}</th><th>{t('Expiry')}</th><th><span className="sr-only">{t('Actions')}</span></th></tr></thead>
     <tbody>{shown.map(m=><tr key={m.id} className={m.active?'':'inactive'}>
-     <td><strong>{m.name}</strong>{m.strength&&<span className="sub">{m.strength}</span>}</td>
-     <td>{t(m.form)}</td><td className="num">{money(m.price)}</td><td className="num">{m.discount?`${m.discount}%`:<span className="muted">—</span>}</td>
+     <td><strong>{m.name}</strong>{m.strength&&<span className="sub">{m.strength}</span>}{m.barcode&&<span className="sub mono">{m.barcode}</span>}</td>
+     <td>{t(m.form)}</td><td className="num">{money(m.price)}</td><td className="num"><strong>{money(sellOf(m,markup))}</strong>{m.sellPrice!=null&&<span className="sub">{t('Set by hand')}</span>}</td><td className="num">{m.discount?`${m.discount}%`:<span className="muted">—</span>}</td>
      <td className="num"><span className={isLow(m)?'stock-low':''}>{m.stock}</span>{isLow(m)&&<span className="badge badge-warning" style={{marginLeft:8}}>{t('Low')}</span>}</td>
      <td className="num muted">{m.reorderLevel||'—'}</td><td className="nowrap">{m.expiry||<span className="muted">—</span>}</td>
      <td className="row-actions">{manage&&<><IconButton icon="boxes" tone="primary" label={t('Set quantity of {name}',{name:m.name})} onClick={()=>setSetting(m)}/><IconButton icon="edit" label={t('Edit {name}',{name:m.name})} onClick={()=>setEditing(m)}/></>}<IconButton icon="clock" label={t('Stock history of {name}',{name:m.name})} onClick={()=>setHistory(m)}/>{manage&&(m.active?<IconButton icon="ban" tone="danger" label={t('Deactivate {name}',{name:m.name})} disabled={busyId===m.id} onClick={()=>toggle(m)}/>:<IconButton icon="restore" tone="primary" label={t('Reactivate {name}',{name:m.name})} disabled={busyId===m.id} onClick={()=>toggle(m)}/>)}</td>
     </tr>)}</tbody></table>{!shown.length&&<p className="table-empty">{t('No medicines in this view.')}</p>}</div>}
   </section>
-  {editing&&<MedicineForm medicine={editing==='new'?null:editing} onClose={()=>setEditing(null)} onSaved={(m,msg)=>{setEditing(null);onSaved(m,msg);}}/>}
+  {pricing&&<PricingDialog markup={markup} onClose={()=>setPricing(false)} onSaved={(v,msg)=>{setPricing(false);onMarkup(v,msg);}}/>}
+  {editing&&<MedicineForm markup={markup} medicine={editing==='new'?null:editing} onClose={()=>setEditing(null)} onSaved={(m,msg)=>{setEditing(null);onSaved(m,msg);}}/>}
   {setting&&<QuantityDialog medicine={setting} onClose={()=>setSetting(null)} onSaved={(m,msg)=>{setSetting(null);onSaved(m,msg);}}/>}
   {history&&<MovementsDialog medicine={history} onClose={()=>setHistory(null)}/>}
   {importing&&manage&&<ImportDialog onClose={()=>{setImporting(false);onImportClosed?.();}} onDone={onImported}/>}
@@ -214,14 +241,27 @@ function StockTab({medicines,onSaved,onImported,startImport,onImportClosed}){
 }
 
 // --- Sales ------------------------------------------------------------------------------------
-function SellTab({medicines,patients,onSold,presetPatient,suggestion,onSuggestionDone}){
+function SellTab({medicines,markup,organization,patients,onSold,presetPatient,suggestion,onSuggestionDone}){
  const available=medicines.filter(m=>m.active&&m.stock>0);
  const blank=()=>({key:Math.random(),medicineId:'',quantity:'1',discount:''});
  // From a doctor's suggestion: medicines that are in stock start as sale lines with the suggested quantity.
  const fromSuggestion=()=>{const ls=(suggestion?.medicines||[]).filter(m=>m.medicineId&&available.some(a=>a.id===m.medicineId)).map(m=>({key:Math.random(),medicineId:m.medicineId,quantity:String(m.quantity||1),discount:String(available.find(a=>a.id===m.medicineId)?.discount||0)}));return ls.length?ls:[blank()];};
  const [patientId,setPatientId]=useState(suggestion?.patientId||presetPatient||''),[lines,setLines]=useState(fromSuggestion),[method,setMethod]=useState('Cash'),[paid,setPaid]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[receipt,setReceipt]=useState(null);
  // Each line's discount starts at the medicine's default and can be changed. Amounts in paisa.
- const priced=lines.map(l=>{const m=medicines.find(x=>x.id===l.medicineId);const q=Number(l.quantity),d=l.discount===''?0:Number(l.discount);const okD=d>=0&&d<=100;return {...l,m,q,d,okD,line:m&&Number.isInteger(q)&&q>0&&okD?Math.round(Math.round(m.price*100)*q*(100-d)/100):0};});
+ const priced=lines.map(l=>{const m=medicines.find(x=>x.id===l.medicineId);const q=Number(l.quantity),d=l.discount===''?0:Number(l.discount);const okD=d>=0&&d<=100;return {...l,m,q,d,okD,unit:m?sellOf(m,markup):0,line:m&&Number.isInteger(q)&&q>0&&okD?Math.round(Math.round(sellOf(m,markup)*100)*q*(100-d)/100):0};});
+ // Barcode scanner: adds the medicine, or one more of it if it is already on the sale.
+ const [scan,setScan]=useState(''),[scanMsg,setScanMsg]=useState('');
+ const scanRef=React.useRef(null);
+ useEffect(()=>{scanRef.current?.focus();},[]);
+ const onScan=e=>{
+  e.preventDefault();const code=scan.trim();if(!code)return;
+  const m=medicines.find(x=>x.barcode&&x.barcode===code);
+  setScan('');
+  if(!m){setScanMsg(t('No medicine has barcode {code}. Add it to the medicine under Edit.',{code}));return;}
+  if(!m.active||m.stock<=0){setScanMsg(t('{name} is not available for sale (inactive or out of stock).',{name:m.name}));return;}
+  setScanMsg(t('Added {name}.',{name:m.name}));
+  setLines(ls=>{const hit=ls.find(l=>l.medicineId===m.id);if(hit)return ls.map(l=>l.key===hit.key?{...l,quantity:String((Number(l.quantity)||0)+1)}:l);const empty=ls.find(l=>!l.medicineId);const line={key:Math.random(),medicineId:m.id,quantity:'1',discount:m.discount?String(m.discount):''};return empty?ls.map(l=>l.key===empty.key?line:l):[...ls,line];});
+ };
  const totalPaisa=priced.reduce((s,l)=>s+l.line,0),total=totalPaisa/100;
  useEffect(()=>{setPaid(total?String(total):'');},[total]);
  const update=(key,changes)=>setLines(ls=>ls.map(l=>l.key===key?{...l,...changes}:l));
@@ -246,12 +286,14 @@ function SellTab({medicines,patients,onSold,presetPatient,suggestion,onSuggestio
  return <div className="grid-2-1">
   <form className="card form pad" onSubmit={submit}>
    <h2 className="card-title">{t('New sale')}</h2>
+   <div className="scan-box"><Icon name="search" size={16}/><input ref={scanRef} aria-label={t('Scan a barcode')} placeholder={t('Scan a barcode to add a medicine')} value={scan} onChange={e=>setScan(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')onScan(e);}} autoComplete="off" maxLength={64}/></div>
+   {scanMsg&&<p className="hint" role="status">{scanMsg}</p>}
    {suggestion&&<div className="callout suggestion-callout"><strong>{t('From the suggestion by {name}',{name:suggestion.createdByName})}</strong><ul className="plain">{suggestion.medicines.map(m=><li key={m.id}>{[m.name,m.strength].filter(Boolean).join(' ')}{m.quantity?` · ${t('Qty {n}',{n:m.quantity})}`:''}{m.instructions&&<span className="sub">{m.instructions}</span>}{(!m.medicineId||!available.some(a=>a.id===m.medicineId))&&<span className="badge badge-warning">{m.medicineId?t('Out of stock'):t('Not in stock list')}</span>}</li>)}</ul>{suggestion.note&&<p>{suggestion.note}</p>}</div>}
    <label>{t('Patient')} <span className="optional">{t('Optional — leave empty for a walk-in sale')}</span>
     <select value={patientId} disabled={!!suggestion} onChange={e=>setPatientId(e.target.value)}><option value="">{t('Walk-in customer')}</option>{patients.map(p=><option key={p.id} value={p.id}>{p.name} · {p.mrn}</option>)}</select></label>
    <div className="tablewrap"><table className="table compact sale-lines"><thead><tr><th>{t('Medicine')}</th><th className="num">{t('Qty')}</th><th className="num">{t('Disc %')}</th><th className="num">{t('Amount')}</th><th><span className="sr-only">{t('Remove')}</span></th></tr></thead>
     <tbody>{priced.map((l,i)=><tr key={l.key}>
-     <td><select aria-label={t('Medicine {n}',{n:i+1})} value={l.medicineId} required onChange={e=>{const m=medicines.find(x=>x.id===e.target.value);update(l.key,{medicineId:e.target.value,discount:m?.discount?String(m.discount):''});}}><option value="" disabled>{t('Choose medicine')}</option>{available.filter(m=>m.id===l.medicineId||!lines.some(x=>x.medicineId===m.id)).map(m=><option key={m.id} value={m.id}>{label(m)} — {money(m.price)} ({t('{n} left',{n:m.stock})})</option>)}</select>
+     <td><select aria-label={t('Medicine {n}',{n:i+1})} value={l.medicineId} required onChange={e=>{const m=medicines.find(x=>x.id===e.target.value);update(l.key,{medicineId:e.target.value,discount:m?.discount?String(m.discount):''});}}><option value="" disabled>{t('Choose medicine')}</option>{available.filter(m=>m.id===l.medicineId||!lines.some(x=>x.medicineId===m.id)).map(m=><option key={m.id} value={m.id}>{label(m)} — {money(sellOf(m,markup))} ({t('{n} left',{n:m.stock})})</option>)}</select>
       {l.m&&l.q>l.m.stock&&<span className="field-error">{t('Only {n} in stock',{n:l.m.stock})}</span>}</td>
      <td className="num"><input aria-label={t('Quantity {n}',{n:i+1})} className="qty" type="number" min="1" step="1" required value={l.quantity} onChange={e=>update(l.key,{quantity:e.target.value})}/></td>
      <td className="num"><input aria-label={t('Discount {n}',{n:i+1})} className="qty" type="number" min="0" max="100" step="0.01" placeholder="0" value={l.discount} onChange={e=>update(l.key,{discount:e.target.value})}/></td>
@@ -269,7 +311,7 @@ function SellTab({medicines,patients,onSold,presetPatient,suggestion,onSuggestio
    <div className="form-actions"><button className="primary" disabled={busy||!total||problems.length>0||Number(paid)>total}>{busy?t('Saving…'):t('Complete sale')}</button></div>
   </form>
   <aside className="card pad" aria-live="polite">
-   <h2 className="card-title">{t('Last sale')}</h2>
+   <div className="card-head-inline"><h2 className="card-title">{t('Last sale')}</h2>{receipt&&<button type="button" className="secondary small" onClick={()=>printReceipt({organization,sale:receipt.sale,payment:receipt.payment})}><Icon name="print" size={15}/>{t('Print receipt')}</button>}</div>
    {!receipt?<p className="muted">{t('The receipt summary appears here after a sale.')}</p>:<div className="receipt">
     <p><strong>{receipt.sale.number}</strong> · {date(receipt.sale.createdAt)}</p>
     <p className="muted">{receipt.sale.patientName||t('Walk-in customer')}</p>
@@ -281,27 +323,28 @@ function SellTab({medicines,patients,onSold,presetPatient,suggestion,onSuggestio
  </div>;
 }
 
-function SalesTab({refreshKey}){
+function SalesTab({refreshKey,organization}){
  const [sales,setSales]=useState(null),[error,setError]=useState('');
  useEffect(()=>{api('pharmacy/sales').then(setSales).catch(e=>setError(e.message));},[refreshKey]);
  return <section className="card">
   {error&&<div className="error" role="alert">{error}</div>}
   {!sales?<p className="muted pad" role="status">{t('Loading sales…')}</p>:!sales.length?<Empty icon="cart" title={t('No sales yet')} detail={t('Completed sales appear here.')}/>
-  :<div className="tablewrap"><table className="table"><thead><tr><th>{t('Sale')}</th><th>{t('Date')}</th><th>{t('Customer')}</th><th>{t('Items')}</th><th className="num">{t('Total')}</th><th>{t('By')}</th></tr></thead>
-   <tbody>{sales.map(s=><tr key={s.id}><td><strong className="mono">{s.number}</strong></td><td className="nowrap">{date(s.createdAt)}</td><td>{s.patientName||<span className="muted">{t('Walk-in')}</span>}</td><td>{s.items.map(i=>`${i.quantity} × ${i.name}`).join(', ')}</td><td className="num">{money(s.total)}</td><td className="muted">{s.actor}</td></tr>)}</tbody></table></div>}
+  :<div className="tablewrap"><table className="table"><thead><tr><th>{t('Sale')}</th><th>{t('Date')}</th><th>{t('Customer')}</th><th>{t('Items')}</th><th className="num">{t('Total')}</th><th>{t('By')}</th><th><span className="sr-only">{t('Actions')}</span></th></tr></thead>
+   <tbody>{sales.map(s=><tr key={s.id}><td><strong className="mono">{s.number}</strong></td><td className="nowrap">{date(s.createdAt)}</td><td>{s.patientName||<span className="muted">{t('Walk-in')}</span>}</td><td>{s.items.map(i=>`${i.quantity} × ${i.name}`).join(', ')}</td><td className="num">{money(s.total)}</td><td className="muted">{s.actor}</td><td className="row-actions"><IconButton icon="print" label={t('Print receipt {number}',{number:s.number})} onClick={()=>printReceipt({organization,sale:s,payment:null})}/></td></tr>)}</tbody></table></div>}
  </section>;
 }
 
-export default function PharmacyPage({medicines,patients,onMedicineSaved,onReload,notify,tab:routeTab='stock',onTab,presetPatient,suggestion,onSuggestionDone}){
- const can=useCan(),[salesKey,setSalesKey]=useState(0);
+export default function PharmacyPage({medicines,patients,organization,onMedicineSaved,onReload,notify,tab:routeTab='stock',onTab,presetPatient,suggestion,onSuggestionDone}){
+ const can=useCan(),[salesKey,setSalesKey]=useState(0),[markup,setMarkup]=useState(10);
+ useEffect(()=>{api('pharmacy/settings').then(s=>setMarkup(s.markup)).catch(()=>{});},[]);
  const tabs=[can('medicines.view')&&['stock','Stock'],can('sales.create')&&['sell','Sell'],can('sales.view')&&['sales','Sales history']].filter(Boolean);
  const wanted=routeTab==='import'?'stock':routeTab,tab=tabs.some(([k])=>k===wanted)?wanted:tabs[0]?.[0],setTab=onTab;
  const low=useMemo(()=>medicines.filter(isLow).length,[medicines]);
  return <>
   <PageHeader title={t('Pharmacy')} description={t('{n} medicines in use',{n:medicines.filter(m=>m.active).length})+(low?' · '+t('{n} at or below reorder level',{n:low}):'')}/>
   <Tabs label={t('Pharmacy sections')} value={tab} onChange={setTab} tabs={tabs.map(([k,l])=>[k,t(l)])}/>
-  {tab==='stock'&&<StockTab key={routeTab} startImport={routeTab==='import'} onImportClosed={()=>onTab('stock')} medicines={medicines} onSaved={onMedicineSaved} onImported={n=>{onReload();if(n)notify(plural(n,'{n} medicine imported.','{n} medicines imported.'));}}/>}
-  {tab==='sell'&&<SellTab key={suggestion?.id||presetPatient||'sell'} presetPatient={presetPatient} suggestion={suggestion} onSuggestionDone={onSuggestionDone} medicines={medicines} patients={patients} onSold={msg=>{onReload();setSalesKey(k=>k+1);notify(msg);}}/>}
-  {tab==='sales'&&<SalesTab refreshKey={salesKey}/>}
+  {tab==='stock'&&<StockTab markup={markup} onMarkup={(v,msg)=>{setMarkup(v.markup);if(v.reset)onReload();notify(msg);}} key={routeTab} startImport={routeTab==='import'} onImportClosed={()=>onTab('stock')} medicines={medicines} onSaved={onMedicineSaved} onImported={n=>{onReload();if(n)notify(plural(n,'{n} medicine imported.','{n} medicines imported.'));}}/>}
+  {tab==='sell'&&<SellTab markup={markup} organization={organization} key={suggestion?.id||presetPatient||'sell'} presetPatient={presetPatient} suggestion={suggestion} onSuggestionDone={onSuggestionDone} medicines={medicines} patients={patients} onSold={msg=>{onReload();setSalesKey(k=>k+1);notify(msg);}}/>}
+  {tab==='sales'&&<SalesTab organization={organization} refreshKey={salesKey}/>}
  </>;
 }

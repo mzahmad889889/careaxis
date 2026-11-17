@@ -815,3 +815,7 @@ textarea{width:100%;resize:vertical}
 .row-actions{white-space:nowrap}
 .row-actions .icon-btn+.icon-btn,.row-actions .ghost+.icon-btn{margin-inline-start:2px}
 @media (prefers-reduced-motion:reduce){.icon-btn,.icon-btn[data-tip]::after{transition:none}}
+.scan-box{position:relative}
+.scan-box>svg{position:absolute;inset-inline-start:10px;top:50%;transform:translateY(-50%);color:var(--subtle);pointer-events:none}
+.scan-box input{width:100%;padding-inline-start:34px;border:2px dashed var(--primary-line);background:var(--primary-soft)}
+.scan-box input:focus{border-style:solid}

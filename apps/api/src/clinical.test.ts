@@ -30,6 +30,7 @@ beforeEach(async()=>{
  lab=await staff('lab','Example Lab');ph=await staff('pharmacy','Example Pharmacist');rec=await staff('reception','Example Reception');
  await owner.post('catalog',{code:'demo-test',name:'Demo Test',department:'Demo',sample:'Demo sample',price:100,tat:'1 hour'});
  medicine=(await owner.post('medicines',{name:'Demo Medicine',form:'Tablet',price:5,stock:20,reorderLevel:5})).body;
+ await owner.put('pharmacy/settings',{markup:0});
  mine=(await rec.api.post('patients',{name:'Example Mine',sex:'Male',ageYears:40,doctorId:doc.user.doctorId})).body;
  theirs=(await rec.api.post('patients',{name:'Example Theirs',sex:'Female',ageYears:41,doctorId:other.user.doctorId})).body;
 });

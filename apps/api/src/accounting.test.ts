@@ -10,7 +10,7 @@ async function signIn(tenant:string){
  const c=(await request(a).post('/api/login').send({email:`admin@${tenant}.test`,password:'Testing-password-123'})).headers['set-cookie'];
  return {a,c};
 }
-const call=(method:'get'|'post',path:string,body?:object,a=app,c=cookie)=>{const r=(request(a) as any)[method]('/api/'+path).set('Cookie',c);return body?r.send(body):r;};
+const call=(method:'get'|'post'|'put',path:string,body?:object,a=app,c=cookie)=>{const r=(request(a) as any)[method]('/api/'+path).set('Cookie',c);return body?r.send(body):r;};
 const today=new Date().toISOString().slice(0,10);
 
 async function labOrder(){
@@ -23,7 +23,8 @@ async function pharmacySale(){
  return (await call('post','pharmacy/sales',{items:[{medicineId:m.id,quantity:2}]})).body;
 }
 
-beforeEach(async()=>{store=new MemoryStore();({a:app,c:cookie}=await signIn('lab-a'));});
+// Sales here are priced at the retail price (markup 0%); markup has its own tests.
+beforeEach(async()=>{store=new MemoryStore();({a:app,c:cookie}=await signIn('lab-a'));await call('put','pharmacy/settings',{markup:0});});
 
 describe('payments',()=>{
  it('records payments against lab orders and pharmacy sales, never above the amount due',async()=>{

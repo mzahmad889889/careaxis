@@ -24,6 +24,12 @@ function parseDiscount(v:unknown,label:string){
  if(typeof v!=='number'||!Number.isFinite(v)||v<0||v>100||Math.abs(v*100-Math.round(v*100))>1e-6)fail(`${label} must be a percent from 0 to 100 with at most 2 decimals.`);
  return v;
 }
+/**
+ * Sell price used at the counter: the medicine's own sell price when set, otherwise its retail price
+ * plus the workspace markup %, rounded to paisa.
+ */
+export const sellPriceOf=(m:{price:number;sellPrice?:number|null},markup:number)=>m.sellPrice??Math.round(m.price*(100+markup))/100;
+const BARCODE=/^[A-Za-z0-9][A-Za-z0-9.\-]{2,63}$/;
 const wholeNumber=(label:string,max:number,optional=false)=>(v:unknown)=>{
  if(optional&&(v===undefined||v===null||v===''))return 0;
  if(typeof v!=='number'||!Number.isInteger(v)||v<0||v>max)fail(`${label} must be a whole number from 0 to ${max.toLocaleString('en-US')}.`);
@@ -39,18 +45,22 @@ const validators={
  expiry:(v:unknown)=>{if(v===undefined||v===null||v==='')return '';if(typeof v!=='string'||!/^\d{4}-(0[1-9]|1[0-2])$/.test(v))fail('Expiry must be a month in the form YYYY-MM.');return v;},
  // Default discount given at sale, in percent. Staff can change it on each sale line.
  discount:(v:unknown)=>parseDiscount(v,'Discount'),
+ // Empty sell price means "retail price + markup".
+ sellPrice:(v:unknown)=>{if(v===undefined||v===null||v==='')return null;if(typeof v!=='number'||!Number.isFinite(v)||v<=0||v>MAX_PRICE||Math.abs(v*100-Math.round(v*100))>1e-6)fail('Sell price must be more than 0 and up to 1,000,000 rupees, with at most 2 decimals.');return v;},
+ // Barcode printed on the pack, read by a scanner. Letters, numbers, dots and dashes.
+ barcode:(v:unknown)=>{if(v===undefined||v===null||v==='')return '';if(typeof v!=='string'||!BARCODE.test(v.trim()))fail('Barcode must be 3–64 letters, numbers, dots or dashes.');return v.trim();},
  active:(v:unknown)=>{if(typeof v!=='boolean')fail('Active must be true or false.');return v;},
 };
 type Field=keyof typeof validators;
-const CREATE:Field[]=['name','strength','form','price','discount','stock','reorderLevel','expiry'];
-const EDIT:Field[]=['name','strength','form','price','discount','reorderLevel','expiry','active'];
+const CREATE:Field[]=['name','strength','form','price','sellPrice','discount','barcode','stock','reorderLevel','expiry'];
+const EDIT:Field[]=['name','strength','form','price','sellPrice','discount','barcode','reorderLevel','expiry','active'];
 const key=(m:{name:string;strength:string;form:string})=>[m.name,m.strength,m.form].map(x=>x.trim().toLowerCase().replace(/\s+/g,' ')).join('|');
 
 function parseMedicine(body:any){
  if(!body||typeof body!=='object')fail('Send the medicine details.');
  const unknown=Object.keys(body).filter(k=>!(CREATE as string[]).includes(k)&&body[k]!==undefined);
  if(unknown.length)fail(`Unknown fields: ${unknown.join(', ')}.`);
- return Object.fromEntries(CREATE.map(k=>[k,validators[k](body[k])])) as {name:string;strength:string;form:string;price:number;discount:number;stock:number;reorderLevel:number;expiry:string};
+ return Object.fromEntries(CREATE.map(k=>[k,validators[k](body[k])])) as {name:string;strength:string;form:string;price:number;sellPrice:number|null;discount:number;barcode:string;stock:number;reorderLevel:number;expiry:string};
 }
 
 export function registerPharmacy(app:Express,store:Store,tenant:string,actorOf:()=>string,notifier?:Notifier){
@@ -70,6 +80,28 @@ export function registerPharmacy(app:Express,store:Store,tenant:string,actorOf:(
   return record;
  };
 
+ // Pharmacy settings for this workspace. Markup is added to the retail price when no sell price is set.
+ const DEFAULT_MARKUP=10;
+ const settings=async()=>({markup:DEFAULT_MARKUP,...((await store.list('pharmacySettings',tenant)).find(s=>s.id==='settings')?.value||{})});
+ app.get('/api/pharmacy/settings',async(_req,res)=>{res.json(await settings());});
+ app.put('/api/pharmacy/settings',async(req,res)=>{
+  const markup=req.body?.markup;
+  if(typeof markup!=='number'||!Number.isFinite(markup)||markup<0||markup>500||Math.abs(markup*100-Math.round(markup*100))>1e-6)fail('Markup must be a percent from 0 to 500 with at most 2 decimals.');
+  const value={markup},existing=(await store.list('pharmacySettings',tenant)).find(s=>s.id==='settings');
+  if(existing)await store.update('pharmacySettings',tenant,'settings',{value,updatedAt:new Date().toISOString(),updatedBy:actorOf()});
+  else await store.add('pharmacySettings',tenant,{id:'settings',value,updatedAt:new Date().toISOString(),updatedBy:actorOf()});
+  // Optionally make every medicine follow the markup again (clears hand-set sell prices).
+  let reset=0;
+  if(req.body?.resetCustom===true)for(const m of await medicines())if(m.sellPrice!=null){await store.update('medicines',tenant,m.id,{sellPrice:null,updatedAt:new Date().toISOString(),updatedBy:actorOf()});reset++;}
+  res.json({...value,reset});
+ });
+ const barcodeTaken=async(code:string,exceptId?:string)=>!!code&&(await medicines()).some(m=>m.barcode===code&&m.id!==exceptId);
+ app.get('/api/medicines/barcode/:code',async(req,res)=>{
+  const m=(await medicines()).find(x=>x.barcode&&x.barcode===String(req.params.code).trim());
+  if(!m)fail('No medicine has this barcode.',404);
+  res.json(m);
+ });
+
  app.get('/api/medicines',async(_req,res)=>{const actor=actorOf();res.json((await medicines()).sort((a,b)=>String(a.name).localeCompare(String(b.name))||String(a.strength).localeCompare(String(b.strength))));});
 
  // Starter medicine list published by the platform owner: how many this workspace does not have yet.
@@ -83,6 +115,7 @@ export function registerPharmacy(app:Express,store:Store,tenant:string,actorOf:(
  app.post('/api/medicines',async(req,res)=>{const actor=actorOf();
   const m=parseMedicine(req.body);
   if((await medicines()).some(x=>key(x as any)===key(m)))fail('This medicine (same name, strength and form) is already in stock. Edit its quantity instead.',409);
+  if(await barcodeTaken(m.barcode))fail('Another medicine already has this barcode.',409);
   res.status(201).json(await create(m));
  });
 
@@ -98,10 +131,11 @@ export function registerPharmacy(app:Express,store:Store,tenant:string,actorOf:(
   for(const [i,row] of rows.entries()){
    let m;try{m=parseMedicine(row);}catch(e:any){errors.push({row:i+1,error:e.message});continue;}
    const found=byKey.get(key(m));
+   if(m.barcode&&await barcodeTaken(m.barcode,found?.id)){errors.push({row:i+1,error:'Another medicine already has this barcode.'});continue;}
    if(!found){const record=await create(m);byKey.set(key(m),record);created.push(record);continue;}
    if(mode==='skip'){skipped.push({row:i+1,name:m.name});continue;}
    try{
-    const r=await addStock(found.id,m.stock,{price:m.price,discount:m.discount},'Imported');
+    const r=await addStock(found.id,m.stock,{price:m.price,discount:m.discount,...(m.sellPrice!=null?{sellPrice:m.sellPrice}:{}),...(m.barcode?{barcode:m.barcode}:{})},'Imported');
     byKey.set(key(m),r);updated.push(r);
    }catch(e:any){errors.push({row:i+1,error:e.message});}
   }
@@ -119,6 +153,7 @@ export function registerPharmacy(app:Express,store:Store,tenant:string,actorOf:(
   const m=await findMedicine(String(req.params.id));
   const next={...m,...values} as any;
   if((await medicines()).some(x=>x.id!==m.id&&key(x as any)===key(next)))fail('Another medicine already has this name, strength and form.',409);
+  if('barcode' in values&&await barcodeTaken(values.barcode as string,m.id))fail('Another medicine already has this barcode.',409);
   res.json(await store.update('medicines',tenant,m.id,{...values,updatedAt:new Date().toISOString(),updatedBy:actor}));
  });
 
@@ -198,9 +233,11 @@ export function registerPharmacy(app:Express,store:Store,tenant:string,actorOf:(
    // Each line uses the discount sent with it, or the medicine's default discount.
    for(const item of items){const r=await takeStock(item.medicineId,item.quantity);taken.push({before:r!.before,quantity:item.quantity,discount:item.discount??r!.before.discount??0});}
   }catch(e){for(const t of taken)await putBack(t.before.id,t.quantity);throw e;}
-  const id=randomUUID(),at=new Date().toISOString();
-  const linePaisa=(t:{before:Data;quantity:number;discount:number})=>Math.round(toPaisa(t.before.price)*t.quantity*(100-t.discount)/100);
-  const lines=taken.map(t=>({medicineId:t.before.id,name:t.before.name,strength:t.before.strength,form:t.before.form,unitPrice:toRupees(toPaisa(t.before.price)),quantity:t.quantity,discount:t.discount,lineTotal:toRupees(linePaisa(t))}));
+  const id=randomUUID(),at=new Date().toISOString(),{markup}=await settings();
+  // Sold at the sell price (own price, or retail + markup), then the line discount.
+  const unit=(t:{before:Data})=>toPaisa(sellPriceOf(t.before as any,markup));
+  const linePaisa=(t:{before:Data;quantity:number;discount:number})=>Math.round(unit(t)*t.quantity*(100-t.discount)/100);
+  const lines=taken.map(t=>({medicineId:t.before.id,name:t.before.name,strength:t.before.strength,form:t.before.form,retailPrice:t.before.price,unitPrice:toRupees(unit(t)),quantity:t.quantity,discount:t.discount,lineTotal:toRupees(linePaisa(t))}));
   const sale={id,number:'RX-'+id.slice(0,8).toUpperCase(),patientId:patient?.id??null,patientName:patient?.name??null,items:lines,total:toRupees(taken.reduce((s,t)=>s+linePaisa(t),0)),createdAt:at,actor};
   try{await store.add('pharmacySales',tenant,sale);}
   catch(e){for(const t of taken)await putBack(t.before.id,t.quantity);throw e;}

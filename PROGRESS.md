@@ -113,6 +113,12 @@ Implemented as described in the README. Known limits:
 - Verification: 18 files, 121 tests passed (new: owner-only publishing, seeding with stock 0, load once without changing existing medicines, removal). Browser (demo, local): published 580 medicines; a new sign-up started with 580 at stock 0; an older clinic added the 580 from the Pharmacy button.
 - Known limit: medicines start at stock 0, so they show as low stock until each clinic sets its quantities.
 
+## Sell price, barcode scanning and thermal receipts (17 November 2026)
+
+- Medicines gain sellPrice (null = retail + markup) and barcode (unique per workspace); pharmacy settings hold the markup (default 10%, 0–500). Sales price at the sell price on the server and keep retailPrice on each line. Starter lists carry barcodes.
+- Verification: 18 files, 123 tests passed (new: markup and hand-set sell price, markup validation and reset, barcode lookup and uniqueness). Older pharmacy, accounting and clinical tests now set markup 0% explicitly because they test discounts and accounting rather than markup. Browser (demo, local): stock shows retail and sell price and barcodes; scanning added one line, a second scan raised the quantity to 2, an unknown code showed a message; sale total matched the server (Rs. 1,073.11); the receipt rendered at 80 mm.
+- Known limits: printing goes through the browser print dialog (choose the thermal printer once; most browsers remember it); no direct ESC/POS driver or automatic cash-drawer kick; camera scanning is not included.
+
 ## Remaining / roadmap
 
 - Rejection reporting, label-printer templates, configurable organization/report identity and analyzer integrations.
