@@ -13,7 +13,7 @@ import SuggestionsPage from './SuggestionsPage.jsx';
 import NotificationBell from './NotificationBell.jsx';
 import SignupPage from './SignupPage.jsx';
 import SettingsPage from './SettingsPage.jsx';
-import {SubscriptionsPage,PlatformSettingsPage} from './PlatformPages.jsx';
+import SuperAdminApp from './SuperAdminApp.jsx';
 import GlobalSearch from './GlobalSearch.jsx';
 import Landing from './Landing.jsx';
 import {t,getLang,applyLang,getTheme,applyTheme} from './i18n.js';
@@ -28,7 +28,6 @@ const NAV=[
  {label:'Pharmacy',icon:'pill',items:[['pharmacy/stock','Medicine stock','medicines.view'],['pharmacy/sell','Sell medicines','sales.create'],['pharmacy/suggested','Suggested medicines',['suggestions.view','sales.create']],['pharmacy/sales','Sales history','sales.view'],['pharmacy/import','Import medicines','medicines.manage']]},
  {label:'Accounting',icon:'wallet',items:[['accounting/summary','Summary','accounting.view'],['accounting/payments','Payments','payments.view'],['accounting/expenses','Expenses','expenses.manage']]},
  {label:'Administration',icon:'shield',items:[['admin/users','Users','users.manage'],['admin/users/new','Add user','users.manage']]},
- {label:'Platform',icon:'wallet',items:[['platform/clinics','Clinics and subscriptions','platform'],['platform/settings','Plans and sign-up','platform']]},
  {route:'settings',label:'Settings',icon:'settings'},
 ];
 const ROUTES=NAV.flatMap(n=>n.items?n.items.map(([r])=>r):[n.route]);
@@ -170,8 +169,10 @@ export default function App(){
  const [route,setRoute]=useState(readRoute),[patients,setPatients]=useState([]),[orders,setOrders]=useState([]),[catalog,setCatalog]=useState([]),[doctors,setDoctors]=useState([]),[medicines,setMedicines]=useState([]);
  const [error,setError]=useState(''),[loading,setLoading]=useState(false),[orderForm,setOrderForm]=useState(null),[search,setSearch]=useState(''),[filter,setFilter]=useState('All'),[doctorFilter,setDoctorFilter]=useState(''),[showArchived,setShowArchived]=useState(false);
  const [detail,setDetail]=useState(null),[detailTab,setDetailTab]=useState(null),[assigning,setAssigning]=useState(null),[removing,setRemoving]=useState(null),[salePatient,setSalePatient]=useState(''),[changingPassword,setChangingPassword]=useState(false),[saleSuggestion,setSaleSuggestion]=useState(null),[lang,setLang]=useState(getLang()),[theme,setTheme]=useState(getTheme()),[suggestKey,setSuggestKey]=useState(0),[toast,setToast]=useState(''),[mobile,setMobile]=useState(false);
- // "platform" pages are for the server owner, who manages every workspace's subscription.
- const can=useCallback(cap=>cap==='platform'?!!me?.platformAdmin:!!me?.capabilities?.includes(cap),[me]);
+ const can=useCallback(cap=>!!me?.capabilities?.includes(cap),[me]);
+ // The super admin console has its own link (#superadmin) and sign-in, separate from clinic accounts.
+ const [superView,setSuperView]=useState(()=>window.location.hash==='#superadmin');
+ useEffect(()=>{const fn=()=>setSuperView(window.location.hash==='#superadmin');window.addEventListener('hashchange',fn);window.addEventListener('popstate',fn);return()=>{window.removeEventListener('hashchange',fn);window.removeEventListener('popstate',fn);};},[]);
  const [publicView,setPublicView]=useState(readPublicView);
  // Signed-out navigation keeps browser history, so Back returns to the home page.
  const showPublic=view=>{setPublicView(view);if(window.location.hash!=='#'+view)history.pushState(null,'','#'+view);window.scrollTo(0,0);};
@@ -208,6 +209,7 @@ export default function App(){
  const upsert=setter=>item=>setter(list=>list.some(x=>x.id===item.id)?list.map(x=>x.id===item.id?item:x):[...list,item]);
  const reloadDoctors=()=>{if(can('doctors.view'))api('doctors').then(setDoctors).catch(()=>{});};
 
+ if(superView)return <SuperAdminApp lang={lang} onLang={changeLang} theme={theme} onTheme={cycleTheme} LangToggle={LangToggle}/>;
  if(boot)return <div className="boot-screen" role="status"><span className="logo" aria-hidden="true">+</span><p>{t('Loading CareAxis…')}</p></div>;
  const reloadMe=async()=>setMe(await api('me'));
  const enterApp=async()=>{history.replaceState(null,'','#overview');setRoute('overview');setError('');await reloadMe();};
@@ -358,8 +360,6 @@ export default function App(){
     {allowed&&section==='pharmacy'&&route!=='pharmacy/suggested'&&<PharmacyPage organization={workspaceName} tab={sub} suggestion={saleSuggestion} onSuggestionDone={()=>{setSaleSuggestion(null);setSuggestKey(k=>k+1);}} onTab={tx=>go('pharmacy/'+tx)} presetPatient={salePatient} medicines={medicines} patients={activePatients} notify={notify} onReload={refresh} onMedicineSaved={(m,msg)=>{upsert(setMedicines)(m);notify(msg);}}/>}
     {allowed&&section==='accounting'&&<AccountingPage tab={sub} onTab={tx=>go('accounting/'+tx)} notify={notify}/>}
     {allowed&&route==='settings'&&<SettingsPage me={me} onMeChanged={reloadMe} notify={notify}/>}
-    {allowed&&route==='platform/clinics'&&<SubscriptionsPage notify={notify}/>}
-    {allowed&&route==='platform/settings'&&<PlatformSettingsPage notify={notify}/>}
     {allowed&&section==='admin'&&<UsersPage key={route} ownerEmail={me.owner?me.email:''} notify={notify} onDoctorsChanged={reloadDoctors} startAdding={route==='admin/users/new'} onAddClosed={()=>go('admin/users',true)}/>}
     </>}
    </main>

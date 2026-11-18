@@ -119,6 +119,15 @@ Implemented as described in the README. Known limits:
 - Verification: 18 files, 123 tests passed (new: markup and hand-set sell price, markup validation and reset, barcode lookup and uniqueness). Older pharmacy, accounting and clinical tests now set markup 0% explicitly because they test discounts and accounting rather than markup. Browser (demo, local): stock shows retail and sell price and barcodes; scanning added one line, a second scan raised the quantity to 2, an unknown code showed a message; sale total matched the server (Rs. 1,073.11); the receipt rendered at 80 mm.
 - Known limits: printing goes through the browser print dialog (choose the thermal printer once; most browsers remember it); no direct ESC/POS driver or automatic cash-drawer kick; camera scanning is not included.
 
+## Super admin console and automatic starter list (18 November 2026)
+
+- Super admin console on its own link (`/#superadmin`) with two-step sign-in: owner email and password, then a TOTP code (RFC 6238, SHA-1, 30 s, ±1 step, replay refused, set up on first sign-in; only one set-up can finish). Separate in-memory session (2 h, cookie `careaxis_sa` limited to `/api/superadmin`), cross-site writes refused, 5 failures per address per 15 minutes. Recovery with `SUPERADMIN_RESET_2FA=true`.
+- Manages every clinic (suspend/lift with reason, payments), every user (disable, new password; password hashes never returned), plans/sign-up and the starter list. The Platform pages were removed from the clinic app; clinic sessions get 401 on the console API.
+- Built-in starter list (580 medicines generated from the supplied invoices, prices and discount only) loads automatically into new clinics and once into any empty pharmacy; a marker record stops double loading, also for simultaneous first visits.
+- Suspended clinics: sign-in refused with 403 and existing sessions removed. Sign-in time is recorded as lastLoginAt.
+- Verification: 18 files, 127 tests passed (new: automatic starter load, console sign-in with wrong/reused codes and throttling, clinic cookie refused, single set-up, user and clinic management, suspension). tsc clean; build passed. Browser (demo, local): authenticator set-up and sign-in, Overview, Clinics and All users tabs; a new sign-up got 580 medicines at stock 0; the empty main workspace filled on first visit.
+- Security review (focused): fixed a set-up race where a second set-up started within 5 minutes could replace a saved authenticator. Known limits: the console uses the same password as the main workspace owner (the authenticator code is the second factor); if `SUPERADMIN_RESET_2FA=true` is left set, the authenticator is removed on every restart; sessions are in memory and end on restart; behind a proxy, `TRUST_PROXY` must be set or all visitors share one attempt limit.
+
 ## Remaining / roadmap
 
 - Rejection reporting, label-printer templates, configurable organization/report identity and analyzer integrations.

@@ -12,10 +12,11 @@ import { registerUsers,verifyPassword,hashPassword,validPassword,sessionUserOf }
 import { createNotifier,registerNotifications } from './notifications.js';
 import { registerClinical,pendingSuggestion,completeSuggestion } from './clinical.js';
 import { CAPABILITIES,ROLE_LABELS,can,currentActor,currentUser,currentTenant,requiredCapability,runAs,type SessionUser } from './access.js';
-import { PLATFORM,findAccount,emailInUse,registerSignup,registerOrganization,subscriptionState } from './platform.js';
+import { PLATFORM,findAccount,emailInUse,registerSignup,registerOrganization,subscriptionState,setBuiltInStarter } from './platform.js';
+import { registerSuperAdmin } from './superadmin.js';
 function fail(message:string,status=400):never{throw Object.assign(new Error(message),{status});}
 const fail409=(message:string):never=>fail(message,409);
-type Config={email:string;password:string;tenant:string;demo?:boolean;organizationName?:string;trustProxy?:number};
+type Config={email:string;password:string;tenant:string;demo?:boolean;organizationName?:string;trustProxy?:number;resetSuperAdmin2fa?:boolean;builtInStarter?:boolean};
 const SESSION_MS=28_800_000;
 // Requests an expired workspace can still make.
 const SUBSCRIPTION_OPEN=new Set(['GET /api/me','PATCH /api/me','POST /api/me/password','POST /api/logout','GET /api/organization','GET /api/organization/logo','POST /api/subscription/payment']);
@@ -40,12 +41,13 @@ function workspaceStore(raw:Store,defaultTenant:string):Store{
 export function createApp(raw:Store=new MemoryStore(),config:Config={email:'',password:randomBytes(32).toString('hex'),tenant:'unconfigured'}){
  const app=express(),sessions=new Map<string,{expiry:number;user:SessionUser}>(),attempts=new Map<string,{count:number;until:number}>();
  const tenant=config.tenant,store=workspaceStore(raw,tenant);
+ setBuiltInStarter(!!config.builtInStarter);
  const organizationName=config.organizationName?.trim()||'CareAxis Laboratory';
  if(organizationName.length>100)throw new Error('Organization name must be up to 100 characters.');
  const salt=randomBytes(16),hash=scryptSync(config.password,salt,64);
  // The owner account from server settings: always an administrator, not stored with other users.
  // The owner also runs the platform: sign-ups, plans and subscription payments of every workspace.
- const OWNER:SessionUser={id:'owner',name:'Administrator',email:config.email,role:'admin',doctorId:null,owner:true,tenant,platformAdmin:true};
+ const OWNER:SessionUser={id:'owner',name:'Administrator',email:config.email,role:'admin',doctorId:null,owner:true,tenant};
  // Number of reverse proxies in front of the app (Coolify's proxy is one). With 1, the visitor address
  // is the one the proxy appends to X-Forwarded-For, so login throttling is per visitor and addresses a
  // visitor adds themselves are ignored. Left at 0 (default) the header is ignored entirely.
@@ -66,6 +68,9 @@ export function createApp(raw:Store=new MemoryStore(),config:Config={email:'',pa
   res.cookie('careaxis',token,{httpOnly:true,sameSite:'strict',secure:process.env.NODE_ENV==='production',maxAge:SESSION_MS,path:'/'});
  };
  registerSignup(app,raw,startSession,config.email,tenant);
+ const verifyOwner=(email:string,password:string)=>!!config.email&&email===config.email&&timingSafeEqual(hash,scryptSync(password,salt,64));
+ registerSuperAdmin(app,{raw,defaultTenant:tenant,defaultName:organizationName,ownerEmail:config.email,verifyOwner,revokeUser:revokeSessions,
+  revokeTenant:t=>{for(const [token,s] of sessions)if(s.user.tenant===t)sessions.delete(token);},resetTwoFactor:config.resetSuperAdmin2fa});
 
  app.post('/api/login',async(req,res)=>{
   const now=Date.now(),ip=req.ip||'local';let bucket=attempts.get(ip);if(!bucket||bucket.until<now)bucket={count:0,until:now+900000};attempts.set(ip,bucket);
@@ -81,7 +86,13 @@ export function createApp(raw:Store=new MemoryStore(),config:Config={email:'',pa
     const stored=(await raw.list('users',home)).find(u=>u.email===wanted);
     // Same password-hashing work whether or not the email exists, so response time does not reveal accounts.
     const ok=verifyPassword(password,stored?.passwordHash??DUMMY_HASH);
-    if(stored?.active&&ok)user=sessionUserOf(stored,home);
+    if(stored?.active&&ok){
+     // A suspended clinic cannot sign in until the super admin lifts the suspension.
+     const org=home===tenant?null:(await raw.list('organizations',PLATFORM)).find(x=>x.id===home);
+     if(org?.suspended){res.status(403).json({error:'This clinic account is suspended. Contact the CareAxis team.'});return;}
+     user=sessionUserOf(stored,home);
+     raw.update('users',home,stored.id,{lastLoginAt:new Date().toISOString()}).catch(()=>{});
+    }
    }
   }
   if(!user){bucket.count++;res.status(401).json({error:'Incorrect email or password.'});return;}
@@ -97,12 +108,12 @@ export function createApp(raw:Store=new MemoryStore(),config:Config={email:'',pa
   const allowed=needed===null||(needed===undefined?session.user.role==='admin':can(session.user,needed));
   if(!allowed){res.status(403).json({error:'Your role does not allow this action. Ask an administrator if you need access.'});return;}
   const path=req.originalUrl.split('?')[0];
-  if(path.startsWith('/api/platform/')&&!session.user.platformAdmin){res.status(403).json({error:'Only the platform owner can do this.'});return;}
   // A workspace whose trial ended without a paid or pending subscription can only sign in, view its
   // profile and submit a payment.
   if(session.user.tenant!==tenant&&!SUBSCRIPTION_OPEN.has(req.method+' '+path)){
    raw.list('organizations',PLATFORM).then(orgs=>{
     const org=orgs.find(o=>o.id===session.user.tenant);
+    if(org?.suspended){sessions.delete(tokenOf(req));res.status(403).json({error:'This clinic account is suspended. Contact the CareAxis team.'});return;}
     if(!org||subscriptionState(org).blocked){res.status(402).json({error:'Your free trial has ended. Submit your subscription payment in Settings to continue.'});return;}
     runAs(session.user,()=>next());
    }).catch(next);
@@ -114,7 +125,7 @@ export function createApp(raw:Store=new MemoryStore(),config:Config={email:'',pa
  const organizations=registerOrganization(app,raw,tenant,organizationName);
  app.get('/api/me',async(_req,res)=>{
   const u=currentUser(),stored=u.owner?null:(await store.list('users',tenant)).find(x=>x.id===u.id);
-  res.json({name:u.name,email:u.email,phone:stored?.phone||'',role:u.role,roleLabel:ROLE_LABELS[u.role],owner:u.owner,platformAdmin:!!u.platformAdmin,accountOwner:!!stored?.accountOwner,doctorId:u.doctorId,capabilities:CAPABILITIES[u.role],
+  res.json({name:u.name,email:u.email,phone:stored?.phone||'',role:u.role,roleLabel:ROLE_LABELS[u.role],owner:u.owner,accountOwner:!!stored?.accountOwner,doctorId:u.doctorId,capabilities:CAPABILITIES[u.role],
    organization:organizations.summary(await organizations.orgOf(u.tenant))});
  });
  // Users edit their own name and phone. Email and role are changed by an administrator.

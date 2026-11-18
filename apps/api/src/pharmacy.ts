@@ -102,7 +102,17 @@ export function registerPharmacy(app:Express,store:Store,tenant:string,actorOf:(
   res.json(m);
  });
 
- app.get('/api/medicines',async(_req,res)=>{const actor=actorOf();res.json((await medicines()).sort((a,b)=>String(a.name).localeCompare(String(b.name))||String(a.strength).localeCompare(String(b.strength))));});
+ // An empty pharmacy gets the starter list (stock 0) automatically, once. The marker record makes
+ // simultaneous first visits load it only one time.
+ const autoStarter=async()=>{
+  if(!(await starterList(store)).length)return false;
+  try{await store.add('pharmacySettings',tenant,{id:'starter-loaded',at:new Date().toISOString()});}catch{return false;}
+  await loadStarter(store,currentTenant(),'CareAxis starter list');return true;
+ };
+ app.get('/api/medicines',async(_req,res)=>{
+  let list=await medicines();
+  if(!list.length&&await autoStarter())list=await medicines();
+  res.json(list.sort((a,b)=>String(a.name).localeCompare(String(b.name))||String(a.strength).localeCompare(String(b.strength))));});
 
  // Starter medicine list published by the platform owner: how many this workspace does not have yet.
  app.get('/api/medicines/starter',async(_req,res)=>{

@@ -2,9 +2,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 
 // Who is making the current request, and what each role may do. The server enforces these
 // permissions on every route; hiding buttons in the web app is only a convenience.
-// tenant: the workspace (organization) the user belongs to. platformAdmin: the server owner, who also
-// manages sign-ups and subscriptions for every workspace.
-export type SessionUser={id:string;name:string;email:string;role:Role;doctorId:string|null;owner:boolean;tenant:string;platformAdmin?:boolean};
+// tenant: the workspace (organization) the user belongs to.
+export type SessionUser={id:string;name:string;email:string;role:Role;doctorId:string|null;owner:boolean;tenant:string};
 export const ROLES=['admin','reception','lab','doctor','pharmacy','accounts'] as const;
 export type Role=typeof ROLES[number];
 export const ROLE_LABELS:Record<Role,string>={admin:'Administrator',reception:'Receptionist',lab:'Lab assistant',doctor:'Doctor',pharmacy:'Pharmacist',accounts:'Accountant'};

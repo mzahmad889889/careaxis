@@ -3,6 +3,11 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { Store, Data } from './store.js';
 import { currentUser, type SessionUser } from './access.js';
 import { hashPassword, validPassword } from './users.js';
+import { BUILT_IN_STARTER } from './starter-medicines.js';
+export const BUILT_IN_COUNT=BUILT_IN_STARTER.length;
+// The built-in list is used when the server enables it (the production server does; tests opt in).
+let builtInStarter=false;
+export const setBuiltInStarter=(on:boolean)=>{builtInStarter=on;};
 
 // Workspaces (organizations) and their subscriptions.
 // Every clinic that signs up gets its own workspace id ("tenant"); all of its records are stored under
@@ -11,7 +16,7 @@ import { hashPassword, validPassword } from './users.js';
 export const PLATFORM='_platform';
 function fail(message:string,status=400):never{throw Object.assign(new Error(message),{status});}
 const EMAIL=/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/,PHONE=/^\+?[0-9]{10,15}$/;
-const text=(v:unknown,label:string,min:number,max:number)=>{if((v===undefined||v===null||v==='')&&min===0)return '';if(typeof v!=='string'||v.trim().length<min||v.trim().length>max)fail(`${label} must be ${min}–${max} characters.`);return v.trim().replace(/\s+/g,' ');};
+export const text=(v:unknown,label:string,min:number,max:number)=>{if((v===undefined||v===null||v==='')&&min===0)return '';if(typeof v!=='string'||v.trim().length<min||v.trim().length>max)fail(`${label} must be ${min}–${max} characters.`);return v.trim().replace(/\s+/g,' ');};
 export const normalEmail=(v:unknown)=>{const e=typeof v==='string'?v.trim().toLowerCase():'';if(!EMAIL.test(e)||e.length>120)fail('Enter a valid email address.');return e;};
 export const PAYMENT_METHODS=['Bank transfer','JazzCash','EasyPaisa'];
 const DAY=86_400_000;
@@ -40,7 +45,7 @@ export async function platformSettings(store:Store):Promise<PlatformSettings>{
  const s=(await store.list('settings',PLATFORM)).find(x=>x.id==='platform');
  return s?{...DEFAULT_SETTINGS,...s.value}:DEFAULT_SETTINGS;
 }
-function parseSettings(b:any):PlatformSettings{
+export function parseSettings(b:any):PlatformSettings{
  if(!b||typeof b!=='object')fail('Send the platform settings.');
  const unknown=Object.keys(b).filter(k=>!['trialDays','plans','paymentInstructions','signupOpen'].includes(k));
  if(unknown.length)fail(`Unknown fields: ${unknown.join(', ')}.`);
@@ -67,7 +72,7 @@ export function subscriptionState(org:Data,now=Date.now()){
  const until=paid?org.paidUntil:org.trialEndsAt;
  return {status,until:until||null,daysLeft:until?Math.max(0,Math.ceil((Date.parse(until)-now)/DAY)):0,blocked:status==='expired'};
 }
-const addMonths=(fromMs:number,months:number)=>{const d=new Date(fromMs);d.setUTCMonth(d.getUTCMonth()+months);return d.toISOString();};
+export const addMonths=(fromMs:number,months:number)=>{const d=new Date(fromMs);d.setUTCMonth(d.getUTCMonth()+months);return d.toISOString();};
 
 // --- Logo: PNG, JPEG or WebP only (never SVG), checked by its file signature -----------------------
 const LOGO_MAX=300_000;
@@ -95,11 +100,10 @@ function parsePayment(b:any,settings:PlatformSettings){
 }
 
 // --- Starter medicine list -------------------------------------------------------------------------
-// The platform owner can publish their own medicine list (names, forms, prices, discounts) as a starter
-// list. New workspaces receive it with stock 0; existing workspaces can load it from the Pharmacy page.
-// Quantities are never copied.
+// New and empty pharmacies start from the starter list with stock 0: the built-in list, unless the super
+// admin replaced it with the main workspace's medicines. Quantities are never copied.
 const medKey=(m:{name:string;strength?:string;form:string})=>[m.name,m.strength||'',m.form].map(x=>String(x).trim().toLowerCase().replace(/\s+/g,' ')).join('|');
-export async function starterList(raw:Store):Promise<Data[]>{return (await raw.list('starter',PLATFORM)).find(x=>x.id==='medicines')?.items||[];}
+export async function starterList(raw:Store):Promise<Data[]>{return (await raw.list('starter',PLATFORM)).find(x=>x.id==='medicines')?.items||(builtInStarter?BUILT_IN_STARTER:[]);}
 /** Adds starter medicines a workspace does not have yet (same name, strength and form), with stock 0. */
 export async function loadStarter(raw:Store,tenant:string,actor:string){
  const items=await starterList(raw);
@@ -155,12 +159,11 @@ export function registerSignup(app:Express,raw:Store,startSession:SessionStarter
  });
 }
 
-/** Signed-in routes: the user's own workspace, payments, and the platform owner's subscription admin. */
+/** Signed-in routes: the user's own workspace and its subscription payments. */
 export function registerOrganization(app:Express,raw:Store,defaultTenant:string,defaultName:string){
  const orgOf=async(tenant:string)=>tenant===defaultTenant?null:(await raw.list('organizations',PLATFORM)).find(o=>o.id===tenant)||null;
  const summary=(org:Data|null)=>org?{name:org.name,hasLogo:!!org.hasLogo,email:org.email,phone:org.phone,address:org.address,city:org.city,payments:org.payments||[],...subscriptionState(org)}
   :{name:defaultName,hasLogo:false,status:'active',until:null,daysLeft:null,blocked:false,payments:[]};
- const platformOnly=()=>{if(!currentUser().platformAdmin)fail('Only the platform owner can do this.',403);};
 
  app.get('/api/organization',async(_req,res)=>{
   const u=currentUser(),org=await orgOf(u.tenant);
@@ -181,58 +184,6 @@ export function registerOrganization(app:Express,raw:Store,defaultTenant:string,
   const updated=await raw.update('organizations',PLATFORM,org.id,{payments:[...(org.payments||[]),payment]});
   res.status(201).json(summary(updated));
  });
-
- app.get('/api/platform/settings',async(_req,res)=>{platformOnly();res.json(await platformSettings(raw));});
- app.put('/api/platform/settings',async(req,res)=>{
-  platformOnly();
-  const value=parseSettings(req.body),existing=(await raw.list('settings',PLATFORM)).find(x=>x.id==='platform');
-  if(existing)await raw.update('settings',PLATFORM,'platform',{value,updatedAt:new Date().toISOString(),updatedBy:currentUser().email});
-  else await raw.add('settings',PLATFORM,{id:'platform',value,updatedAt:new Date().toISOString(),updatedBy:currentUser().email});
-  res.json(value);
- });
- app.get('/api/platform/organizations',async(_req,res)=>{
-  platformOnly();
-  const orgs=(await raw.list('organizations',PLATFORM)).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)));
-  res.json(orgs.map(o=>({id:o.id,name:o.name,email:o.email,phone:o.phone,city:o.city,createdAt:o.createdAt,payments:o.payments||[],paidUntil:o.paidUntil,trialEndsAt:o.trialEndsAt,...subscriptionState(o)})));
- });
- // Approving extends the paid period by the chosen number of months from today or the current end date.
- app.post('/api/platform/organizations/:id/payments/:paymentId/:decision',async(req,res)=>{
-  platformOnly();
-  const decision=String(req.params.decision);
-  if(decision!=='approve'&&decision!=='reject')fail('Choose approve or reject.',404);
-  const org=(await raw.list('organizations',PLATFORM)).find(o=>o.id===String(req.params.id));
-  if(!org)fail('Workspace not found.',404);
-  const payment=(org.payments||[]).find((p:Data)=>p.id===String(req.params.paymentId));
-  if(!payment)fail('Payment not found.',404);
-  if(payment.status!=='pending')fail('This payment has already been decided.',409);
-  const at=new Date().toISOString(),by=currentUser().email,changes:Record<string,unknown>={};
-  let decided:Data;
-  if(decision==='approve'){
-   const months=req.body?.months;
-   if(!Number.isInteger(months)||months<1||months>24)fail('Choose 1–24 months.');
-   const from=Math.max(Date.now(),org.paidUntil?Date.parse(org.paidUntil):0);
-   changes.paidUntil=addMonths(from,months);changes.planId=payment.planId;changes.planName=payment.planName;
-   decided={...payment,status:'approved',months,decidedAt:at,decidedBy:by};
-  }else{
-   decided={...payment,status:'rejected',note:text(req.body?.note,'Reason',2,200),decidedAt:at,decidedBy:by};
-  }
-  changes.payments=(org.payments||[]).map((p:Data)=>p.id===payment.id?decided:p);
-  const updated=await raw.update('organizations',PLATFORM,org.id,changes);
-  res.json({...updated,...subscriptionState(updated!)});
- });
-
- // Starter list: published from the platform owner's own active medicines (no quantities).
- app.get('/api/platform/starter-medicines',async(_req,res)=>{platformOnly();const doc=(await raw.list('starter',PLATFORM)).find(x=>x.id==='medicines');res.json({count:doc?.items?.length||0,updatedAt:doc?.updatedAt||null});});
- app.post('/api/platform/starter-medicines/from-my-stock',async(_req,res)=>{
-  platformOnly();
-  const items=(await raw.list('medicines',defaultTenant)).filter(m=>m.active).map(m=>({name:m.name,strength:m.strength||'',form:m.form,price:m.price,discount:m.discount||0,barcode:m.barcode||'',reorderLevel:m.reorderLevel||0}));
-  if(!items.length)fail('Your pharmacy stock is empty. Add or import medicines first.');
-  const value={items,updatedAt:new Date().toISOString(),updatedBy:currentUser().email};
-  if((await raw.list('starter',PLATFORM)).some(x=>x.id==='medicines'))await raw.update('starter',PLATFORM,'medicines',value);
-  else await raw.add('starter',PLATFORM,{id:'medicines',...value});
-  res.json({count:items.length,updatedAt:value.updatedAt});
- });
- app.delete('/api/platform/starter-medicines',async(_req,res)=>{platformOnly();await raw.remove('starter',PLATFORM,'medicines');res.json({count:0,updatedAt:null});});
 
  return {orgOf,summary};
 }

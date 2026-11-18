@@ -819,3 +819,21 @@ textarea{width:100%;resize:vertical}
 .scan-box>svg{position:absolute;inset-inline-start:10px;top:50%;transform:translateY(-50%);color:var(--subtle);pointer-events:none}
 .scan-box input{width:100%;padding-inline-start:34px;border:2px dashed var(--primary-line);background:var(--primary-soft)}
 .scan-box input:focus{border-style:solid}
+
+/* Super admin console */
+.sa-card{width:min(480px,100%)}
+.sa-logo{background:#1e293b}
+.sa-steps{margin:0;padding-inline-start:20px;display:flex;flex-direction:column;gap:10px;color:var(--text-2);line-height:1.55}
+.sa-secret{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 4px}
+.sa-secret code{font-size:15px;letter-spacing:.08em;padding:6px 10px;background:var(--surface-3);border:1px solid var(--border);border-radius:var(--radius-sm);word-break:break-all;direction:ltr}
+.sa-shell{min-height:100vh;background:var(--bg)}
+.sa-top{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:10px 24px;background:var(--topbar-bg);backdrop-filter:blur(6px);border-bottom:1px solid var(--border)}
+.sa-brand{display:flex;align-items:center;gap:10px}
+.sa-tabs{display:flex;gap:4px;flex-wrap:wrap}
+.sa-tabs button{display:inline-flex;align-items:center;gap:6px;border:0;background:none;padding:8px 12px;border-radius:var(--radius-sm);font:inherit;font-weight:600;color:var(--text-2);cursor:pointer}
+.sa-tabs button:hover{background:var(--surface-3)}
+.sa-tabs button.active{background:var(--primary-soft);color:var(--primary)}
+.sa-actions{display:flex;align-items:center;gap:8px;margin-inline-start:auto}
+.sa-content{max-width:1200px;margin:0 auto}
+.org-badges{display:flex;gap:6px;flex-wrap:wrap}
+@media(max-width:700px){.sa-top{padding:10px 12px}.sa-tabs{order:3;width:100%;overflow-x:auto;flex-wrap:nowrap}}

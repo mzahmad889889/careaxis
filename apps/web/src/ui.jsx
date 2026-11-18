@@ -74,7 +74,7 @@ export async function api(path,body,method='POST'){
  if(contentType.includes('application/json')){try{data=await r.json();}catch{data=null;}}
  else {const text=(await r.text()).trim();if(text&&!text.startsWith('<'))data={message:text.slice(0,240)};}
  if(!r.ok){
-  if(r.status===401&&path!=='login'&&path!=='me'&&typeof window!=='undefined')window.dispatchEvent(new Event('careaxis:session-expired'));
+  if(r.status===401&&!['login','me','superadmin/login','superadmin/verify','superadmin/me'].includes(path)&&typeof window!=='undefined')window.dispatchEvent(new Event('careaxis:session-expired'));
   // Server messages are English; known ones are shown in the chosen language.
   const message=t(data?.error||data?.message||'')||(contentType.includes('application/json')?t('Request failed. Please retry.'):t('The server returned an unexpected response (HTTP {status}). Please try again.',{status:r.status}));
   const err=new Error(message);err.status=r.status;throw err;
