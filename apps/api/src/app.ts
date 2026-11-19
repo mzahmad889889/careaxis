@@ -21,6 +21,22 @@ const SESSION_MS=28_800_000;
 // Requests an expired workspace can still make.
 const SUBSCRIPTION_OPEN=new Set(['GET /api/me','PATCH /api/me','POST /api/me/password','POST /api/logout','GET /api/organization','GET /api/organization/logo','POST /api/subscription/payment']);
 const DUMMY_HASH=hashPassword(randomBytes(16).toString('hex'));
+/**
+ * Sent with every response (API and the compiled web app). Scripts only from this site; inline styles are
+ * allowed because the printed receipt (an iframe built from srcdoc) carries its own <style>. Images allow
+ * data: and blob: for the sign-up logo preview. Framing is limited to this site, which blocks clickjacking
+ * while still letting the receipt print frame work. HSTS is added in production only (HTTPS).
+ */
+export const SECURITY_HEADERS:Record<string,string>={
+ 'Content-Security-Policy':["default-src 'self'","script-src 'self'","style-src 'self' 'unsafe-inline'","img-src 'self' data: blob:","font-src 'self'",
+  "connect-src 'self'","frame-src 'self'","object-src 'none'","base-uri 'self'","form-action 'self'","frame-ancestors 'self'"].join('; '),
+ 'X-Frame-Options':'SAMEORIGIN',
+ 'X-Content-Type-Options':'nosniff',
+ 'Referrer-Policy':'same-origin',
+ 'Cross-Origin-Opener-Policy':'same-origin',
+ 'Cross-Origin-Resource-Policy':'same-origin',
+ 'Permissions-Policy':'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+};
 
 /**
  * Every module stores records under `tenant`, the default workspace id. This wrapper replaces that id with
@@ -57,7 +73,7 @@ export function createApp(raw:Store=new MemoryStore(),config:Config={email:'',pa
  // Sign-up carries the logo (up to 300 KB as base64); every other request stays small.
  const smallJson=express.json({limit:'32kb'}),signupJson=express.json({limit:'450kb'});
  app.disable('x-powered-by');app.use((req,res,next)=>(req.path==='/api/signup'?signupJson:smallJson)(req,res,next));
- app.use((_req,res,next)=>{res.set('X-Content-Type-Options','nosniff');res.set('Cache-Control','no-store');next();});
+ app.use((_req,res,next)=>{res.set(SECURITY_HEADERS);if(process.env.NODE_ENV==='production')res.set('Strict-Transport-Security','max-age=15552000');res.set('Cache-Control','no-store');next();});
  app.get('/health',(_req,res)=>{res.json({status:'ok'});});
  app.get('/api/config',(_req,res)=>{res.json({demo:!!config.demo,organizationName});});
  const tokenOf=(req:express.Request)=>(req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith('careaxis='))?.slice(9)||'';
