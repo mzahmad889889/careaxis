@@ -1,4 +1,6 @@
-# CareAxis development checkpoint — 12 November 2026 (rejection recovery)
+# CareAxis development checkpoint — 19 November 2026 (security headers)
+
+The dated sections below are kept as a log; each one describes the state at the time it was written. Statements in older sections (for example "one administrator per server" or "no medicine list is built in") were superseded by later sections. See the README for the current feature list.
 
 Primary source project: `C:\Users\HP\Documents\Codex\2026-11-06\hi\outputs\clinic-saas`.
 Repository: private GitHub repo `mzahmad889889/careaxis` (default branch `main`).
@@ -7,7 +9,7 @@ Repository: private GitHub repo `mzahmad889889/careaxis` (default branch `main`)
 
 CareAxis is a lab-first demonstration built with React/Vite, Express/TypeScript and MongoDB/Mongoose, with an in-memory demo adapter. The end-to-end slice covers login, patient registration and directory, catalog administration, priced lab orders, per-investigation sample collection with barcode labels, processing, result entry, review with return-for-correction, verification, order history and printable reports. Demo records are fictional and reset when the server restarts.
 
-This is not a production clinical system and not the complete clinic SaaS in the client brief. It supports one configured organization and one administrator per server. Tenant-scoped storage is present, but tenant onboarding, staff accounts and permissions, and branch management are not implemented.
+This is not a production clinical system and not the complete clinic SaaS in the client brief. (12 November state: one organization and one administrator per server. Staff roles, clinic sign-up with separate workspaces and the super admin console were added on 13 and 18 November; branch management is still not implemented.)
 
 ## Verification (this checkpoint)
 
@@ -128,28 +130,35 @@ Implemented as described in the README. Known limits:
 - Verification: 18 files, 127 tests passed (new: automatic starter load, console sign-in with wrong/reused codes and throttling, clinic cookie refused, single set-up, user and clinic management, suspension). tsc clean; build passed. Browser (demo, local): authenticator set-up and sign-in, Overview, Clinics and All users tabs; a new sign-up got 580 medicines at stock 0; the empty main workspace filled on first visit.
 - Security review (focused): fixed a set-up race where a second set-up started within 5 minutes could replace a saved authenticator. Known limits: the console uses the same password as the main workspace owner (the authenticator code is the second factor); if `SUPERADMIN_RESET_2FA=true` is left set, the authenticator is removed on every restart; sessions are in memory and end on restart; behind a proxy, `TRUST_PROXY` must be set or all visitors share one attempt limit.
 
+## Security headers (19 November 2026)
+
+- Every response sends a Content-Security-Policy (scripts only from the site; inline styles allowed for the receipt print frame; images also from data:/blob:; `frame-ancestors 'self'`), X-Frame-Options SAMEORIGIN, nosniff, Referrer-Policy same-origin, Cross-Origin-Opener/Resource-Policy same-origin and a Permissions-Policy turning off camera, microphone, location, payment and USB. HSTS (180 days, no subdomains) is added when NODE_ENV=production.
+- Verification: 19 files, 130 tests passed (new: headers on health, config and signed-out API responses; HSTS only in production; no unsafe script sources). tsc clean; build passed. Browser (compiled app served by Express, Chromium): landing, sign-in, super admin sign-in page, overview and sidebar pages with no policy violations; an srcdoc frame with an inline `<style>` (as used by the receipt) and a data: image (as used by the logo preview) still render; a page on another origin could not frame the app.
+- Not tested: printing to a physical thermal printer under the new policy; the headers behind Coolify's proxy.
+- Docs: README, DEPLOYMENT.md and this file were updated where they still described one administrator, no staff roles or no built-in medicine list.
+
 ## Remaining / roadmap
 
 - Rejection reporting, label-printer templates, configurable organization/report identity and analyzer integrations.
-- Finer roles (for example separate collection, technician and pathologist roles), organization onboarding, branch controls and production-ready audit operations.
+- Finer roles (for example separate collection, technician and pathologist roles), branch controls and production-ready audit operations.
 - Clinic OPD/appointments/EMR, pharmacy stock and dispensing, unified billing/ledger/refunds/cash closing, and employee/attendance/payroll features from the supplied brief.
-- Deployment hardening, backup/restore, MongoDB integration coverage, accessibility review and a production security review.
+- Shared session storage (sessions are in memory, one instance only), per-account login throttling, backup/restore, MongoDB integration coverage, accessibility review and a full production security review.
 
 ## Known differences from the supplied brief
 
 | Brief area | Current state |
 | --- | --- |
-| Lab catalog, orders, results and reports | Demo workflow implemented; the single administrator manages the catalog. |
+| Lab catalog, orders, results and reports | Demo workflow implemented; administrators manage the catalog. |
 | Sample barcoding and tracking | Per-investigation samples, Code 128 labels, ID lookup and rejection/recollection implemented; printer integration is not. |
-| Clinic (OPD) | Doctors and patient assignment implemented (doctors are records, not logins); appointments and EMR are roadmap. |
-| Pharmacy | Stock, CSV import, audited quantity changes and multi-item sales implemented; suppliers, purchasing, batches and returns are roadmap. |
+| Clinic (OPD) | Doctors (with optional logins), patient assignment, patient records and doctor suggestions implemented; appointments and EMR are roadmap. |
+| Pharmacy | Stock, starter list, CSV import, audited quantity changes, pricing and discounts, barcode scanning, multi-item sales and thermal receipts implemented; suppliers, purchasing, batches and returns are roadmap. |
 | Billing and finance | Payments, amounts due, expenses and summaries implemented; refunds, ledger and cash closing are roadmap. |
-| Employees | Not implemented; roadmap. |
-| SaaS tenants and roles | One configured organization/admin per server; no user/role onboarding or branch permissions. |
+| Employees | Staff accounts with roles implemented; profiles, attendance, leave and payroll are roadmap. |
+| SaaS tenants and roles | Clinic sign-up with separate workspaces, six staff roles, trials, manual subscription payments and a super admin console implemented; branch permissions are roadmap. |
 
 Do not market the roadmap items above as implemented functionality.
 
 ## Laboratory branding update
 
-The workspace and report header now use ORGANIZATION_NAME from deployment configuration, with a CareAxis Laboratory default. The public config response contains only demo mode and the display name. Historical issuer snapshots and editable organization settings remain future work.
+The default workspace and its report header use ORGANIZATION_NAME from deployment configuration, with a CareAxis Laboratory default; clinics that sign up use their own business name. The public config response contains only demo mode and the display name. Historical issuer snapshots and editable organization settings remain future work.
 
