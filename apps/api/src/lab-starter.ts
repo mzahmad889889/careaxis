@@ -1,0 +1,122 @@
+import type { Express } from 'express';
+import { randomUUID } from 'node:crypto';
+import type { Store, Data } from './store.js';
+import { currentTenant } from './access.js';
+import { MAX_PRICE, orderableTests } from './catalog.js';
+import { builtInStarterOn } from './platform.js';
+
+// The standard laboratory test list and packages, loaded once into every workspace. The source list
+// has names only: prices stay empty until the clinic sets them, and sample type and turnaround read
+// "Not set". No reference limits or other clinical values are stored here.
+const NOT_SET='Not set',STARTER_ACTOR='CareAxis starter list';
+const TESTS:[string,string,string[]][]=[
+ ['cbc','CBC (Complete Blood Count)',['complete blood count']],['stool-re','Stool R/E',[]],['urine-re','Urine R/E',[]],
+ ['hbsag-ict','HBsAg (ICT)',[]],['hcv-ict','HCV Antibody (ICT)',[]],['hiv-ict','HIV 1 & 2 Antibodies (ICT)',[]],
+ ['h-pylori-stool','H. pylori Stool Antigen',[]],['uric-acid','Uric Acid',[]],['dengue-ns1','Dengue NS1',[]],
+ ['dengue-igm-igg','Dengue IgM/IgG',['dengue igg/igm']],['malaria-parasite','Malaria Parasite (MP)',['mp']],
+ ['glucose-fbs-rbs','Glucose (FBS/RBS)',[]],['urea','Urea',[]],['creatinine','Creatinine',[]],
+ ['crp-latex','CRP Latex (Qualitative)',[]],['crp-quantitative','CRP Quantitative',[]],['alt-sgpt','ALT (SGPT)',['sgpt']],
+ ['ast-sgot','AST (SGOT)',['sgot']],['cholesterol','Cholesterol',[]],['triglycerides','Triglycerides',[]],['hba1c','HbA1c',[]],
+ ['hdl','HDL',[]],['serum-amylase','Serum Amylase',[]],['anti-hav','Anti-HAV',[]],['bilirubin-total','Total Bilirubin',[]],['bilirubin-direct','Direct Bilirubin',[]],
+];
+const PACKAGES:[string,string,string[]][]=[
+ ['lft','LFT (Liver Function Test)',['bilirubin-total','bilirubin-direct','alt-sgpt','ast-sgot']],
+ ['rft','RFT (Renal Function Test)',['urea','creatinine']],
+ ['lipid-profile','Lipid Profile',['cholesterol','triglycerides','hdl']],
+ ['mp-cbc','MP + CBC',['malaria-parasite','cbc']],
+ ['glucose-hba1c','Glucose + HbA1c',['glucose-fbs-rbs','hba1c']],
+ ['dengue-ns1-cbc','Dengue NS1 + CBC',['dengue-ns1','cbc']],
+ ['dengue-igg-igm-cbc','Dengue IgG/IgM + CBC',['dengue-igm-igg','cbc']],
+];
+export const STARTER_TEST_COUNT=TESTS.length,STARTER_PACKAGE_COUNT=PACKAGES.length;
+
+function fail(message:string,status=400):never{throw Object.assign(new Error(message),{status});}
+const norm=(s:unknown)=>String(s).trim().toLowerCase().replace(/\s+/g,' ');
+const shortName=(s:string)=>norm(s.replace(/\s*\(.*\)\s*$/,''));
+const addOnce=async(store:Store,kind:string,tenant:string,row:Data)=>{try{await store.add(kind,tenant,row);}catch(e:any){if(e.status!==409)throw e;}};
+
+async function load(store:Store,tenant:string){
+ if((await store.list('labStarter',tenant)).some(x=>x.id==='v1'))return;
+ const catalog=await store.list('catalog',tenant),at=new Date().toISOString(),idOf=new Map<string,string>();
+ const byName=new Map<string,string>();for(const c of catalog){byName.set(norm(c.name),c.id);byName.set(shortName(c.name),c.id);}
+ for(const [id,name,aliases] of TESTS){
+  // A test the clinic already has keeps its own price and details; packages point at it.
+  const existing=catalog.find(c=>c.id===id)?.id||[norm(name),shortName(name),...aliases].map(k=>byName.get(k)).find(Boolean);
+  if(existing){idOf.set(id,existing);continue;}
+  await addOnce(store,'catalog',tenant,{id,name,department:'Laboratory',sample:NOT_SET,price:null,tat:NOT_SET,active:true,createdAt:at,updatedAt:at,updatedBy:STARTER_ACTOR,history:[{at,actor:STARTER_ACTOR,action:'Added from the starter list'}]});
+  idOf.set(id,id);
+ }
+ for(const [id,name,tests] of PACKAGES)await addOnce(store,'labPackages',tenant,{id,name,price:null,testIds:[...new Set(tests.map(x=>idOf.get(x)!))],active:true,createdAt:at,updatedAt:at,updatedBy:STARTER_ACTOR,history:[{at,actor:STARTER_ACTOR,action:'Added from the starter list'}]});
+ // Written last, so an interrupted load finishes on the next visit.
+ await addOnce(store,'labStarter',tenant,{id:'v1',at});
+}
+const inflight=new Map<string,Promise<void>>();
+/** Adds the standard tests and packages to this workspace once; simultaneous first visits share one load. */
+export function ensureLabStarter(store:Store,tenant:string):Promise<void>{
+ if(!builtInStarterOn())return Promise.resolve();
+ const key=currentTenant();let running=inflight.get(key);
+ if(!running){running=load(store,tenant).finally(()=>inflight.delete(key));inflight.set(key,running);}
+ return running;
+}
+
+/** Turns chosen tests and packages into order lines. A test inside a chosen package is run and charged once, through the package. */
+export async function orderSelection(store:Store,tenant:string,testIds:string[],packageIds:string[]){
+ const all=await store.list('labPackages',tenant),packages:Data[]=[];
+ for(const id of packageIds){
+  const p=all.find(x=>x.id===id);
+  if(!p)return {error:'Select valid, distinct tests and packages.'};
+  if(!p.active)return {error:`This package is inactive: ${p.name}.`};
+  if(!Number.isInteger(p.price))return {error:`Set a price for ${p.name} under Laboratory → Test packages first.`};
+  if(!p.testIds?.length)return {error:`${p.name} has no tests.`};
+  packages.push(p);
+ }
+ const packageOf=new Map<string,Data>();for(const p of packages)for(const id of p.testIds)if(!packageOf.has(id))packageOf.set(id,p);
+ const ids=[...new Set([...packageOf.keys(),...testIds])];
+ if(ids.length>40)return {error:'An order can have up to 40 tests.'};
+ const resolved=await orderableTests(store,tenant,ids);
+ if(!resolved.tests)return {error:resolved.error};
+ const unpriced=resolved.tests.filter(x=>!packageOf.has(x.id as string)&&!Number.isInteger(x.price)).map(x=>x.name);
+ if(unpriced.length)return {error:`Set a price under Laboratory → Manage tests first: ${unpriced.join(', ')}.`};
+ const tests=resolved.tests.map(x=>{const p=packageOf.get(x.id as string);return p?{...x,price:0,packageId:p.id,packageName:p.name}:x;}) as Record<string,any>[];
+ const lines=packages.map(p=>({id:p.id,name:p.name,price:p.price as number,testIds:p.testIds as string[]}));
+ return {tests,packages:lines,total:tests.reduce((s,x)=>s+x.price,0)+lines.reduce((s,p)=>s+p.price,0)};
+}
+
+const EDITABLE=['name','price','testIds','active'];
+const parseName=(v:unknown)=>{if(typeof v!=='string'||v.trim().length<2||v.trim().length>100)fail('Package name must be 2–100 characters.');return v.trim();};
+const parsePrice=(v:unknown)=>{if(v===null)return null;if(typeof v!=='number'||!Number.isInteger(v)||v<1||v>MAX_PRICE)fail(`Price must be a whole number of rupees from 1 to ${MAX_PRICE.toLocaleString('en-US')}.`);return v;};
+const parseTests=(v:unknown,catalog:Data[])=>{
+ if(!Array.isArray(v)||!v.length||v.length>20||new Set(v).size!==v.length||v.some(x=>typeof x!=='string'||!catalog.some(c=>c.id===x)))fail('Choose 1–20 different tests from the list.');
+ return v as string[];
+};
+
+export function registerLabPackages(app:Express,store:Store,tenant:string,actorOf:()=>string){
+ // Any catalog, package or order request first makes sure the starter list is in this workspace.
+ const ensure=(_req:unknown,_res:unknown,next:(e?:unknown)=>void)=>{ensureLabStarter(store,tenant).then(()=>next(),next);};
+ app.use(['/api/catalog','/api/lab-packages'],ensure);app.post('/api/orders',ensure);
+ app.get('/api/lab-packages',async(_req,res)=>{
+  res.json((await store.list('labPackages',tenant)).sort((a,b)=>String(a.name).localeCompare(String(b.name))));
+ });
+ app.post('/api/lab-packages',async(req,res)=>{
+  const b=req.body&&typeof req.body==='object'?req.body:{},unknown=Object.keys(b).filter(k=>!EDITABLE.includes(k)||k==='active');
+  if(unknown.length)fail(`Unknown fields: ${unknown.join(', ')}.`);
+  const name=parseName(b.name),price=parsePrice(b.price??null),testIds=parseTests(b.testIds,await store.list('catalog',tenant));
+  if((await store.list('labPackages',tenant)).some(p=>norm(p.name)===norm(name)))fail('A package with this name already exists.',409);
+  const at=new Date().toISOString(),actor=actorOf();
+  res.status(201).json(await store.add('labPackages',tenant,{id:randomUUID(),name,price,testIds,active:true,createdAt:at,updatedAt:at,updatedBy:actor,history:[{at,actor,action:'Created'}]}));
+ });
+ app.patch('/api/lab-packages/:id',async(req,res)=>{
+  const b=req.body&&typeof req.body==='object'?req.body:{},keys=Object.keys(b);
+  if(!keys.length)fail('Send at least one field to change.');
+  const unknown=keys.filter(k=>!EDITABLE.includes(k));if(unknown.length)fail(`Unknown fields: ${unknown.join(', ')}.`);
+  const all=await store.list('labPackages',tenant),pack=all.find(p=>p.id===String(req.params.id));
+  if(!pack)fail('Package not found.',404);
+  const values:Record<string,unknown>={};
+  if('name' in b){values.name=parseName(b.name);if(all.some(p=>p.id!==pack.id&&norm(p.name)===norm(values.name)))fail('A package with this name already exists.',409);}
+  if('price' in b)values.price=parsePrice(b.price);
+  if('testIds' in b)values.testIds=parseTests(b.testIds,await store.list('catalog',tenant));
+  if('active' in b){if(typeof b.active!=='boolean')fail('Active must be true or false.');values.active=b.active;}
+  const at=new Date().toISOString(),actor=actorOf(),changes=Object.fromEntries(Object.entries(values).map(([k,v])=>[k,{from:pack[k]??null,to:v}]));
+  res.json(await store.update('labPackages',tenant,pack.id,{...values,updatedAt:at,updatedBy:actor,history:[...(pack.history||[]),{at,actor,changes}]}));
+ });
+}

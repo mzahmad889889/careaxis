@@ -1,7 +1,8 @@
 import React,{useCallback,useEffect,useState} from 'react';
 import {IconButton,api,Icon,Dialog,Empty,Badge,PageHeader,money,date,stages,todayISO,ageText,CanContext} from './ui.jsx';
 import OrderDetail from './OrderDetail.jsx';
-import CatalogAdmin from './CatalogAdmin.jsx';
+import CatalogAdmin,{PackagesAdmin} from './CatalogAdmin.jsx';
+import VisitSlipDialog from './VisitSlip.jsx';
 import {SampleLookup} from './SampleSection.jsx';
 import DoctorsPage from './DoctorsPage.jsx';
 import PharmacyPage from './PharmacyPage.jsx';
@@ -24,7 +25,7 @@ const NAV=[
  {route:'overview',label:'Overview',icon:'dashboard'},
  {label:'Patients',icon:'users',items:[['patients','All patients','patients.view'],['patients/new','Register patient','patients.edit'],['patients/analytics','Patient analytics','patients.view'],['patients/suggestions','My suggestions','suggestions.create']]},
  {label:'Clinic',icon:'doctor',items:[['clinic/doctors','All doctors','doctors.view'],['clinic/doctors/new','Add doctor','doctors.manage']]},
- {label:'Laboratory',icon:'lab',items:[['lab/orders','Lab orders','orders.view'],['lab/new','New lab order','orders.create'],['lab/suggested','Suggested tests',['suggestions.view','orders.create']],['lab/reports','Reports','orders.view'],['lab/tests','Manage tests','catalog.manage']]},
+ {label:'Laboratory',icon:'lab',items:[['lab/orders','Lab orders','orders.view'],['lab/new','New lab order','orders.create'],['lab/suggested','Suggested tests',['suggestions.view','orders.create']],['lab/reports','Reports','orders.view'],['lab/tests','Manage tests','catalog.manage'],['lab/packages','Test packages','catalog.manage']]},
  {label:'Pharmacy',icon:'pill',items:[['pharmacy/stock','Medicine stock','medicines.view'],['pharmacy/sell','Sell medicines','sales.create'],['pharmacy/suggested','Suggested medicines',['suggestions.view','sales.create']],['pharmacy/sales','Sales history','sales.view'],['pharmacy/import','Import medicines','medicines.manage']]},
  {label:'Accounting',icon:'wallet',items:[['accounting/summary','Summary','accounting.view'],['accounting/payments','Payments','payments.view'],['accounting/expenses','Expenses','expenses.manage']]},
  {label:'Administration',icon:'shield',items:[['admin/users','Users','users.manage'],['admin/users/new','Add user','users.manage']]},
@@ -70,26 +71,38 @@ function Login({demo,organizationName,onLogin,notice,lang,onLang,onSignup,onHome
  </main>;
 }
 
-function OrderForm({patients,catalog,presetPatient,presetTests,suggestion,onClose,onSaved}){
- const [dirty,setDirty]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[selected,setSelected]=useState(()=>(presetTests||[]).filter(id=>catalog.some(x=>x.id===id&&x.active))),[query,setQuery]=useState('');
- const activeTests=catalog.filter(tx=>tx.active);
+const priced=x=>Number.isInteger(x.price);
+function OrderForm({patients,catalog,packages=[],presetPatient,presetTests,suggestion,onClose,onSaved}){
+ const can=React.useContext(CanContext);
+ const [dirty,setDirty]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[selected,setSelected]=useState(()=>(presetTests||[]).filter(id=>catalog.some(x=>x.id===id&&x.active&&priced(x)))),[chosenPackages,setChosenPackages]=useState([]),[query,setQuery]=useState('');
+ const activeTests=catalog.filter(tx=>tx.active),activePackages=packages.filter(p=>p.active&&p.testIds.length);
+ const skipped=(presetTests||[]).filter(id=>!selected.includes(id)).map(id=>catalog.find(x=>x.id===id)?.name||id);
+ const picked=packages.filter(p=>chosenPackages.includes(p.id)),included=new Set(picked.flatMap(p=>p.testIds));
+ const single=selected.filter(id=>!included.has(id));
+ const total=picked.reduce((n,p)=>n+p.price,0)+catalog.filter(tx=>single.includes(tx.id)).reduce((n,tx)=>n+tx.price,0);
+ const match=s=>s.toLowerCase().includes(query.trim().toLowerCase());
+ const testName=id=>catalog.find(x=>x.id===id)?.name||id;
  const submit=async e=>{
   e.preventDefault();const f=Object.fromEntries(new FormData(e.currentTarget));
   setBusy(true);setError('');
-  try{onSaved(await api('orders',{patientId:suggestion?suggestion.patientId:f.patientId,testIds:selected,...(suggestion?{suggestionId:suggestion.id}:{})}));}catch(err){setError(err.message);}finally{setBusy(false);}
+  try{onSaved(await api('orders',{patientId:suggestion?suggestion.patientId:f.patientId,testIds:single,packageIds:chosenPackages,...(suggestion?{suggestionId:suggestion.id}:{})}));}catch(err){setError(err.message);}finally{setBusy(false);}
  };
  return <Dialog title={t('New lab order')} onClose={onClose} dirty={dirty} busy={busy} wide>
   <form className="form" onChange={()=>setDirty(true)} onSubmit={submit}>
    {suggestion&&<div className="callout"><strong>{t('From the suggestion by {name}',{name:suggestion.createdByName})}</strong>{suggestion.note&&<p>{suggestion.note}</p>}</div>}
    <label>{t('Patient')}<select name="patientId" required defaultValue={presetPatient||''} disabled={!!suggestion}><option value="" disabled>{t('Choose a registered patient')}</option>{[...patients].reverse().map(p=><option key={p.id} value={p.id}>{p.name} · {p.mrn}</option>)}</select></label>
    {!patients.length&&<div className="callout">{t('Register a patient first.')}</div>}
-   <div className="picker-head"><strong>{t('Investigations')}</strong><span className="muted">{t('{n} selected',{n:selected.length})}</span></div>
-   <div className="search"><Icon name="search" size={16}/><input aria-label={t('Search investigations')} placeholder={t('Search tests or departments')} value={query} onChange={e=>setQuery(e.target.value)}/></div>
+   {skipped.length>0&&<div className="callout warn">{t('Not added because they have no price yet: {names}',{names:skipped.join(', ')})}</div>}
+   <div className="search"><Icon name="search" size={16}/><input aria-label={t('Search investigations')} placeholder={t('Search tests or packages')} value={query} onChange={e=>setQuery(e.target.value)}/></div>
+   {activePackages.length>0&&<><div className="picker-head"><strong>{t('Packages')}</strong><span className="muted">{t('{n} selected',{n:chosenPackages.length})}</span></div>
+   <div className="choice-list short">{activePackages.filter(p=>match(p.name+' '+p.testIds.map(testName).join(' '))).map(p=><label key={p.id} className={'choice'+(chosenPackages.includes(p.id)?' chosen':'')+(priced(p)?'':' unavailable')}><input type="checkbox" disabled={!priced(p)} checked={chosenPackages.includes(p.id)} onChange={e=>setChosenPackages(e.target.checked?[...chosenPackages,p.id]:chosenPackages.filter(id=>id!==p.id))}/><span><strong>{p.name}</strong><small>{p.testIds.map(testName).join(' · ')}</small></span><b>{priced(p)?money(p.price):<span className="muted">{t('Price not set')}</span>}</b></label>)}</div></>}
+   <div className="picker-head"><strong>{t('Individual tests')}</strong><span className="muted">{t('{n} selected',{n:single.length})}</span></div>
    {!activeTests.length?<div className="callout">{t('No active tests. An administrator adds them under Laboratory → Manage tests.')}</div>
-   :<div className="choice-list">{activeTests.filter(tx=>(tx.name+' '+tx.department).toLowerCase().includes(query.toLowerCase())).map(tx=><label key={tx.id} className={'choice'+(selected.includes(tx.id)?' chosen':'')}><input type="checkbox" checked={selected.includes(tx.id)} onChange={e=>setSelected(e.target.checked?[...selected,tx.id]:selected.filter(id=>id!==tx.id))}/><span><strong>{tx.name}</strong><small>{tx.department} · {tx.sample} · {tx.tat}</small></span><b>{money(tx.price)}</b></label>)}</div>}
-   <div className="sale-total"><span>{t('Order total')}</span><strong>{money(catalog.filter(tx=>selected.includes(tx.id)).reduce((n,tx)=>n+tx.price,0))}</strong></div>
+   :<div className="choice-list">{activeTests.filter(tx=>match(tx.name+' '+tx.department)).map(tx=>{const inPackage=included.has(tx.id),ok=priced(tx);return <label key={tx.id} className={'choice'+(inPackage||selected.includes(tx.id)?' chosen':'')+(ok||inPackage?'':' unavailable')}><input type="checkbox" disabled={inPackage||!ok} checked={inPackage||selected.includes(tx.id)} onChange={e=>setSelected(e.target.checked?[...selected,tx.id]:selected.filter(id=>id!==tx.id))}/><span><strong>{tx.name}</strong><small>{[tx.department,tx.sample!=='Not set'&&tx.sample,tx.tat!=='Not set'&&tx.tat].filter(Boolean).join(' · ')}</small></span><b>{inPackage?<span className="muted">{t('In package')}</span>:ok?money(tx.price):<span className="muted">{t('Price not set')}</span>}</b></label>;})}</div>}
+   {[...activeTests,...activePackages].some(x=>!priced(x))&&<p className="hint">{can('catalog.manage')?t('Items without a price cannot be ordered. Set prices under Laboratory → Manage tests and Test packages.'):t('Items without a price cannot be ordered. Ask an administrator to set their prices.')}</p>}
+   <div className="sale-total"><span>{t('Order total')}</span><strong>{money(total)}</strong></div>
    {error&&<div className="error" role="alert">{error}</div>}
-   <div className="form-actions"><button type="button" className="secondary" onClick={onClose} disabled={busy}>{t('Cancel')}</button><button className="primary" disabled={busy||!selected.length||!patients.length}>{busy?t('Saving…'):t('Create order')}</button></div>
+   <div className="form-actions"><button type="button" className="secondary" onClick={onClose} disabled={busy}>{t('Cancel')}</button><button className="primary" disabled={busy||!(single.length+chosenPackages.length)||!patients.length}>{busy?t('Saving…'):t('Create order')}</button></div>
   </form>
  </Dialog>;
 }
@@ -166,7 +179,7 @@ function Sidebar({route,go,organizationName,hasLogo,counts,lowStock,onSignOut,on
 
 export default function App(){
  const [me,setMe]=useState(null),[boot,setBoot]=useState(true),[demo,setDemo]=useState(false),[organizationName,setOrganizationName]=useState('CareAxis Laboratory');
- const [route,setRoute]=useState(readRoute),[patients,setPatients]=useState([]),[orders,setOrders]=useState([]),[catalog,setCatalog]=useState([]),[doctors,setDoctors]=useState([]),[medicines,setMedicines]=useState([]);
+ const [route,setRoute]=useState(readRoute),[patients,setPatients]=useState([]),[orders,setOrders]=useState([]),[catalog,setCatalog]=useState([]),[packages,setPackages]=useState([]),[slipFor,setSlipFor]=useState(null),[doctors,setDoctors]=useState([]),[medicines,setMedicines]=useState([]);
  const [error,setError]=useState(''),[loading,setLoading]=useState(false),[orderForm,setOrderForm]=useState(null),[search,setSearch]=useState(''),[filter,setFilter]=useState('All'),[doctorFilter,setDoctorFilter]=useState(''),[showArchived,setShowArchived]=useState(false);
  const [detail,setDetail]=useState(null),[detailTab,setDetailTab]=useState(null),[assigning,setAssigning]=useState(null),[removing,setRemoving]=useState(null),[salePatient,setSalePatient]=useState(''),[changingPassword,setChangingPassword]=useState(false),[saleSuggestion,setSaleSuggestion]=useState(null),[lang,setLang]=useState(getLang()),[theme,setTheme]=useState(getTheme()),[suggestKey,setSuggestKey]=useState(0),[toast,setToast]=useState(''),[mobile,setMobile]=useState(false);
  const can=useCallback(cap=>!!me?.capabilities?.includes(cap),[me]);
@@ -180,7 +193,7 @@ export default function App(){
  const blocked=!!me?.organization?.blocked;
 
  useEffect(()=>{let alive=true;Promise.all([api('config').then(c=>{if(alive){setDemo(c.demo);setOrganizationName(typeof c.organizationName==='string'&&c.organizationName.trim()?c.organizationName:'CareAxis Laboratory');}}),api('me').then(u=>{if(alive)setMe(u);}).catch(e=>{if(e.status!==401)throw e;})]).catch(e=>{if(alive)setError(e.message);}).finally(()=>{if(alive)setBoot(false);});return()=>{alive=false;};},[]);
- const clear=()=>{setPatients([]);setOrders([]);setDoctors([]);setMedicines([]);setCatalog([]);setDetail(null);setOrderForm(null);setAssigning(null);setRemoving(null);};
+ const clear=()=>{setPatients([]);setOrders([]);setDoctors([]);setMedicines([]);setCatalog([]);setPackages([]);setSlipFor(null);setDetail(null);setOrderForm(null);setAssigning(null);setRemoving(null);};
  useEffect(()=>{const expired=()=>{setMe(null);clear();setError(SESSION_ENDED);};window.addEventListener('careaxis:session-expired',expired);return()=>window.removeEventListener('careaxis:session-expired',expired);},[]);
  useEffect(()=>{const fn=()=>{setRoute(readRoute());setSearch('');setFilter('All');setMobile(false);};window.addEventListener('hashchange',fn);return()=>window.removeEventListener('hashchange',fn);},[]);
  useEffect(()=>{if(!toast)return;const timer=setTimeout(()=>setToast(''),5000);return()=>clearTimeout(timer);},[toast]);
@@ -191,7 +204,7 @@ export default function App(){
   if(!me||me.organization?.blocked)return;
   setLoading(true);setError('');
   const load=(cap,path)=>me.capabilities.includes(cap)?api(path):Promise.resolve([]);
-  try{const [p,o,c,d,m]=await Promise.all([load('patients.view','patients'),load('orders.view','orders'),load('catalog.view','catalog'),load('doctors.view','doctors'),load('medicines.view','medicines')]);setPatients(p);setOrders(o);setCatalog(c);setDoctors(d);setMedicines(m);}
+  try{const [p,o,c,d,m,k]=await Promise.all([load('patients.view','patients'),load('orders.view','orders'),load('catalog.view','catalog'),load('doctors.view','doctors'),load('medicines.view','medicines'),load('catalog.view','lab-packages')]);setPatients(p);setOrders(o);setCatalog(c);setDoctors(d);setMedicines(m);setPackages(k);}
   catch(e){if(e.status===401){setMe(null);clear();}setError(e.message);}
   finally{setLoading(false);}
  };
@@ -315,13 +328,14 @@ export default function App(){
           <IconButton icon="eye" label={t('Open record of {name}',{name:p.name})} onClick={()=>viewPatient(p.id)}/>
           {can('patients.edit')&&<IconButton icon="edit" label={t('Edit {name}',{name:p.name})} onClick={()=>go('patients/edit/'+p.id)}/>}
           {can('patients.edit')&&<IconButton icon="doctor" label={p.doctorId?t('Change doctor'):t('Assign doctor')} onClick={()=>setAssigning(p)}/>}
+          {can('patients.edit')&&can('payments.view')&&p.doctorId&&<IconButton icon="print" label={t('Doctor fee slip for {name}',{name:p.name})} onClick={()=>setSlipFor(p)}/>}
           {can('patients.delete')&&<IconButton icon="trash" tone="danger" label={t('Delete or archive {name}',{name:p.name})} onClick={()=>setRemoving(p)}/>}
          </>}
         </td>
        </tr>)}</tbody></table></div>}
      </section>
     </>}
-    {allowed&&route==='patients/new'&&<RegisterPatientPage patients={activePatients} doctors={doctors} onRegistered={p=>{upsert(setPatients)(p);notify(t('{name} registered ({mrn}).',{name:p.name,mrn:p.mrn}));}} onNewOrder={id=>{go('lab/orders');newOrder(id);}} onSell={id=>{setSalePatient(id);go('pharmacy/sell');}} onViewAll={()=>go('patients')}/>}
+    {allowed&&route==='patients/new'&&<RegisterPatientPage patients={activePatients} doctors={doctors} organization={workspaceName} notify={notify} onAddDoctor={can('doctors.manage')?()=>go('clinic/doctors/new'):undefined} onRegistered={p=>{upsert(setPatients)(p);notify(t('{name} registered ({mrn}).',{name:p.name,mrn:p.mrn}));}} onNewOrder={id=>{go('lab/orders');newOrder(id);}} onSell={id=>{setSalePatient(id);go('pharmacy/sell');}} onViewAll={()=>go('patients')}/>}
     {allowed&&route.startsWith('patients/edit/')&&(()=>{const p=patients.find(x=>x.id===route.slice('patients/edit/'.length));return p?<RegisterPatientPage key={p.id} patient={p} patients={activePatients} doctors={doctors} onUpdated={u=>{upsert(setPatients)(u);notify(t('{name} updated.',{name:u.name}));go('patients');}} onViewAll={()=>go('patients')}/>:loading?<p className="muted" role="status">{t('Loading…')}</p>:<Empty icon="users" title={t('Patient not found')} detail={t('This patient may not exist in this workspace.')} action={t('All patients')} onAction={()=>go('patients')}/>;})()}
     {allowed&&route.startsWith('patients/view/')&&<PatientProfile key={route} patientId={route.slice('patients/view/'.length)} doctors={doctors} catalog={catalog} medicines={medicines} go={go} notify={notify} onOpenOrder={openOrder} onNewOrder={o=>setOrderForm(o)} onSell={sellFor}/>}
     {allowed&&route==='patients/suggestions'&&<SuggestionsPage key={route} title={t('My suggestions')} description={t('Tests and medicines you suggested, and whether the laboratory and pharmacy have completed them.')} refreshKey={suggestKey} notify={notify} onOpenPatient={viewPatient} onOrder={orderFromSuggestion} onDispense={s=>sellFor({patientId:s.patientId,suggestion:s})}/>}
@@ -346,6 +360,10 @@ export default function App(){
      <PageHeader title={t('Manage tests')} description={t('Investigations, sample types, turnaround and prices for new lab orders.')}/>
      <CatalogAdmin catalog={catalog} search={search} setSearch={setSearch} onSaved={(test,message)=>{setCatalog(c=>c.some(x=>x.id===test.id)?c.map(x=>x.id===test.id?test:x):[...c,test].sort((a,b)=>a.name.localeCompare(b.name)));notify(message);}}/>
     </>}
+    {allowed&&route==='lab/packages'&&<>
+     <PageHeader title={t('Test packages')} description={t('Groups of tests ordered together at one price.')}/>
+     <PackagesAdmin packages={packages} catalog={catalog} onSaved={(p,message)=>{setPackages(list=>(list.some(x=>x.id===p.id)?list.map(x=>x.id===p.id?p:x):[...list,p]).sort((a,b)=>a.name.localeCompare(b.name)));notify(message);}}/>
+    </>}
     {allowed&&route==='lab/reports'&&<>
      <PageHeader title={t('Reports')} description={t('Results awaiting review and verified reports.')}/>
      <section className="card">
@@ -364,11 +382,12 @@ export default function App(){
     </>}
    </main>
   </div>
-  {orderForm&&<OrderForm presetPatient={orderForm.presetPatient} presetTests={orderForm.presetTests} suggestion={orderForm.suggestion} patients={activePatients} catalog={catalog} onClose={()=>setOrderForm(null)} onSaved={data=>{setOrders(o=>[...o,data]);if(orderForm.suggestion){setSuggestKey(k=>k+1);orderForm.onDone?.();}setOrderForm(null);if(route!=='lab/orders')go('lab/orders');setDetailTab(null);setDetail(data);notify(t('Lab order created. Ready for sample collection.'));}}/>}
+  {orderForm&&<OrderForm packages={packages} presetPatient={orderForm.presetPatient} presetTests={orderForm.presetTests} suggestion={orderForm.suggestion} patients={activePatients} catalog={catalog} onClose={()=>setOrderForm(null)} onSaved={data=>{setOrders(o=>[...o,data]);if(orderForm.suggestion){setSuggestKey(k=>k+1);orderForm.onDone?.();}setOrderForm(null);if(route!=='lab/orders')go('lab/orders');setDetailTab(null);setDetail(data);notify(t('Lab order created. Ready for sample collection.'));}}/>}
   {assigning&&<AssignDoctorDialog patient={assigning} doctors={doctors} onClose={()=>setAssigning(null)} onSaved={p=>{setAssigning(null);upsert(setPatients)(p);notify(p.doctorId?t('{name} assigned to {doctor}.',{name:p.name,doctor:doctorName(p.doctorId)}):t('Doctor removed from {name}.',{name:p.name}));}}/>}
   {removing&&<RemovePatientDialog patient={removing} orderCount={orders.filter(o=>o.patientId===removing.id).length} onClose={()=>setRemoving(null)} onDeleted={()=>{setPatients(ps=>ps.filter(x=>x.id!==removing.id));notify(t('{name} deleted.',{name:removing.name}));setRemoving(null);}} onArchived={p=>{upsert(setPatients)(p);notify(t('{name} archived.',{name:p.name}));setRemoving(null);}}/>}
   {changingPassword&&<ChangePasswordDialog onClose={()=>setChangingPassword(false)} onSaved={()=>{setChangingPassword(false);notify(t('Password changed.'));}}/>}
-  {detail&&<OrderDetail key={detail.id} organizationName={workspaceName} initialTab={detailTab} order={detail} patient={patients.find(p=>p.id===detail.patientId)} demo={demo} onClose={()=>setDetail(null)} onChanged={onChanged}/>}
+  {slipFor&&<VisitSlipDialog patient={slipFor} doctors={doctors} organization={workspaceName} notify={notify} onClose={()=>setSlipFor(null)}/>}
+  {detail&&<OrderDetail key={detail.id} doctors={doctors} organizationName={workspaceName} initialTab={detailTab} order={detail} patient={patients.find(p=>p.id===detail.patientId)} demo={demo} onClose={()=>setDetail(null)} onChanged={onChanged}/>}
   {toast&&<div className="toast" role="status"><Icon name="check" size={18}/><span>{toast}</span><button className="ghost icon" aria-label={t('Dismiss notification')} onClick={()=>setToast('')}><Icon name="close" size={14}/></button></div>}
  </div></CanContext.Provider>;
 }

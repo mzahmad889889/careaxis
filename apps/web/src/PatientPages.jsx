@@ -1,5 +1,6 @@
 import React,{useMemo,useState} from 'react';
-import {api,Icon,PageHeader,ageText,todayISO} from './ui.jsx';
+import {api,Icon,PageHeader,ageText,todayISO,money} from './ui.jsx';
+import VisitSlipDialog from './VisitSlip.jsx';
 import {t} from './i18n.js';
 
 // --- Age helpers (mirror the server's calculation) ----------------------------------------------
@@ -18,23 +19,23 @@ function Section({icon,title,children,note}){
 }
 
 // One form for registering and editing. With `patient`, it edits that record (MR number and registration date stay fixed).
-export function RegisterPatientPage({patients,doctors,patient,onRegistered,onUpdated,onNewOrder,onSell,onViewAll}){
+export function RegisterPatientPage({patients,doctors,patient,organization,notify,onRegistered,onUpdated,onNewOrder,onSell,onViewAll,onAddDoctor}){
  const editing=!!patient;
  const blank={name:'',sex:'',ageYears:'',ageMonths:'',ageDays:'',dob:'',phone:'',whatsapp:'',email:'',cnic:'',passport:'',guardianName:'',address:'',doctorId:''};
  const fromPatient=p=>({...blank,...Object.fromEntries(Object.keys(blank).map(k=>[k,p[k]===null||p[k]===undefined?'':String(p[k])])),ageYears:p.dob?'':String(p.ageYears??p.age??''),ageMonths:p.dob||!p.ageMonths?'':String(p.ageMonths),ageDays:p.dob||!p.ageDays?'':String(p.ageDays)});
- const [f,setF]=useState(()=>editing?fromPatient(patient):blank),[busy,setBusy]=useState(false),[error,setError]=useState(''),[saved,setSaved]=useState(null),[sameAsPhone,setSameAsPhone]=useState(()=>editing&&!!patient.whatsapp&&patient.whatsapp===patient.phone);
+ const [f,setF]=useState(()=>editing?fromPatient(patient):blank),[busy,setBusy]=useState(false),[error,setError]=useState(''),[saved,setSaved]=useState(null),[sameAsPhone,setSameAsPhone]=useState(()=>editing&&!!patient.whatsapp&&patient.whatsapp===patient.phone),[slip,setSlip]=useState(false);
  const set=(k,v)=>setF(prev=>({...prev,[k]:v}));
  const derived=f.dob?ageFromDob(f.dob):null;
  const years=Number(f.ageYears||0),months=Number(f.ageMonths||0),days=Number(f.ageDays||0);
  const similar=useMemo(()=>{const n=norm(f.name);return n.length<3?[]:patients.filter(p=>p.id!==patient?.id&&(norm(p.name).includes(n)||n.includes(norm(p.name)))).slice(0,5);},[f.name,patients,patient]);
- const activeDoctors=doctors.filter(d=>d.active);
+ const activeDoctors=doctors.filter(d=>d.active),chosenDoctor=doctors.find(d=>d.id===f.doctorId);
  const submit=async e=>{
   e.preventDefault();setBusy(true);setError('');
   const body={name:f.name,sex:f.sex,phone:f.phone,whatsapp:sameAsPhone?f.phone:f.whatsapp,email:f.email,cnic:f.cnic,passport:f.passport,guardianName:f.guardianName,address:f.address,doctorId:f.doctorId||null,
    ...(f.dob?{dob:f.dob}:{ageYears:years,ageMonths:months,ageDays:days})};
   try{
    if(editing){onUpdated(await api('patients/'+patient.id,body,'PUT'));return;}
-   const p=await api('patients',body);setSaved(p);setF(blank);setSameAsPhone(false);onRegistered(p);window.scrollTo({top:0});
+   const {visit,...p}=await api('patients',body);setSaved({...p,visit});setF(blank);setSameAsPhone(false);onRegistered(p);window.scrollTo({top:0});
   }
   catch(err){setError(err.message);}finally{setBusy(false);}
  };
@@ -42,16 +43,18 @@ export function RegisterPatientPage({patients,doctors,patient,onRegistered,onUpd
   <PageHeader title={t('Patient registered')} description={`${saved.name} · ${saved.mrn}`}/>
   <div className="card pad success-panel" role="status">
    <div className="success-mark" aria-hidden="true"><Icon name="check" size={22}/></div>
-   <div><h2>{saved.name}</h2><p className="muted">{t('MR number')} <strong className="mono">{saved.mrn}</strong> · {ageText(saved)} · {t(saved.sex)}{saved.doctorId?` · ${doctors.find(d=>d.id===saved.doctorId)?.name||''}`:''}</p></div>
+   <div><h2>{saved.name}</h2><p className="muted">{t('MR number')} <strong className="mono">{saved.mrn}</strong> · {ageText(saved)} · {t(saved.sex)}{saved.doctorId?` · ${doctors.find(d=>d.id===saved.doctorId)?.name||''}`:''}</p>{saved.visit&&<p>{t('Doctor fee {amount} billed ({number}).',{amount:money(saved.visit.total),number:saved.visit.number})}</p>}</div>
   </div>
   <section className="card pad"><h2 className="card-title">{t('Next step')}</h2>
    <div className="next-actions">
+    {saved.doctorId&&<button className="action-tile" onClick={()=>setSlip(true)}><Icon name="print" size={20}/><span><strong>{t('Doctor fee slip')}</strong><small>{saved.visit?t('Take the fee and print the slip'):t('Create a fee bill and print the slip')}</small></span></button>}
     <button className="action-tile" onClick={()=>onNewOrder(saved.id)}><Icon name="lab" size={20}/><span><strong>{t('Lab order')}</strong><small>{t('Order investigations for this patient')}</small></span></button>
     <button className="action-tile" onClick={()=>onSell(saved.id)}><Icon name="pill" size={20}/><span><strong>{t('Pharmacy sale')}</strong><small>{t('Dispense medicines')}</small></span></button>
     <button className="action-tile" onClick={()=>setSaved(null)}><Icon name="plus" size={20}/><span><strong>{t('Register another')}</strong><small>{t('Start a new registration')}</small></span></button>
     <button className="action-tile" onClick={onViewAll}><Icon name="users" size={20}/><span><strong>{t('All patients')}</strong><small>{t('Back to the patient list')}</small></span></button>
    </div>
   </section>
+  {slip&&<VisitSlipDialog patient={saved} doctors={doctors} visit={saved.visit} organization={organization} notify={notify} onClose={()=>setSlip(false)}/>}
  </>;
  return <>
   <PageHeader title={editing?t('Edit patient'):t('Register patient')} description={editing?t('{mrn} · registered {date}',{mrn:patient.mrn,date:new Date(patient.createdAt).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}):t('Fields marked * are required.')}><button type="button" className="secondary" onClick={onViewAll}>{t('Cancel')}</button></PageHeader>
@@ -73,6 +76,11 @@ export function RegisterPatientPage({patients,doctors,patient,onRegistered,onUpd
      </fieldset>
      <label>{t('Guardian / relative name')} <span className="optional">{t('Optional')}</span><input maxLength={100} value={f.guardianName} onChange={e=>set('guardianName',e.target.value)} placeholder={t('Father, husband or guardian')}/></label>
     </Section>
+    <Section icon="doctor" title={t('Assigned doctor')} note={t('Optional')}>
+     <label>{t('Doctor')}<select value={f.doctorId} onChange={e=>set('doctorId',e.target.value)}><option value="">{t('Not assigned')}</option>{editing&&chosenDoctor&&!chosenDoctor.active&&<option value={chosenDoctor.id} disabled>{chosenDoctor.name} {t('(inactive)')}</option>}{activeDoctors.map(d=><option key={d.id} value={d.id}>{d.name}{d.specialty?` · ${d.specialty}`:''}{d.fee>0?` · ${money(d.fee)}`:''}</option>)}</select></label>
+     {!editing&&chosenDoctor?.fee>0&&<p className="hint">{t('Doctor fee {amount} is billed when you register, and printed on the patient slip.',{amount:money(chosenDoctor.fee)})}</p>}
+     {!activeDoctors.length&&<p className="hint">{t('No doctors yet.')} {onAddDoctor?<button type="button" className="link strong" onClick={onAddDoctor}>{t('Add doctor')}</button>:t('Ask an administrator to add doctors.')}</p>}
+    </Section>
     <Section icon="report" title={t('Contact details')} note={t('Optional')}>
      <div className="form-row">
       <label>{t('Phone')}<input type="tel" inputMode="tel" maxLength={15} pattern="\+?[0-9]{10,15}" value={f.phone} onChange={e=>set('phone',e.target.value)} placeholder="03001234567"/></label>
@@ -88,10 +96,6 @@ export function RegisterPatientPage({patients,doctors,patient,onRegistered,onUpd
       <label>{t('CNIC')}<input inputMode="numeric" maxLength={15} pattern="\d{5}-?\d{7}-?\d" value={f.cnic} onChange={e=>set('cnic',e.target.value)} placeholder={t('XXXXX-XXXXXXX-X')}/></label>
       <label>{t('Passport number')}<input maxLength={20} value={f.passport} onChange={e=>set('passport',e.target.value.toUpperCase())}/></label>
      </div>
-    </Section>
-    <Section icon="doctor" title={t('Assigned doctor')} note={t('Optional')}>
-     <label>{t('Doctor')}<select value={f.doctorId} onChange={e=>set('doctorId',e.target.value)}><option value="">{t('Not assigned')}</option>{activeDoctors.map(d=><option key={d.id} value={d.id}>{d.name}{d.specialty?` · ${d.specialty}`:''}</option>)}</select></label>
-     {!activeDoctors.length&&<p className="hint">{t('No doctors yet. Add them under Clinic → Add doctor.')}</p>}
     </Section>
     {error&&<div className="error" role="alert">{error}</div>}
     <div className="form-actions sticky-actions"><button type="button" className="secondary" onClick={()=>{setF(editing?fromPatient(patient):blank);setError('');}} disabled={busy}>{editing?t('Undo changes'):t('Clear form')}</button><button className="primary" disabled={busy}>{busy?t('Saving…'):editing?t('Save changes'):t('Register patient')}</button></div>

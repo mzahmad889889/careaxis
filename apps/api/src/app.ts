@@ -2,7 +2,7 @@ import express from 'express';
 import { randomBytes,randomUUID,scryptSync,timingSafeEqual } from 'node:crypto';
 import { MemoryStore,type Store,type Data } from './store.js';
 import { registerResults } from './results.js';
-import { registerCatalog,orderableTests } from './catalog.js';
+import { registerCatalog} from './catalog.js';
 import { registerSamples,createSamples,allSamplesCollected } from './samples.js';
 import { registerDoctors,resolveDoctorId } from './doctors.js';
 import { parsePatient } from './patients.js';
@@ -14,6 +14,8 @@ import { registerClinical,pendingSuggestion,completeSuggestion } from './clinica
 import { CAPABILITIES,ROLE_LABELS,can,currentActor,currentUser,currentTenant,requiredCapability,runAs,type SessionUser } from './access.js';
 import { PLATFORM,findAccount,emailInUse,registerSignup,registerOrganization,subscriptionState,setBuiltInStarter } from './platform.js';
 import { registerSuperAdmin } from './superadmin.js';
+import { registerLabPackages, orderSelection } from './lab-starter.js';
+import { registerVisits, createVisit } from './visits.js';
 function fail(message:string,status=400):never{throw Object.assign(new Error(message),{status});}
 const fail409=(message:string):never=>fail(message,409);
 type Config={email:string;password:string;tenant:string;demo?:boolean;organizationName?:string;trustProxy?:number;resetSuperAdmin2fa?:boolean;builtInStarter?:boolean};
@@ -175,7 +177,9 @@ export function createApp(raw:Store=new MemoryStore(),config:Config={email:'',pa
  registerNotifications(app,store,tenant);
  registerClinical(app,store,tenant,notifier,doctorPatientIds);
  registerUsers(app,store,tenant,config.email,revokeSessions,email=>emailInUse(raw,tenant,email));
+ registerLabPackages(app,store,tenant,actorOf);
  registerCatalog(app,store,tenant,actorOf);
+ registerVisits(app,store,tenant,actorOf);
  registerSamples(app,store,tenant,actorOf);
  registerDoctors(app,store,tenant,actorOf);
  registerPharmacy(app,store,tenant,actorOf,notifier);
@@ -198,7 +202,9 @@ export function createApp(raw:Store=new MemoryStore(),config:Config={email:'',pa
   const id=randomUUID();
   const patient=await store.add('patients',tenant,{id,mrn:'CA-'+id.slice(0,8).toUpperCase(),...fields,doctorId,createdAt:new Date().toISOString(),createdBy:currentActor(),...(fields.phone?{dedupe:fields.name.toLowerCase()+':'+fields.phone}:{})});
   if(patient.doctorId)await assigned(patient);
-  res.status(201).json(strip(patient));
+  // The patient is saved even if the fee bill fails; the slip dialog can create it again.
+  const visit=await createVisit(store,tenant,patient,currentActor()).catch(()=>null);
+  res.status(201).json({...strip(patient),...(visit?{visit}:{})});
  });
  // Edits every registration field except the MR number and registration date; each change is recorded.
  // Existing lab orders keep the patient name they were created with.
@@ -248,16 +254,17 @@ export function createApp(raw:Store=new MemoryStore(),config:Config={email:'',pa
 
  app.get('/api/orders',async(_req,res)=>{const mine=await doctorPatientIds();res.json((await store.list('orders',tenant)).filter(o=>!mine||mine.has(o.patientId)));});
  app.post('/api/orders',async(req,res)=>{
-  const {patientId,testIds,suggestionId}=req.body||{},patient=(await store.list('patients',tenant)).find(p=>p.id===patientId);
-  if(!patient||!Array.isArray(testIds)||!testIds.length||testIds.length>20||new Set(testIds).size!==testIds.length||testIds.some(id=>typeof id!=='string')){res.status(400).json({error:'Select an existing patient and valid, distinct tests.'});return;}
+  const {patientId,testIds=[],packageIds=[],suggestionId}=req.body||{},patient=(await store.list('patients',tenant)).find(p=>p.id===patientId);
+  const distinct=(v:unknown,max:number)=>Array.isArray(v)&&v.length<=max&&new Set(v).size===v.length&&v.every(id=>typeof id==='string');
+  if(!patient||!distinct(testIds,20)||!distinct(packageIds,10)||!(testIds.length+packageIds.length)){res.status(400).json({error:'Select an existing patient and valid, distinct tests.'});return;}
   if(patient.archived){res.status(400).json({error:'This patient is archived. Restore the patient before creating an order.'});return;}
   // Orders keep a snapshot of each test (name, sample, price…) taken from the current catalog.
   const suggestion=await pendingSuggestion(store,tenant,suggestionId,'tests',patient.id);
-  const resolved=await orderableTests(store,tenant,testIds);if(!resolved.tests){res.status(400).json({error:resolved.error});return;}
+  const resolved=await orderSelection(store,tenant,testIds,packageIds);if(!resolved.tests){res.status(400).json({error:resolved.error});return;}
   const tests=resolved.tests,id=randomUUID(),at=new Date().toISOString();
   // Samples are created first: if this request fails part-way, unused samples point at an order that does not exist and cannot be collected.
   const sampleIds=await createSamples(store,tenant,id,tests,at);
-  const order=await store.add('orders',tenant,{id,number:'LAB-'+id.slice(0,8).toUpperCase(),patientId,patientName:patient.name,tests,total:tests.reduce((s,t)=>s+t.price,0),status:'Ordered',createdAt:at,sampleTracking:true,sampleIds,...(suggestion?{suggestionId:suggestion.id}:{}),history:[{status:'Ordered',at,actor:currentActor()}]});
+  const order=await store.add('orders',tenant,{id,number:'LAB-'+id.slice(0,8).toUpperCase(),patientId,patientName:patient.name,tests,...(resolved.packages.length?{packages:resolved.packages}:{}),total:resolved.total,status:'Ordered',createdAt:at,sampleTracking:true,sampleIds,...(suggestion?{suggestionId:suggestion.id}:{}),history:[{status:'Ordered',at,actor:currentActor()}]});
   await completeSuggestion(store,tenant,suggestion,{orderId:order.id,orderNumber:order.number},currentActor());
   res.status(201).json(order);
  });

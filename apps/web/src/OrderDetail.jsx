@@ -1,6 +1,7 @@
 import React,{useState} from 'react';
 import {Icon,Dialog,Badge,date,money,stages,stageLabel,api,ageText,useCan} from './ui.jsx';
 import SampleSection from './SampleSection.jsx';
+import {printSlip} from './receipt.js';
 import {t,plural} from './i18n.js';
 
 // No units, reference limits or other clinical values are ever prefilled.
@@ -19,11 +20,18 @@ const hasLimit=v=>v!==null&&v!==undefined;
 const referenceText=r=>hasLimit(r.low)&&hasLimit(r.high)?`${r.low} – ${r.high}`:hasLimit(r.low)?`≥ ${r.low}`:hasLimit(r.high)?`≤ ${r.high}`:t('No reference limit provided');
 const isAbnormal=r=>r.flag==='Low'||r.flag==='High';
 
-export default function OrderDetail({order,patient,demo,organizationName,initialTab,onClose,onChanged}){
+export default function OrderDetail({order,patient,doctors=[],demo,organizationName,initialTab,onClose,onChanged}){
  const [tab,setTab]=useState(()=>initialTab||(order.sampleTracking&&order.status==='Ordered'?'Samples':'Results')),[busy,setBusy]=useState(false),[error,setError]=useState(''),[dirty,setDirty]=useState(false),[confirm,setConfirm]=useState(false);
  const can=useCan();
  const [reviewed,setReviewed]=useState(false),[returning,setReturning]=useState(false),[reason,setReason]=useState('');
  const [rows,setRows]=useState(()=>rowsFrom(order));
+ // 80 mm slip: packages with their tests, then single tests. Payments are shown to roles that can see them.
+ const printLabSlip=async()=>{
+  let paid;
+  if(can('payments.view')){try{paid=Math.round((await api('payments')).filter(p=>p.status==='Recorded'&&p.sourceType==='order'&&p.sourceId===order.id).reduce((s,p)=>s+p.amount,0)*100)/100;}catch{paid=undefined;}}
+  const lines=[...(order.packages||[]).map(p=>({name:p.name,amount:p.price,sub:order.tests.filter(x=>x.packageId===p.id).map(x=>x.name).join(', ')})),...order.tests.filter(x=>!x.packageId).map(x=>({name:x.name,amount:x.price}))];
+  printSlip({organization:organizationName,title:'Lab order slip',number:order.number,createdAt:order.createdAt,patient:{name:order.patientName,mrn:patient?.mrn,details:patient?`${ageText(patient)} / ${patient.sex}`:''},doctor:doctors.find(d=>d.id===patient?.doctorId)?.name,lines,total:order.total,paid,actor:order.history?.[0]?.actor});
+ };
  const mutate=async(fn,message,after)=>{setBusy(true);setError('');try{const updated=await fn();setDirty(false);setConfirm(false);setReviewed(false);setReturning(false);setReason('');after?.(updated);onChanged(updated,message);}catch(e){setError(e.message);}finally{setBusy(false);}};
  const update=(index,changes)=>{setDirty(true);setConfirm(false);setRows(rows.map((r,i)=>i===index?{...r,...changes}:r));};
  const stageIndex=stages.indexOf(order.status),canEdit=order.status==='Processing',showReport=!!order.results?.length&&['Review','Verified'].includes(order.status);
@@ -37,7 +45,7 @@ export default function OrderDetail({order,patient,demo,organizationName,initial
   <div className="order-detail">
    <section className="patient-strip"><div className="patient-avatar">{order.patientName.slice(0,2).toUpperCase()}</div><div><h3>{order.patientName}</h3><p>{patient?.mrn||t('Patient record')} · {patient?`${ageText(patient)} / ${patient.sex}`:'—'}</p></div><Badge status={order.status}/></section>
    <ol className="stage-line">{stages.map((s,i)=><li key={s} className={i<=stageIndex?'reached':''}><span>{i<stageIndex?<Icon name="check" size={13}/>:i+1}</span>{s}</li>)}</ol>
-   <div className="detail-meta"><div><span>{t('Registered')}</span><strong>{date(order.createdAt)}</strong></div><div><span>{t('Investigations')}</span><strong>{plural(order.tests.length,'{n} test','{n} tests')}</strong></div><div><span>{t('Order value')}</span><strong>{money(order.total)}</strong></div></div>
+   <div className="detail-meta"><div><span>{t('Registered')}</span><strong>{date(order.createdAt)}</strong></div><div><span>{t('Investigations')}</span><strong>{plural(order.tests.length,'{n} test','{n} tests')}</strong></div><div><span>{t('Order value')}</span><strong>{money(order.total)}</strong></div>{order.packages?.length>0&&<div><span>{t('Packages')}</span><strong>{order.packages.map(p=>p.name).join(', ')}</strong></div>}<div><button type="button" className="secondary small" onClick={printLabSlip}><Icon name="print" size={15}/>{t('Print slip')}</button></div></div>
    <div className="detail-tabs" role="tablist" aria-label={t('Order details')}>{['Samples','Results','Activity'].map(tx=><button type="button" role="tab" aria-selected={tab===tx} key={tx} className={tab===tx?'active':''} onClick={()=>setTab(tx)}><Icon name={tx==='Samples'?'lab':tx==='Results'?'report':'clock'} size={16}/> {t(tx)}</button>)}</div>
    {error&&<div className="error" role="alert">{error}</div>}
    {tab==='Samples'?<SampleSection order={order} patient={patient} demo={demo} onOrderChanged={onChanged}/>:tab==='Activity'?<ol className="activity-list">{order.history.map((event,i)=><li key={i}><span className="event-dot"/><div><strong>{event.action||stageLabel[event.status]||event.status}</strong>{event.reason&&<p>{t('Reason:')} {event.reason}</p>}{event.sampleId&&<p>{t('Sample {id}. Rejection details are on the Samples tab.',{id:event.sampleId})}</p>}{event.clearedResults&&<p>{t('{n} previously entered result value(s) cleared.',{n:event.clearedResults.length})}</p>}<p>{event.actor||t('Workspace administrator')}</p><small>{date(event.at)}</small></div></li>)}</ol>:<>

@@ -5,7 +5,7 @@ import {t} from './i18n.js';
 const PAYMENT_METHODS=['Cash','Card','Bank transfer','Mobile wallet','Other'];
 const EXPENSE_CATEGORIES=['Rent','Salaries','Supplies','Utilities','Maintenance','Marketing','Other'];
 const monthStart=()=>todayISO().slice(0,8)+'01';
-const sourceLabel=tx=>tx==='order'?t('Lab order'):t('Pharmacy sale');
+const sourceLabel=tx=>tx==='order'?t('Lab order'):tx==='visit'?t('Doctor fee'):t('Pharmacy sale');
 
 function PaymentDialog({bill,onClose,onSaved}){
  const [amount,setAmount]=useState(String(bill.due)),[method,setMethod]=useState('Cash'),[noteText,setNote]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -70,7 +70,7 @@ function Breakdown({title,values,empty}){
  return <section className="card pad"><h2 className="card-title">{title}</h2>{!entries.length?<p className="muted">{empty}</p>:<dl className="breakdown">{entries.map(([k,v])=><div key={k}><dt>{k}</dt><dd>{money(v)}</dd></div>)}</dl>}</section>;
 }
 
-function SummaryTab({onPay,refreshKey}){
+function SummaryTab({onPay,onVoidBill,refreshKey}){
  const [preset,setPreset]=useState('month'),[from,setFrom]=useState(monthStart()),[to,setTo]=useState(todayISO()),[data,setData]=useState(null),[error,setError]=useState('');
  const choose=p=>{setPreset(p);if(p==='today'){setFrom(todayISO());setTo(todayISO());}if(p==='month'){setFrom(monthStart());setTo(todayISO());}};
  useEffect(()=>{
@@ -85,7 +85,7 @@ function SummaryTab({onPay,refreshKey}){
   {error&&<div className="error" role="alert">{error}</div>}
   {!data?!error&&<p className="muted" role="status">{t('Loading…')}</p>:<>
    <div className="kpis">
-    <div className="kpi"><span>{t('Billed')}</span><strong>{money(data.income.total)}</strong><small>{t('Lab {lab} · Pharmacy {pharmacy}',{lab:money(data.income.lab),pharmacy:money(data.income.pharmacy)})}</small></div>
+    <div className="kpi"><span>{t('Billed')}</span><strong>{money(data.income.total)}</strong><small>{t('Lab {lab} · Pharmacy {pharmacy} · Doctor fees {doctor}',{lab:money(data.income.lab),pharmacy:money(data.income.pharmacy),doctor:money(data.income.doctor||0)})}</small></div>
     <div className="kpi"><span>{t('Received')}</span><strong>{money(data.received.total)}</strong><small>{t('Payments recorded in range')}</small></div>
     <div className="kpi"><span>{t('Expenses')}</span><strong>{money(data.expenses.total)}</strong><small>{t('Recorded in range')}</small></div>
     <div className="kpi"><span>{t('Net cash')}</span><strong className={data.net<0?'neg':''}>{money(data.net)}</strong><small>{t('Received − expenses')}</small></div>
@@ -99,7 +99,7 @@ function SummaryTab({onPay,refreshKey}){
     <div className="card-head"><h2 className="card-title">{t('Amounts due')}</h2><span className="toolbar-note">{t('Oldest first')}{data.outstanding.items.length===50?' · '+t('first 50 shown'):''}</span></div>
     {!data.outstanding.items.length?<p className="table-empty">{t('Nothing is due. All bills are fully paid.')}</p>
     :<div className="tablewrap"><table className="table"><thead><tr><th>{t('Bill')}</th><th>{t('Type')}</th><th>{t('Patient')}</th><th>{t('Date')}</th><th className="num">{t('Total')}</th><th className="num">{t('Due')}</th><th><span className="sr-only">{t('Actions')}</span></th></tr></thead>
-     <tbody>{data.outstanding.items.map(b=><tr key={b.sourceType+b.id}><td><strong className="mono">{b.number}</strong></td><td>{sourceLabel(b.sourceType)}</td><td>{b.patientName||<span className="muted">{t('Walk-in')}</span>}</td><td className="nowrap">{date(b.createdAt)}</td><td className="num">{money(b.total)}</td><td className="num"><strong>{money(b.due)}</strong></td><td className="row-actions">{onPay&&<button className="ghost strong" onClick={()=>onPay(b)}>{t('Record payment')}</button>}</td></tr>)}</tbody></table></div>}
+     <tbody>{data.outstanding.items.map(b=><tr key={b.sourceType+b.id}><td><strong className="mono">{b.number}</strong></td><td>{sourceLabel(b.sourceType)}</td><td>{b.patientName||<span className="muted">{t('Walk-in')}</span>}</td><td className="nowrap">{date(b.createdAt)}</td><td className="num">{money(b.total)}</td><td className="num"><strong>{money(b.due)}</strong></td><td className="row-actions">{onPay&&<button className="ghost strong" onClick={()=>onPay(b)}>{t('Record payment')}</button>}{onVoidBill&&b.sourceType==='visit'&&b.due===b.total&&<IconButton icon="xcircle" tone="danger" label={t('Void fee bill {number}',{number:b.number})} onClick={()=>onVoidBill(b)}/>}</td></tr>)}</tbody></table></div>}
    </section>
    <section className="card">
     <div className="card-head"><h2 className="card-title">{t('Daily totals')}</h2></div>
@@ -136,13 +136,13 @@ export default function AccountingPage({notify,tab='summary',onTab:setTab}){
  const shown=tabs.some(([k])=>k===tab)?tab:tabs[0]?.[0];
  const changed=useCallback(msg=>{setKey(k=>k+1);notify(msg);},[notify]);
  return <>
-  <PageHeader title={t('Accounting')} description={t('Billing from lab orders and pharmacy sales, payments received, and expenses.')}/>
+  <PageHeader title={t('Accounting')} description={t('Billing from lab orders, pharmacy sales and doctor fees, payments received, and expenses.')}/>
   <Tabs label={t('Accounting sections')} value={shown} onChange={setTab} tabs={tabs.map(([k,l])=>[k,t(l)])}/>
-  {shown==='summary'&&<SummaryTab refreshKey={key} onPay={can('payments.record')?setPaying:undefined}/>}
+  {shown==='summary'&&<SummaryTab refreshKey={key} onPay={can('payments.record')?setPaying:undefined} onVoidBill={can('payments.void')?b=>setVoiding({kind:'visits',record:{id:b.id,amount:b.total,sourceNumber:b.number}}):undefined}/>}
   {shown==='payments'&&<RecordsTab kind="payments" refreshKey={key} onVoid={can('payments.void')?r=>setVoiding({kind:'payments',record:r}):undefined}/>}
   {shown==='expenses'&&<RecordsTab kind="expenses" refreshKey={key} onVoid={r=>setVoiding({kind:'expenses',record:r})} onAdd={()=>setAddingExpense(true)}/>}
   {paying&&<PaymentDialog bill={paying} onClose={()=>setPaying(null)} onSaved={p=>{setPaying(null);changed(t('{amount} received for {number}.',{amount:money(p.amount),number:p.sourceNumber}));}}/>}
-  {voiding&&<VoidDialog title={voiding.kind==='payments'?t('Void payment'):t('Void expense')} description={`${money(voiding.record.amount)} · ${voiding.kind==='payments'?voiding.record.sourceNumber:voiding.record.description}`} path={`${voiding.kind}/${voiding.record.id}/void`} onClose={()=>setVoiding(null)} onSaved={()=>{setVoiding(null);changed(voiding.kind==='payments'?t('Payment voided. The amount is due again.'):t('Expense voided.'));}}/>}
+  {voiding&&<VoidDialog title={voiding.kind==='payments'?t('Void payment'):voiding.kind==='visits'?t('Void fee bill'):t('Void expense')} description={`${money(voiding.record.amount)} · ${voiding.kind==='expenses'?voiding.record.description:voiding.record.sourceNumber}`} path={`${voiding.kind}/${voiding.record.id}/void`} onClose={()=>setVoiding(null)} onSaved={()=>{setVoiding(null);changed(voiding.kind==='payments'?t('Payment voided. The amount is due again.'):voiding.kind==='visits'?t('Fee bill voided.'):t('Expense voided.'));}}/>}
   {addingExpense&&<ExpenseDialog onClose={()=>setAddingExpense(false)} onSaved={e=>{setAddingExpense(false);changed(t('Expense of {amount} added.',{amount:money(e.amount)}));}}/>}
  </>;
 }

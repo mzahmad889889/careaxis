@@ -837,3 +837,15 @@ textarea{width:100%;resize:vertical}
 .sa-content{max-width:1200px;margin:0 auto}
 .org-badges{display:flex;gap:6px;flex-wrap:wrap}
 @media(max-width:700px){.sa-top{padding:10px 12px}.sa-tabs{order:3;width:100%;overflow-x:auto;flex-wrap:nowrap}}
+
+/* Lab packages, unpriced items and patient slips */
+.quick-price{display:flex;flex-wrap:wrap;align-items:center;gap:6px;justify-content:flex-end}
+.quick-price input{width:110px}
+.quick-price .error-text{flex-basis:100%;text-align:end}
+.error-text{color:var(--danger);font-size:12px}
+.warn-chip{background:var(--warning-soft);color:var(--warning-text)}
+.package-tests{margin:8px 0 0;padding-inline-start:18px;font-size:12.5px;color:var(--muted)}
+.package-tests li{margin:2px 0}
+.choice-list.short{max-height:220px}
+.choice.unavailable{opacity:.6;cursor:not-allowed}
+.form-row.align-end{align-items:end}

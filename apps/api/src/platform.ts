@@ -8,6 +8,7 @@ export const BUILT_IN_COUNT=BUILT_IN_STARTER.length;
 // The built-in list is used when the server enables it (the production server does; tests opt in).
 let builtInStarter=false;
 export const setBuiltInStarter=(on:boolean)=>{builtInStarter=on;};
+export const builtInStarterOn=()=>builtInStarter;
 
 // Workspaces (organizations) and their subscriptions.
 // Every clinic that signs up gets its own workspace id ("tenant"); all of its records are stored under

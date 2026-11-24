@@ -50,13 +50,60 @@ ${sale.total-paid>0.004?`<tr><td>Balance due</td><td class="num">${esc(rs(sale.t
 </body></html>`;
 }
 
+/**
+ * 80 mm patient slip for a doctor fee bill or a lab order. lines: [{name, amount, sub}]; amount null
+ * means "included" (a test inside a package). All values are escaped.
+ */
+export function slipHtml({organization,title,number,createdAt,patient,doctor,lines,total,paid,actor}){
+ const rows=lines.map(l=>`<tr><td class="name">${esc(l.name)}</td><td class="num">${l.amount===null||l.amount===undefined?'incl.':esc(rs(l.amount))}</td></tr>${l.sub?`<tr><td colspan="2" class="small">${esc(l.sub)}</td></tr>`:''}`).join('');
+ const due=Math.max(0,(total||0)-(paid||0));
+ return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(number)}</title><style>
+@page{size:80mm auto;margin:0}
+*{box-sizing:border-box}
+body{margin:0;width:80mm;padding:4mm 4mm 6mm;font:12px/1.35 'Courier New',ui-monospace,monospace;color:#000;background:#fff}
+h1{font-size:15px;text-align:center;margin:0 0 2px}
+.center{text-align:center}.small{font-size:11px}
+hr{border:0;border-top:1px dashed #000;margin:6px 0}
+table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:top}.num{text-align:right;white-space:nowrap;padding-left:6px}
+.name{font-weight:700;padding-top:3px}
+.total td{font-size:14px;font-weight:700;padding-top:4px}
+</style></head><body>
+<h1>${esc(organization)}</h1>
+<div class="center small">${esc(title)}</div>
+<hr>
+<table>
+<tr><td>Slip</td><td class="num">${esc(number)}</td></tr>
+<tr><td>Date</td><td class="num">${esc(when(createdAt))}</td></tr>
+<tr><td>Patient</td><td class="num">${esc(patient.name)}</td></tr>
+${patient.mrn?`<tr><td>MR no.</td><td class="num">${esc(patient.mrn)}</td></tr>`:''}
+${patient.details?`<tr><td>Age / sex</td><td class="num">${esc(patient.details)}</td></tr>`:''}
+${doctor?`<tr><td>Doctor</td><td class="num">${esc(doctor)}</td></tr>`:''}
+</table>
+<hr>
+<table>${rows}</table>
+<hr>
+<table>
+<tr class="total"><td>TOTAL</td><td class="num">${esc(rs(total))}</td></tr>
+${paid?`<tr><td>Paid</td><td class="num">${esc(rs(paid))}</td></tr>`:''}
+${paid!==undefined?`<tr><td>Balance due</td><td class="num">${esc(rs(due))}</td></tr>`:''}
+</table>
+<hr>
+${actor?`<div class="center small">By ${esc(actor)}</div>`:''}
+<div class="center small">Thank you</div>
+</body></html>`;
+}
+
 /** Opens the print dialog for the receipt. */
-export function printReceipt(data){
+export function printReceipt(data){printHtml(receiptHtml(data));}
+export function printSlip(data){printHtml(slipHtml(data));}
+
+/** Prints an HTML document from a hidden frame, so the app's own print styles are not affected. */
+function printHtml(html){
  const frame=document.createElement('iframe');
  frame.setAttribute('aria-hidden','true');frame.tabIndex=-1;
  Object.assign(frame.style,{position:'fixed',right:'0',bottom:'0',width:'0',height:'0',border:'0',visibility:'hidden'});
  document.body.appendChild(frame);
  const done=()=>setTimeout(()=>frame.remove(),1000);
  frame.onload=()=>{try{frame.contentWindow.focus();frame.contentWindow.addEventListener('afterprint',done);frame.contentWindow.print();}catch{done();}setTimeout(done,60000);};
- frame.srcdoc=receiptHtml(data);
+ frame.srcdoc=html;
 }

@@ -74,7 +74,7 @@ describe('summary',()=>{
   await call('post',`expenses/${e2.id}/void`,{reason:'Test'});
 
   const s=(await call('get',`accounting/summary?from=${today}&to=${today}&tzOffset=0`)).body;
-  expect(s.income).toEqual({lab:1000,pharmacy:51,total:1051});
+  expect(s.income).toEqual({lab:1000,pharmacy:51,doctor:0,total:1051});
   expect(s.received).toEqual({total:651,byMethod:{Cash:600,Card:51}});
   expect(s.expenses).toEqual({total:300,byCategory:{Rent:300}});
   expect(s.net).toBe(351);
