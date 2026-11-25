@@ -39,6 +39,7 @@ export const ROUTE_RULES:[string,RegExp,Capability|null][]=[
  R('GET','catalog','catalog.view'),R('POST','catalog','catalog.manage'),R('PATCH',`catalog/${ID}`,'catalog.manage'),
  R('GET','lab-packages','catalog.view'),R('POST','lab-packages','catalog.manage'),R('PATCH',`lab-packages/${ID}`,'catalog.manage'),
  R('GET',`patients/${ID}/visits`,'payments.view'),R('POST',`patients/${ID}/visits`,'patients.edit'),R('POST',`visits/${ID}/void`,'payments.void'),
+ R('GET',`patients/${ID}/bills`,'payments.view'),R('POST','checkout','payments.record'),
  R('GET','orders','orders.view'),R('POST','orders','orders.create'),R('PATCH',`orders/${ID}`,'orders.process'),
  R('GET',`orders/${ID}/samples`,'orders.view'),
  R('GET',`samples/${ID}`,'samples.collect'),R('POST',`samples/${ID}/collect`,'samples.collect'),

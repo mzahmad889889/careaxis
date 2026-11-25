@@ -1,7 +1,7 @@
 import React,{useEffect,useMemo,useState} from 'react';
 import {IconButton,api,Icon,Dialog,Empty,PageHeader,Tabs,money,date,useCan} from './ui.jsx';
 import {t,plural} from './i18n.js';
-import {printReceipt} from './receipt.js';
+import {printReceipt,printCheckout} from './receipt.js';
 
 const FORMS=['Tablet','Capsule','Syrup','Suspension','Injection','Infusion','Cream','Ointment','Gel','Drops','Inhaler','Sachet','Suppository','Other'];
 const ADJUST_REASONS=['Physical count','New stock received','Damaged or expired removed','Returned to supplier','Correction'];
@@ -241,14 +241,41 @@ function StockTab({medicines,markup,onMarkup,onSaved,onImported,startImport,onIm
 }
 
 // --- Sales ------------------------------------------------------------------------------------
+// Paisa left after a percent or rupee discount (same rule as the server); null when the discount is invalid.
+const afterOff=(grossPaisa,type,raw)=>{
+ if(raw===''||raw===undefined)return grossPaisa;
+ const v=Number(raw);if(!Number.isFinite(v)||v<0||Math.abs(v*100-Math.round(v*100))>1e-6)return null;
+ if(type==='percent'){if(v>100)return null;return Math.round(grossPaisa*(100-v)/100);}
+ const net=grossPaisa-Math.round(v*100);return net<0?null:net;
+};
+function DiscountInput({label,type,value,onType,onValue,max}){
+ return <div className="disc-input"><input aria-label={label} type="number" min="0" max={type==='percent'?100:max} step="0.01" placeholder="0" value={value} onChange={e=>onValue(e.target.value)}/><select aria-label={t('Discount type')} value={type} onChange={e=>onType(e.target.value)}><option value="percent">%</option><option value="amount">{t('Rs.')}</option></select></div>;
+}
+
 function SellTab({medicines,markup,organization,patients,onSold,presetPatient,suggestion,onSuggestionDone}){
+ const can=useCan(),showBills=can('payments.view')&&can('payments.record');
  const available=medicines.filter(m=>m.active&&m.stock>0);
- const blank=()=>({key:Math.random(),medicineId:'',quantity:'1',discount:''});
+ const blank=()=>({key:Math.random(),medicineId:'',quantity:'1',discount:'',discountType:'percent'});
  // From a doctor's suggestion: medicines that are in stock start as sale lines with the suggested quantity.
- const fromSuggestion=()=>{const ls=(suggestion?.medicines||[]).filter(m=>m.medicineId&&available.some(a=>a.id===m.medicineId)).map(m=>({key:Math.random(),medicineId:m.medicineId,quantity:String(m.quantity||1),discount:String(available.find(a=>a.id===m.medicineId)?.discount||0)}));return ls.length?ls:[blank()];};
+ const fromSuggestion=()=>{const ls=(suggestion?.medicines||[]).filter(m=>m.medicineId&&available.some(a=>a.id===m.medicineId)).map(m=>({key:Math.random(),medicineId:m.medicineId,quantity:String(m.quantity||1),discount:String(available.find(a=>a.id===m.medicineId)?.discount||0),discountType:'percent'}));return ls.length?ls:[blank()];};
  const [patientId,setPatientId]=useState(suggestion?.patientId||presetPatient||''),[lines,setLines]=useState(fromSuggestion),[method,setMethod]=useState('Cash'),[paid,setPaid]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[receipt,setReceipt]=useState(null);
- // Each line's discount starts at the medicine's default and can be changed. Amounts in paisa.
- const priced=lines.map(l=>{const m=medicines.find(x=>x.id===l.medicineId);const q=Number(l.quantity),d=l.discount===''?0:Number(l.discount);const okD=d>=0&&d<=100;return {...l,m,q,d,okD,unit:m?sellOf(m,markup):0,line:m&&Number.isInteger(q)&&q>0&&okD?Math.round(Math.round(sellOf(m,markup)*100)*q*(100-d)/100):0};});
+ const [bills,setBills]=useState([]),[billsError,setBillsError]=useState(''),[billsKey,setBillsKey]=useState(0);
+ // The patient's unpaid doctor fee and lab bills, ticked by default.
+ useEffect(()=>{
+  setBills([]);setBillsError('');
+  if(!patientId||!showBills)return;
+  let alive=true;
+  api(`patients/${patientId}/bills`).then(list=>{if(alive)setBills(list.map(b=>({...b,earlierDiscount:b.discount,pick:true,discount:'',discountType:'percent'})));}).catch(e=>{if(alive)setBillsError(e.message);});
+  return()=>{alive=false;};
+ },[patientId,showBills,billsKey]);
+ // Each line's discount starts at the medicine's default (percent) and can be changed to percent or rupees. Amounts in paisa.
+ const priced=lines.map(l=>{const m=medicines.find(x=>x.id===l.medicineId);const q=Number(l.quantity);const gross=m&&Number.isInteger(q)&&q>0?Math.round(sellOf(m,markup)*100)*q:0;const net=afterOff(gross,l.discountType,l.discount);return {...l,m,q,okD:net!==null,unit:m?sellOf(m,markup):0,gross,line:net??0};});
+ // A bill discount applies to the bill's original amount and replaces any earlier discount on it.
+ const billLines=bills.map(b=>{
+  if(b.discount==='')return {...b,due:Math.round(b.due*100),ok:true};
+  const after=afterOff(Math.round(b.total*100),b.discountType,b.discount),due=after===null?null:after-Math.round(b.paid*100);
+  return {...b,due,ok:due!==null&&due>=0};
+ });
  // Barcode scanner: adds the medicine, or one more of it if it is already on the sale.
  const [scan,setScan]=useState(''),[scanMsg,setScanMsg]=useState('');
  const scanRef=React.useRef(null);
@@ -260,47 +287,60 @@ function SellTab({medicines,markup,organization,patients,onSold,presetPatient,su
   if(!m){setScanMsg(t('No medicine has barcode {code}. Add it to the medicine under Edit.',{code}));return;}
   if(!m.active||m.stock<=0){setScanMsg(t('{name} is not available for sale (inactive or out of stock).',{name:m.name}));return;}
   setScanMsg(t('Added {name}.',{name:m.name}));
-  setLines(ls=>{const hit=ls.find(l=>l.medicineId===m.id);if(hit)return ls.map(l=>l.key===hit.key?{...l,quantity:String((Number(l.quantity)||0)+1)}:l);const empty=ls.find(l=>!l.medicineId);const line={key:Math.random(),medicineId:m.id,quantity:'1',discount:m.discount?String(m.discount):''};return empty?ls.map(l=>l.key===empty.key?line:l):[...ls,line];});
+  setLines(ls=>{const hit=ls.find(l=>l.medicineId===m.id);if(hit)return ls.map(l=>l.key===hit.key?{...l,quantity:String((Number(l.quantity)||0)+1)}:l);const empty=ls.find(l=>!l.medicineId);const line={key:Math.random(),medicineId:m.id,quantity:'1',discount:m.discount?String(m.discount):'',discountType:'percent'};return empty?ls.map(l=>l.key===empty.key?line:l):[...ls,line];});
  };
- const totalPaisa=priced.reduce((s,l)=>s+l.line,0),total=totalPaisa/100;
+ const picked=billLines.filter(b=>b.pick);
+ const medicinesPaisa=priced.reduce((s,l)=>s+l.line,0),billsPaisa=picked.reduce((s,b)=>s+(b.ok?b.due:0),0);
+ const total=(medicinesPaisa+billsPaisa)/100;
  useEffect(()=>{setPaid(total?String(total):'');},[total]);
  const update=(key,changes)=>setLines(ls=>ls.map(l=>l.key===key?{...l,...changes}:l));
- const problems=priced.filter(l=>l.m&&(!(Number.isInteger(l.q)&&l.q>0)||l.q>l.m.stock||!l.okD));
+ const updateBill=(key,changes)=>setBills(bs=>bs.map(b=>b.sourceType+b.id===key?{...b,...changes}:b));
+ const chosen=priced.filter(l=>l.m);
+ const problems=[...priced.filter(l=>l.m&&(!(Number.isInteger(l.q)&&l.q>0)||l.q>l.m.stock||!l.okD)),...picked.filter(b=>!b.ok)];
  const submit=async e=>{
   e.preventDefault();setBusy(true);setError('');
   try{
-   const items=priced.filter(l=>l.m).map(l=>({medicineId:l.m.id,quantity:l.q,discount:l.d}));
-   const sale=await api('pharmacy/sales',{patientId:patientId||null,items,...(suggestion?{suggestionId:suggestion.id}:{})});
-   if(suggestion)onSuggestionDone?.();
-   const amount=Number(paid);let payment=null;
-   setReceipt({sale,payment:null});setLines([blank()]);setPatientId('');
-   if(amount>0){
-    // The sale is already saved; a failed payment is reported separately and can be recorded in Accounting.
-    try{payment=await api('payments',{sourceType:'sale',sourceId:sale.id,amount,method});setReceipt({sale,payment});}
-    catch(err){setError(t('Sale {number} was recorded, but the payment was not: {error} Record it from Accounting → Amounts due.',{number:sale.number,error:err.message}));}
-   }
-   onSold(payment?t('Sale {number} recorded · {amount} received.',{number:sale.number,amount:money(payment.amount)}):t('Sale {number} recorded.',{number:sale.number}));
-  }catch(err){setError(err.message);}finally{setBusy(false);}
+   const items=chosen.map(l=>({medicineId:l.m.id,quantity:l.q,discount:l.discount===''?0:Number(l.discount),discountType:l.discountType}));
+   const billsSent=picked.map(b=>({sourceType:b.sourceType,id:b.id,...(b.discount!==''?{discountType:b.discountType,discount:Number(b.discount)}:{})}));
+   const amount=Number(paid)||0;
+   const c=await api('checkout',{patientId:patientId||null,items,bills:billsSent,amount,...(amount>0?{method}:{}),...(suggestion&&items.length?{suggestionId:suggestion.id}:{})});
+   if(suggestion&&c.sale)onSuggestionDone?.();
+   setReceipt(c);setLines([blank()]);setPatientId('');setBillsKey(k=>k+1);
+   onSold(c.received?t('Receipt {number} · {amount} received.',{number:c.number,amount:money(c.received)}):t('Receipt {number} saved.',{number:c.number}));
+  }catch(err){setError(err.message);setBillsKey(k=>k+1);}finally{setBusy(false);}
  };
- if(!medicines.length)return <section className="card"><Empty icon="pill" title={t('No medicines in stock')} detail={t('Add or import medicines on the Stock tab before selling.')}/></section>;
+ if(!medicines.length&&!showBills)return <section className="card"><Empty icon="pill" title={t('No medicines in stock')} detail={t('Add or import medicines on the Stock tab before selling.')}/></section>;
  return <div className="grid-2-1">
   <form className="card form pad" onSubmit={submit}>
    <h2 className="card-title">{t('New sale')}</h2>
    <div className="scan-box"><Icon name="search" size={16}/><input ref={scanRef} aria-label={t('Scan a barcode')} placeholder={t('Scan a barcode to add a medicine')} value={scan} onChange={e=>setScan(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')onScan(e);}} autoComplete="off" maxLength={64}/></div>
    {scanMsg&&<p className="hint" role="status">{scanMsg}</p>}
    {suggestion&&<div className="callout suggestion-callout"><strong>{t('From the suggestion by {name}',{name:suggestion.createdByName})}</strong><ul className="plain">{suggestion.medicines.map(m=><li key={m.id}>{[m.name,m.strength].filter(Boolean).join(' ')}{m.quantity?` · ${t('Qty {n}',{n:m.quantity})}`:''}{m.instructions&&<span className="sub">{m.instructions}</span>}{(!m.medicineId||!available.some(a=>a.id===m.medicineId))&&<span className="badge badge-warning">{m.medicineId?t('Out of stock'):t('Not in stock list')}</span>}</li>)}</ul>{suggestion.note&&<p>{suggestion.note}</p>}</div>}
-   <label>{t('Patient')} <span className="optional">{t('Optional — leave empty for a walk-in sale')}</span>
+   <label>{t('Patient')} <span className="optional">{showBills?t('Choose a patient to also take their doctor fee and lab bills'):t('Optional — leave empty for a walk-in sale')}</span>
     <select value={patientId} disabled={!!suggestion} onChange={e=>setPatientId(e.target.value)}><option value="">{t('Walk-in customer')}</option>{patients.map(p=><option key={p.id} value={p.id}>{p.name} · {p.mrn}</option>)}</select></label>
-   <div className="tablewrap"><table className="table compact sale-lines"><thead><tr><th>{t('Medicine')}</th><th className="num">{t('Qty')}</th><th className="num">{t('Disc %')}</th><th className="num">{t('Amount')}</th><th><span className="sr-only">{t('Remove')}</span></th></tr></thead>
+   {billsError&&<div className="error" role="alert">{billsError}</div>}
+   {patientId&&showBills&&!billsError&&<div className="bill-block">
+    <div className="picker-head"><strong>{t('Doctor fee and lab bills')}</strong><span className="muted">{bills.length?t('{n} unpaid',{n:bills.length}):t('Nothing unpaid')}</span></div>
+    {bills.length>0&&<div className="tablewrap"><table className="table compact sale-lines"><thead><tr><th>{t('Bill')}</th><th className="num">{t('Amount')}</th><th className="num">{t('Discount')}</th><th className="num">{t('To pay')}</th></tr></thead>
+     <tbody>{billLines.map(b=><tr key={b.sourceType+b.id} className={b.pick?'':'inactive'}>
+      <td><label className="check-label"><input type="checkbox" aria-label={t('Pay {number}',{number:b.number})} checked={b.pick} onChange={e=>updateBill(b.sourceType+b.id,{pick:e.target.checked})}/><span><strong>{t(b.label)}</strong> <span className="mono muted">{b.number}</span>{b.detail&&<span className="sub">{b.detail}</span>}{b.paid>0&&<span className="sub">{t('Paid earlier {amount}',{amount:money(b.paid)})}</span>}{b.earlierDiscount>0&&<span className="sub">{t('Discount given earlier {amount}',{amount:money(b.earlierDiscount)})}</span>}</span></label></td>
+      <td className="num">{money(b.total)}</td>
+      <td className="num"><DiscountInput label={t('Discount on {number}',{number:b.number})} type={b.discountType} value={b.discount} max={b.total} onType={v=>updateBill(b.sourceType+b.id,{discountType:v})} onValue={v=>updateBill(b.sourceType+b.id,{discount:v})}/>{!b.ok&&<span className="field-error">{t('More than the amount due')}</span>}</td>
+      <td className="num">{b.ok?money(b.due/100):'—'}</td>
+     </tr>)}</tbody></table></div>}
+   </div>}
+   <div className="picker-head"><strong>{t('Medicines')}</strong>{showBills&&<span className="muted">{t('Optional when paying bills')}</span>}</div>
+   <div className="tablewrap"><table className="table compact sale-lines"><thead><tr><th>{t('Medicine')}</th><th className="num">{t('Qty')}</th><th className="num">{t('Discount')}</th><th className="num">{t('Amount')}</th><th><span className="sr-only">{t('Remove')}</span></th></tr></thead>
     <tbody>{priced.map((l,i)=><tr key={l.key}>
-     <td><select aria-label={t('Medicine {n}',{n:i+1})} value={l.medicineId} required onChange={e=>{const m=medicines.find(x=>x.id===e.target.value);update(l.key,{medicineId:e.target.value,discount:m?.discount?String(m.discount):''});}}><option value="" disabled>{t('Choose medicine')}</option>{available.filter(m=>m.id===l.medicineId||!lines.some(x=>x.medicineId===m.id)).map(m=><option key={m.id} value={m.id}>{label(m)} — {money(sellOf(m,markup))} ({t('{n} left',{n:m.stock})})</option>)}</select>
+     <td><select aria-label={t('Medicine {n}',{n:i+1})} value={l.medicineId} required={!picked.length&&i===0} onChange={e=>{const m=medicines.find(x=>x.id===e.target.value);update(l.key,{medicineId:e.target.value,discount:m?.discount?String(m.discount):'',discountType:'percent'});}}><option value="" disabled>{t('Choose medicine')}</option>{available.filter(m=>m.id===l.medicineId||!lines.some(x=>x.medicineId===m.id)).map(m=><option key={m.id} value={m.id}>{label(m)} — {money(sellOf(m,markup))} ({t('{n} left',{n:m.stock})})</option>)}</select>
       {l.m&&l.q>l.m.stock&&<span className="field-error">{t('Only {n} in stock',{n:l.m.stock})}</span>}</td>
-     <td className="num"><input aria-label={t('Quantity {n}',{n:i+1})} className="qty" type="number" min="1" step="1" required value={l.quantity} onChange={e=>update(l.key,{quantity:e.target.value})}/></td>
-     <td className="num"><input aria-label={t('Discount {n}',{n:i+1})} className="qty" type="number" min="0" max="100" step="0.01" placeholder="0" value={l.discount} onChange={e=>update(l.key,{discount:e.target.value})}/></td>
+     <td className="num"><input aria-label={t('Quantity {n}',{n:i+1})} className="qty" type="number" min="1" step="1" required={!!l.m} value={l.quantity} onChange={e=>update(l.key,{quantity:e.target.value})}/></td>
+     <td className="num"><DiscountInput label={t('Discount {n}',{n:i+1})} type={l.discountType} value={l.discount} max={l.gross/100||undefined} onType={v=>update(l.key,{discountType:v})} onValue={v=>update(l.key,{discount:v})}/>{l.m&&!l.okD&&<span className="field-error">{t('More than the amount due')}</span>}</td>
      <td className="num">{money(l.line/100)}</td>
      <td>{lines.length>1&&<button type="button" className="ghost" aria-label={t('Remove line {n}',{n:i+1})} onClick={()=>setLines(ls=>ls.filter(x=>x.key!==l.key))}><Icon name="close" size={14}/></button>}</td>
     </tr>)}</tbody></table></div>
    <button type="button" className="secondary small" disabled={lines.length>=50||lines.length>=available.length} onClick={()=>setLines(ls=>[...ls,blank()])}><Icon name="plus" size={14}/>{t('Add medicine')}</button>
+   {picked.length>0&&<dl className="breakdown sale-breakdown"><div><dt>{t('Doctor fee and lab bills')}</dt><dd>{money(billsPaisa/100)}</dd></div><div><dt>{t('Medicines')}</dt><dd>{money(medicinesPaisa/100)}</dd></div></dl>}
    <div className="sale-total"><span>{t('Total')}</span><strong>{money(total)}</strong></div>
    <div className="form-row">
     <label>{t('Amount received now (Rs.)')}<input type="number" min="0" step="0.01" max={total||undefined} value={paid} onChange={e=>setPaid(e.target.value)}/></label>
@@ -308,16 +348,17 @@ function SellTab({medicines,markup,organization,patients,onSold,presetPatient,su
    </div>
    {Number(paid)<total&&total>0&&<p className="hint">{t('{amount} will show as due in Accounting.',{amount:money(total-Number(paid||0))})}</p>}
    {error&&<div className="error" role="alert">{error}</div>}
-   <div className="form-actions"><button className="primary" disabled={busy||!total||problems.length>0||Number(paid)>total}>{busy?t('Saving…'):t('Complete sale')}</button></div>
+   <div className="form-actions"><button className="primary" disabled={busy||!(chosen.length||picked.length)||problems.length>0||Number(paid)>total}>{busy?t('Saving…'):picked.length?t('Complete payment'):t('Complete sale')}</button></div>
   </form>
   <aside className="card pad" aria-live="polite">
-   <div className="card-head-inline"><h2 className="card-title">{t('Last sale')}</h2>{receipt&&<button type="button" className="secondary small" onClick={()=>printReceipt({organization,sale:receipt.sale,payment:receipt.payment})}><Icon name="print" size={15}/>{t('Print receipt')}</button>}</div>
+   <div className="card-head-inline"><h2 className="card-title">{t('Last receipt')}</h2>{receipt&&<button type="button" className="secondary small" onClick={()=>printCheckout({organization,checkout:receipt})}><Icon name="print" size={15}/>{t('Print receipt')}</button>}</div>
    {!receipt?<p className="muted">{t('The receipt summary appears here after a sale.')}</p>:<div className="receipt">
-    <p><strong>{receipt.sale.number}</strong> · {date(receipt.sale.createdAt)}</p>
-    <p className="muted">{receipt.sale.patientName||t('Walk-in customer')}</p>
-    <ul>{receipt.sale.items.map(i=><li key={i.medicineId}><span>{i.quantity} × {i.name}{i.strength?' '+i.strength:''}{i.discount?` (−${i.discount}%)`:''}</span><span>{money(i.lineTotal)}</span></li>)}</ul>
-    <p className="receipt-total"><span>{t('Total')}</span><strong>{money(receipt.sale.total)}</strong></p>
-    <p className="muted">{receipt.payment?t('{amount} received by {method}',{amount:money(receipt.payment.amount),method:t(receipt.payment.method)}):t('No payment recorded yet')}</p>
+    <p><strong>{receipt.number}</strong> · {date(receipt.createdAt)}</p>
+    <p className="muted">{receipt.patientName||t('Walk-in customer')}</p>
+    <ul>{receipt.bills.map(b=><li key={b.id}><span>{t(b.label)} · {b.number}{b.discount>0?` (−${money(b.discount)})`:''}</span><span>{money(b.due)}</span></li>)}
+     {receipt.sale?.items.map(i=><li key={i.medicineId}><span>{i.quantity} × {i.name}{i.strength?' '+i.strength:''}{i.discount?i.discountType==='amount'?` (−${money(i.discount)})`:` (−${i.discount}%)`:''}</span><span>{money(i.lineTotal)}</span></li>)}</ul>
+    <p className="receipt-total"><span>{t('Total')}</span><strong>{money(receipt.total)}</strong></p>
+    <p className="muted">{receipt.received?t('{amount} received by {method}',{amount:money(receipt.received),method:t(receipt.method)}):t('No payment recorded yet')}</p>
    </div>}
   </aside>
  </div>;

@@ -24,6 +24,19 @@ function parseDiscount(v:unknown,label:string){
  if(typeof v!=='number'||!Number.isFinite(v)||v<0||v>100||Math.abs(v*100-Math.round(v*100))>1e-6)fail(`${label} must be a percent from 0 to 100 with at most 2 decimals.`);
  return v;
 }
+/** A fixed discount in rupees with at most 2 decimals (0 or more). */
+export function parseAmountOff(v:unknown,label:string){
+ if(v===undefined||v===null||v==='')return 0;
+ if(typeof v!=='number'||!Number.isFinite(v)||v<0||v>10_000_000||Math.abs(v*100-Math.round(v*100))>1e-6)fail(`${label} must be an amount in rupees with at most 2 decimals.`);
+ return v;
+}
+/** Paisa left after a percent or fixed-rupee discount on a gross amount; fails if the discount is larger. */
+export function afterDiscount(grossPaisa:number,type:'percent'|'amount',value:number,label:string){
+ const net=type==='amount'?grossPaisa-toPaisa(value):Math.round(grossPaisa*(100-value)/100);
+ if(net<0)fail(`${label}: the discount is more than the amount.`);
+ return net;
+}
+export const discountTypeOf=(v:unknown)=>{if(v===undefined||v===null||v==='percent')return 'percent' as const;if(v==='amount')return 'amount' as const;return fail('Discount type must be percent or amount.');};
 /**
  * Sell price used at the counter: the medicine's own sell price when set, otherwise its retail price
  * plus the workspace markup %, rounded to paisa.
@@ -220,15 +233,17 @@ export function registerPharmacy(app:Express,store:Store,tenant:string,actorOf:(
 
  // Stock and the sale are separate records with no shared transaction: lines are taken one by one and
  // put back if a later line fails. The sale is saved only after every line succeeded.
- app.post('/api/pharmacy/sales',async(req,res)=>{const actor=actorOf();
-  const items=req.body?.items,patientId=req.body?.patientId,suggestionId=req.body?.suggestionId;
+ /** Validates and saves one sale (taking stock), or throws without saving anything. */
+ const makeSale=async(body:any)=>{const actor=actorOf();
+  const items=body?.items,patientId=body?.patientId,suggestionId=body?.suggestionId;
   if(!Array.isArray(items)||!items.length||items.length>50)fail('Add between 1 and 50 medicines to the sale.');
   const all=await medicines();
   for(const item of items){
    if(!item||typeof item.medicineId!=='string'||!all.some(m=>m.id===item.medicineId))fail('Choose medicines from the stock list.');
    if(!Number.isInteger(item.quantity)||item.quantity<1||item.quantity>10_000)fail('Each quantity must be a whole number from 1 to 10,000.');
-   if(item.discount!==undefined&&item.discount!==null)parseDiscount(item.discount,'Each discount');
-   if(Object.keys(item).some(k=>!['medicineId','quantity','discount'].includes(k)))fail('Each sale line has a medicine, a quantity and an optional discount.');
+   const type=discountTypeOf(item.discountType);
+   if(item.discount!==undefined&&item.discount!==null)(type==='amount'?parseAmountOff:parseDiscount)(item.discount,'Each discount');
+   if(Object.keys(item).some(k=>!['medicineId','quantity','discount','discountType'].includes(k)))fail('Each sale line has a medicine, a quantity and an optional discount.');
   }
   if(new Set(items.map((i:any)=>i.medicineId)).size!==items.length)fail('List each medicine once.');
   let patient:Data|undefined;
@@ -238,22 +253,26 @@ export function registerPharmacy(app:Express,store:Store,tenant:string,actorOf:(
    if(patient.archived)fail('This patient is archived. Restore the patient before making a sale.');
   }
   const suggestion=await pendingSuggestion(store,tenant,suggestionId,'medicines',patient?.id??null);
-  const taken:{before:Data;quantity:number;discount:number}[]=[];
-  try{
-   // Each line uses the discount sent with it, or the medicine's default discount.
-   for(const item of items){const r=await takeStock(item.medicineId,item.quantity);taken.push({before:r!.before,quantity:item.quantity,discount:item.discount??r!.before.discount??0});}
-  }catch(e){for(const t of taken)await putBack(t.before.id,t.quantity);throw e;}
-  const id=randomUUID(),at=new Date().toISOString(),{markup}=await settings();
-  // Sold at the sell price (own price, or retail + markup), then the line discount.
+  type Taken={before:Data;quantity:number;discount:number;discountType:'percent'|'amount'};
+  const taken:Taken[]=[];
+  const {markup}=await settings();
+  // Sold at the sell price (own price, or retail + markup), then the line discount (percent or rupees).
   const unit=(t:{before:Data})=>toPaisa(sellPriceOf(t.before as any,markup));
-  const linePaisa=(t:{before:Data;quantity:number;discount:number})=>Math.round(unit(t)*t.quantity*(100-t.discount)/100);
-  const lines=taken.map(t=>({medicineId:t.before.id,name:t.before.name,strength:t.before.strength,form:t.before.form,retailPrice:t.before.price,unitPrice:toRupees(unit(t)),quantity:t.quantity,discount:t.discount,lineTotal:toRupees(linePaisa(t))}));
+  const linePaisa=(t:Taken)=>afterDiscount(unit(t)*t.quantity,t.discountType,t.discount,t.before.name);
+  try{
+   // Each line uses the discount sent with it, or the medicine's default discount (percent).
+   for(const item of items){const r=await takeStock(item.medicineId,item.quantity);const typed=item.discount!==undefined&&item.discount!==null;const t:Taken={before:r!.before,quantity:item.quantity,discount:typed?item.discount:r!.before.discount??0,discountType:typed?discountTypeOf(item.discountType):'percent'};taken.push(t);linePaisa(t);}
+  }catch(e){for(const t of taken)await putBack(t.before.id,t.quantity);throw e;}
+  const id=randomUUID(),at=new Date().toISOString();
+  const lines=taken.map(t=>({medicineId:t.before.id,name:t.before.name,strength:t.before.strength,form:t.before.form,retailPrice:t.before.price,unitPrice:toRupees(unit(t)),quantity:t.quantity,discount:t.discount,...(t.discountType==='amount'?{discountType:'amount'}:{}),lineTotal:toRupees(linePaisa(t))}));
   const sale={id,number:'RX-'+id.slice(0,8).toUpperCase(),patientId:patient?.id??null,patientName:patient?.name??null,items:lines,total:toRupees(taken.reduce((s,t)=>s+linePaisa(t),0)),createdAt:at,actor};
   try{await store.add('pharmacySales',tenant,sale);}
   catch(e){for(const t of taken)await putBack(t.before.id,t.quantity);throw e;}
   for(const t of taken)await move(t.before,'Sale',t.before.stock,t.before.stock-t.quantity,'Sale '+sale.number,{saleId:id});
   await completeSuggestion(store,tenant,suggestion,{saleId:id,saleNumber:sale.number},actor);
   for(const t of taken)await checkLow(t.before,t.before.stock-t.quantity);
-  res.status(201).json(sale);
- });
+  return sale;
+ };
+ app.post('/api/pharmacy/sales',async(req,res)=>{res.status(201).json(await makeSale(req.body));});
+ return {makeSale};
 }

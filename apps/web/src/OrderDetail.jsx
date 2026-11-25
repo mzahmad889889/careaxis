@@ -29,8 +29,8 @@ export default function OrderDetail({order,patient,doctors=[],demo,organizationN
  const printLabSlip=async()=>{
   let paid;
   if(can('payments.view')){try{paid=Math.round((await api('payments')).filter(p=>p.status==='Recorded'&&p.sourceType==='order'&&p.sourceId===order.id).reduce((s,p)=>s+p.amount,0)*100)/100;}catch{paid=undefined;}}
-  const lines=[...(order.packages||[]).map(p=>({name:p.name,amount:p.price,sub:order.tests.filter(x=>x.packageId===p.id).map(x=>x.name).join(', ')})),...order.tests.filter(x=>!x.packageId).map(x=>({name:x.name,amount:x.price}))];
-  printSlip({organization:organizationName,title:'Lab order slip',number:order.number,createdAt:order.createdAt,patient:{name:order.patientName,mrn:patient?.mrn,details:patient?`${ageText(patient)} / ${patient.sex}`:''},doctor:doctors.find(d=>d.id===patient?.doctorId)?.name,lines,total:order.total,paid,actor:order.history?.[0]?.actor});
+  const lines=[...(order.packages||[]).map(p=>({name:p.name,amount:p.price,sub:order.tests.filter(x=>x.packageId===p.id).map(x=>x.name).join(', ')})),...order.tests.filter(x=>!x.packageId).map(x=>({name:x.name,amount:x.price})),...(order.discount>0?[{name:'Discount',amount:-order.discount}]:[])];
+  printSlip({organization:organizationName,title:'Lab order slip',number:order.number,createdAt:order.createdAt,patient:{name:order.patientName,mrn:patient?.mrn,details:patient?`${ageText(patient)} / ${patient.sex}`:''},doctor:doctors.find(d=>d.id===patient?.doctorId)?.name,lines,total:order.total-(order.discount||0),paid,actor:order.history?.[0]?.actor});
  };
  const mutate=async(fn,message,after)=>{setBusy(true);setError('');try{const updated=await fn();setDirty(false);setConfirm(false);setReviewed(false);setReturning(false);setReason('');after?.(updated);onChanged(updated,message);}catch(e){setError(e.message);}finally{setBusy(false);}};
  const update=(index,changes)=>{setDirty(true);setConfirm(false);setRows(rows.map((r,i)=>i===index?{...r,...changes}:r));};

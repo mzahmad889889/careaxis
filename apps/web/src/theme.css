@@ -849,3 +849,13 @@ textarea{width:100%;resize:vertical}
 .choice-list.short{max-height:220px}
 .choice.unavailable{opacity:.6;cursor:not-allowed}
 .form-row.align-end{align-items:end}
+
+/* Counter checkout: bills and % / Rs. discounts */
+.disc-input{display:inline-flex;align-items:stretch;gap:0}
+.disc-input input{width:78px;border-start-end-radius:0;border-end-end-radius:0;text-align:end}
+.disc-input select{width:auto;min-width:64px;border-start-start-radius:0;border-end-start-radius:0;margin-inline-start:-1px;padding-inline:6px}
+.bill-block{display:flex;flex-direction:column;gap:8px}
+.sale-lines .check-label{align-items:flex-start;gap:8px;font-weight:400}
+.sale-lines .check-label .sub{display:block}
+.sale-breakdown{grid-template-columns:1fr auto}
+.sale-breakdown div{display:contents}

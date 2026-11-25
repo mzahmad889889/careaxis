@@ -6,13 +6,55 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const rs=n=>{const v=Number(n||0);return 'Rs. '+v.toLocaleString('en-PK',{minimumFractionDigits:2,maximumFractionDigits:2});};
 const when=v=>new Date(v).toLocaleString('en-GB',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
 
+const offText=(type,value)=>!value?'':type==='amount'?` −${rs(value)}`:` −${value}%`;
+const itemRows=items=>items.map(i=>{
+ const gross=i.unitPrice*i.quantity,off=gross-i.lineTotal;
+ return `<tr><td colspan="2" class="name">${esc([i.name,i.strength].filter(Boolean).join(' '))}</td></tr>
+<tr><td class="muted">${i.quantity} × ${esc(rs(i.unitPrice))}${esc(offText(i.discountType,i.discount))}</td><td class="num">${esc(rs(i.lineTotal))}</td></tr>${off>0.004?`<tr><td class="muted small">Discount</td><td class="num small">−${esc(rs(off))}</td></tr>`:''}`;
+}).join('');
+
+/** One receipt for a counter checkout: doctor fee and lab bills, then medicines. All values are escaped. */
+export function checkoutHtml({organization,checkout:c}){
+ const billRows=c.bills.map(b=>`<tr><td colspan="2" class="name">${esc(b.label)}</td></tr>
+${b.detail?`<tr><td colspan="2" class="small">${esc(b.detail)}</td></tr>`:''}<tr><td class="muted">${esc(b.number)}</td><td class="num">${esc(rs(b.total))}</td></tr>
+${b.discount>0.004?`<tr><td class="small">Discount${esc(offText(b.discountType,b.discountValue).replace(' −',' '))}</td><td class="num small">−${esc(rs(b.discount))}</td></tr>`:''}${b.previouslyPaid>0.004?`<tr><td class="small">Paid earlier</td><td class="num small">−${esc(rs(b.previouslyPaid))}</td></tr>`:''}`).join('');
+ const due=Math.max(0,c.total-c.received);
+ return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(c.number)}</title><style>
+@page{size:80mm auto;margin:0}
+*{box-sizing:border-box}
+body{margin:0;width:80mm;padding:4mm 4mm 6mm;font:12px/1.35 'Courier New',ui-monospace,monospace;color:#000;background:#fff}
+h1{font-size:15px;text-align:center;margin:0 0 2px}
+.center{text-align:center}.muted{color:#000}.small{font-size:11px}
+hr{border:0;border-top:1px dashed #000;margin:6px 0}
+table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:top}.num{text-align:right;white-space:nowrap;padding-left:6px}
+.name{font-weight:700;padding-top:4px}
+.total td{font-size:14px;font-weight:700;padding-top:4px}
+</style></head><body>
+<h1>${esc(organization)}</h1>
+<div class="center small">Receipt</div>
+<hr>
+<table>
+<tr><td>Receipt</td><td class="num">${esc(c.number)}</td></tr>
+<tr><td>Date</td><td class="num">${esc(when(c.createdAt))}</td></tr>
+<tr><td>Patient</td><td class="num">${esc(c.patientName||'Walk-in')}</td></tr>
+</table>
+<hr>
+<table>${billRows}${c.sale?itemRows(c.sale.items):''}</table>
+<hr>
+<table>
+<tr class="total"><td>TOTAL</td><td class="num">${esc(rs(c.total))}</td></tr>
+${c.received?`<tr><td>Paid (${esc(c.method)})</td><td class="num">${esc(rs(c.received))}</td></tr>`:''}
+${due>0.004?`<tr><td>Balance due</td><td class="num">${esc(rs(due))}</td></tr>`:''}
+</table>
+<hr>
+<div class="center small">Served by ${esc(c.actor||'')}</div>
+<div class="center small">Thank you</div>
+</body></html>`;
+}
+
 /** Builds the receipt HTML. All values are escaped. */
 export function receiptHtml({organization,sale,payment}){
- const lines=sale.items.map(i=>{
-  const gross=i.unitPrice*i.quantity,off=gross-i.lineTotal;
-  return `<tr><td colspan="2" class="name">${esc([i.name,i.strength].filter(Boolean).join(' '))}</td></tr>
-<tr><td class="muted">${i.quantity} × ${esc(rs(i.unitPrice))}${i.discount?` −${esc(i.discount)}%`:''}</td><td class="num">${esc(rs(i.lineTotal))}</td></tr>${off>0.004?`<tr><td class="muted small">Discount</td><td class="num small">−${esc(rs(off))}</td></tr>`:''}`;
- }).join('');
+ const lines=itemRows(sale.items);
  const gross=sale.items.reduce((s,i)=>s+i.unitPrice*i.quantity,0),saved=gross-sale.total;
  const paid=payment?.amount||0;
  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(sale.number)}</title><style>
@@ -96,6 +138,7 @@ ${actor?`<div class="center small">By ${esc(actor)}</div>`:''}
 /** Opens the print dialog for the receipt. */
 export function printReceipt(data){printHtml(receiptHtml(data));}
 export function printSlip(data){printHtml(slipHtml(data));}
+export function printCheckout(data){printHtml(checkoutHtml(data));}
 
 /** Prints an HTML document from a hidden frame, so the app's own print styles are not affected. */
 function printHtml(html){
