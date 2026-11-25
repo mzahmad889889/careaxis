@@ -39,7 +39,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:top}.n
 <tr><td>Patient</td><td class="num">${esc(c.patientName||'Walk-in')}</td></tr>
 </table>
 <hr>
-<table>${billRows}${c.sale?itemRows(c.sale.items):''}</table>
+<table>${billRows}${(c.charges?.items||[]).map(x=>`<tr><td class="name">${esc(x.description)}</td><td class="num">${esc(rs(x.amount))}</td></tr>${x.discount?`<tr><td class="small">Discount${esc(offText(x.discountType,x.discount).replace(' −',' '))}</td><td class="num small">−${esc(rs(x.amount-x.lineTotal))}</td></tr>`:''}`).join('')}${c.sale?itemRows(c.sale.items):''}</table>
 <hr>
 <table>
 <tr class="total"><td>TOTAL</td><td class="num">${esc(rs(c.total))}</td></tr>

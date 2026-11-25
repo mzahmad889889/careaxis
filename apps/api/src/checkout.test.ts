@@ -77,6 +77,24 @@ describe('patient bills at the counter',()=>{
   expect(d.bills[0]).toMatchObject({discount:200,due:1300,paidNow:1300});
  });
 
+ it('adds charges typed in at the counter, such as nursing, with their own discount',async()=>{
+  const c=(await call('post','checkout',{patientId,amount:1300,method:'Cash',bills:[{sourceType:'visit',id:visitId}],
+   charges:[{description:'  Nursing  care ',amount:500,discountType:'amount',discount:200}]})).body;
+  expect(c.charges).toMatchObject({patientName:'Example Patient',total:300,items:[{description:'Nursing care',amount:500,discountType:'amount',discount:200,lineTotal:300}]});
+  expect(c.charges.number).toMatch(/^SVC-/);
+  expect([c.total,c.chargesPaid]).toEqual([1300,300]);
+  expect((await summary()).income).toMatchObject({doctor:1000,services:300});
+  // Charges alone, for a walk-in, left unpaid, show as due.
+  const walk=(await call('post','checkout',{charges:[{description:'Injection',amount:150}]})).body;
+  expect(walk.charges.patientName).toBeNull();
+  expect((await summary()).outstanding.items.some((x:any)=>x.sourceType==='charge'&&x.due===150)).toBe(true);
+  expect((await call('post','payments',{sourceType:'charge',sourceId:walk.charges.id,amount:150,method:'Cash'})).status).toBe(201);
+  // Invalid charges save nothing.
+  for(const bad of [{description:'N',amount:100},{description:'Nursing',amount:0},{description:'Nursing',amount:100,discount:101},{description:'Nursing',amount:100,discountType:'amount',discount:100.01},{description:'Nursing',amount:100,extra:1}])
+   expect((await call('post','checkout',{charges:[bad]})).status).toBe(400);
+  expect((await store.list('charges','desk'))).toHaveLength(2);
+ });
+
  it('follows roles: pharmacists take bills, lab staff cannot, accountants cannot sell medicines',async()=>{
   for(const [role,email] of [['pharmacy','rx@desk.test'],['lab','lab@desk.test'],['accounts','acc@desk.test']])await call('post','users',{name:'Example '+role,email,role,password:PW});
   const rx=await loginAs('rx@desk.test'),lab=await loginAs('lab@desk.test'),acc=await loginAs('acc@desk.test');

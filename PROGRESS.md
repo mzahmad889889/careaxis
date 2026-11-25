@@ -144,6 +144,12 @@ Implemented as described in the README. Known limits:
 - Verification: 20 files, 138 tests passed (5 new: bills list, combined checkout with percent and rupee discounts and accounting totals, nothing saved when a discount or amount is invalid, bills-first allocation and replacing a discount, roles and workspace isolation). tsc clean; build passed. Browser (demo, local): patient with Rs. 1,000 doctor fee and Rs. 800 lab bill; 10% off the fee, Rs. 100 off the lab bill, a medicine with Rs. 15 off; total Rs. 1,750 received; receipt captured; Accounting showed doctor 900, lab 700, pharmacy 150, nothing due.
 - Known limits: if the amount received is more than the total including medicines, the sale is saved first and the request reports the error (the screen does not allow this); two staff paying the same bill at the same moment could overpay it (void one payment); there is no limit on how large a discount staff can give (up to the amount due), but each is recorded with the staff member's email.
 
+## Other charges such as Nursing (25 November 2026)
+
+- `POST /api/checkout` takes `charges` (up to 20: description 2–80 characters, amount up to 1,000,000, optional % or Rs. discount). Saved as one `charges` bill (SVC-) with its lines; paid after doctor fee and lab bills and before medicines; accounting income `services` and amounts due; payments accept source type charge.
+- Verification: 20 files, 139 tests passed (1 new: charges with discount, walk-in unpaid charge then paid, invalid charges save nothing). tsc clean; build passed. Browser (demo, local): walk-in Nursing Rs. 500 less 10% = Rs. 450 paid; receipt captured; Accounting other charges Rs. 450.
+- Known limits: a charge bill made by mistake cannot be voided yet (record the correction with a matching expense or ask for a void option); charge names are free text with suggestions, not a managed price list.
+
 ## Remaining / roadmap
 
 - Rejection reporting, label-printer templates, configurable organization/report identity and analyzer integrations.

@@ -260,6 +260,10 @@ function SellTab({medicines,markup,organization,patients,onSold,presetPatient,su
  const fromSuggestion=()=>{const ls=(suggestion?.medicines||[]).filter(m=>m.medicineId&&available.some(a=>a.id===m.medicineId)).map(m=>({key:Math.random(),medicineId:m.medicineId,quantity:String(m.quantity||1),discount:String(available.find(a=>a.id===m.medicineId)?.discount||0),discountType:'percent'}));return ls.length?ls:[blank()];};
  const [patientId,setPatientId]=useState(suggestion?.patientId||presetPatient||''),[lines,setLines]=useState(fromSuggestion),[method,setMethod]=useState('Cash'),[paid,setPaid]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[receipt,setReceipt]=useState(null);
  const [bills,setBills]=useState([]),[billsError,setBillsError]=useState(''),[billsKey,setBillsKey]=useState(0);
+ // Charges typed in by staff (for example Nursing). None are added until staff add one.
+ const [charges,setCharges]=useState([]);
+ const addCharge=()=>setCharges(cs=>[...cs,{key:Math.random(),description:'',amount:'',discount:'',discountType:'percent'}]);
+ const updateCharge=(key,changes)=>setCharges(cs=>cs.map(c=>c.key===key?{...c,...changes}:c));
  // The patient's unpaid doctor fee and lab bills, ticked by default.
  useEffect(()=>{
   setBills([]);setBillsError('');
@@ -289,23 +293,25 @@ function SellTab({medicines,markup,organization,patients,onSold,presetPatient,su
   setScanMsg(t('Added {name}.',{name:m.name}));
   setLines(ls=>{const hit=ls.find(l=>l.medicineId===m.id);if(hit)return ls.map(l=>l.key===hit.key?{...l,quantity:String((Number(l.quantity)||0)+1)}:l);const empty=ls.find(l=>!l.medicineId);const line={key:Math.random(),medicineId:m.id,quantity:'1',discount:m.discount?String(m.discount):'',discountType:'percent'};return empty?ls.map(l=>l.key===empty.key?line:l):[...ls,line];});
  };
+ const chargeLines=charges.map(c=>{const a=Number(c.amount),okA=c.amount!==''&&Number.isFinite(a)&&a>0&&a<=1000000&&Math.abs(a*100-Math.round(a*100))<1e-6,gross=okA?Math.round(a*100):0,net=okA?afterOff(gross,c.discountType,c.discount):null,desc=c.description.trim();return {...c,okA,gross,line:net??0,ok:okA&&net!==null&&desc.length>=2&&desc.length<=80};});
  const picked=billLines.filter(b=>b.pick);
- const medicinesPaisa=priced.reduce((s,l)=>s+l.line,0),billsPaisa=picked.reduce((s,b)=>s+(b.ok?b.due:0),0);
- const total=(medicinesPaisa+billsPaisa)/100;
+ const medicinesPaisa=priced.reduce((s,l)=>s+l.line,0),billsPaisa=picked.reduce((s,b)=>s+(b.ok?b.due:0),0),chargesPaisa=chargeLines.reduce((s,c)=>s+c.line,0);
+ const total=(medicinesPaisa+billsPaisa+chargesPaisa)/100;
  useEffect(()=>{setPaid(total?String(total):'');},[total]);
  const update=(key,changes)=>setLines(ls=>ls.map(l=>l.key===key?{...l,...changes}:l));
  const updateBill=(key,changes)=>setBills(bs=>bs.map(b=>b.sourceType+b.id===key?{...b,...changes}:b));
  const chosen=priced.filter(l=>l.m);
- const problems=[...priced.filter(l=>l.m&&(!(Number.isInteger(l.q)&&l.q>0)||l.q>l.m.stock||!l.okD)),...picked.filter(b=>!b.ok)];
+ const problems=[...priced.filter(l=>l.m&&(!(Number.isInteger(l.q)&&l.q>0)||l.q>l.m.stock||!l.okD)),...picked.filter(b=>!b.ok),...chargeLines.filter(c=>!c.ok)];
  const submit=async e=>{
   e.preventDefault();setBusy(true);setError('');
   try{
    const items=chosen.map(l=>({medicineId:l.m.id,quantity:l.q,discount:l.discount===''?0:Number(l.discount),discountType:l.discountType}));
    const billsSent=picked.map(b=>({sourceType:b.sourceType,id:b.id,...(b.discount!==''?{discountType:b.discountType,discount:Number(b.discount)}:{})}));
+   const chargesSent=chargeLines.map(c=>({description:c.description.trim(),amount:Number(c.amount),...(c.discount!==''?{discountType:c.discountType,discount:Number(c.discount)}:{})}));
    const amount=Number(paid)||0;
-   const c=await api('checkout',{patientId:patientId||null,items,bills:billsSent,amount,...(amount>0?{method}:{}),...(suggestion&&items.length?{suggestionId:suggestion.id}:{})});
+   const c=await api('checkout',{patientId:patientId||null,items,bills:billsSent,charges:chargesSent,amount,...(amount>0?{method}:{}),...(suggestion&&items.length?{suggestionId:suggestion.id}:{})});
    if(suggestion&&c.sale)onSuggestionDone?.();
-   setReceipt(c);setLines([blank()]);setPatientId('');setBillsKey(k=>k+1);
+   setReceipt(c);setLines([blank()]);setCharges([]);setPatientId('');setBillsKey(k=>k+1);
    onSold(c.received?t('Receipt {number} · {amount} received.',{number:c.number,amount:money(c.received)}):t('Receipt {number} saved.',{number:c.number}));
   }catch(err){setError(err.message);setBillsKey(k=>k+1);}finally{setBusy(false);}
  };
@@ -332,7 +338,7 @@ function SellTab({medicines,markup,organization,patients,onSold,presetPatient,su
    <div className="picker-head"><strong>{t('Medicines')}</strong>{showBills&&<span className="muted">{t('Optional when paying bills')}</span>}</div>
    <div className="tablewrap"><table className="table compact sale-lines"><thead><tr><th>{t('Medicine')}</th><th className="num">{t('Qty')}</th><th className="num">{t('Discount')}</th><th className="num">{t('Amount')}</th><th><span className="sr-only">{t('Remove')}</span></th></tr></thead>
     <tbody>{priced.map((l,i)=><tr key={l.key}>
-     <td><select aria-label={t('Medicine {n}',{n:i+1})} value={l.medicineId} required={!picked.length&&i===0} onChange={e=>{const m=medicines.find(x=>x.id===e.target.value);update(l.key,{medicineId:e.target.value,discount:m?.discount?String(m.discount):'',discountType:'percent'});}}><option value="" disabled>{t('Choose medicine')}</option>{available.filter(m=>m.id===l.medicineId||!lines.some(x=>x.medicineId===m.id)).map(m=><option key={m.id} value={m.id}>{label(m)} — {money(sellOf(m,markup))} ({t('{n} left',{n:m.stock})})</option>)}</select>
+     <td><select aria-label={t('Medicine {n}',{n:i+1})} value={l.medicineId} required={!picked.length&&!charges.length&&i===0} onChange={e=>{const m=medicines.find(x=>x.id===e.target.value);update(l.key,{medicineId:e.target.value,discount:m?.discount?String(m.discount):'',discountType:'percent'});}}><option value="" disabled>{t('Choose medicine')}</option>{available.filter(m=>m.id===l.medicineId||!lines.some(x=>x.medicineId===m.id)).map(m=><option key={m.id} value={m.id}>{label(m)} — {money(sellOf(m,markup))} ({t('{n} left',{n:m.stock})})</option>)}</select>
       {l.m&&l.q>l.m.stock&&<span className="field-error">{t('Only {n} in stock',{n:l.m.stock})}</span>}</td>
      <td className="num"><input aria-label={t('Quantity {n}',{n:i+1})} className="qty" type="number" min="1" step="1" required={!!l.m} value={l.quantity} onChange={e=>update(l.key,{quantity:e.target.value})}/></td>
      <td className="num"><DiscountInput label={t('Discount {n}',{n:i+1})} type={l.discountType} value={l.discount} max={l.gross/100||undefined} onType={v=>update(l.key,{discountType:v})} onValue={v=>update(l.key,{discount:v})}/>{l.m&&!l.okD&&<span className="field-error">{t('More than the amount due')}</span>}</td>
@@ -340,7 +346,18 @@ function SellTab({medicines,markup,organization,patients,onSold,presetPatient,su
      <td>{lines.length>1&&<button type="button" className="ghost" aria-label={t('Remove line {n}',{n:i+1})} onClick={()=>setLines(ls=>ls.filter(x=>x.key!==l.key))}><Icon name="close" size={14}/></button>}</td>
     </tr>)}</tbody></table></div>
    <button type="button" className="secondary small" disabled={lines.length>=50||lines.length>=available.length} onClick={()=>setLines(ls=>[...ls,blank()])}><Icon name="plus" size={14}/>{t('Add medicine')}</button>
-   {picked.length>0&&<dl className="breakdown sale-breakdown"><div><dt>{t('Doctor fee and lab bills')}</dt><dd>{money(billsPaisa/100)}</dd></div><div><dt>{t('Medicines')}</dt><dd>{money(medicinesPaisa/100)}</dd></div></dl>}
+   <div className="picker-head"><strong>{t('Other charges')}</strong><span className="muted">{t('For example nursing, injection or dressing')}</span></div>
+   {chargeLines.length>0&&<div className="tablewrap"><table className="table compact sale-lines"><thead><tr><th>{t('Charge')}</th><th className="num">{t('Amount (Rs.)')}</th><th className="num">{t('Discount')}</th><th className="num">{t('To pay')}</th><th><span className="sr-only">{t('Remove')}</span></th></tr></thead>
+    <tbody>{chargeLines.map((c,i)=><tr key={c.key}>
+     <td><input aria-label={t('Charge {n}',{n:i+1})} list="charge-names" required minLength={2} maxLength={80} placeholder={t('e.g. Nursing')} value={c.description} onChange={e=>updateCharge(c.key,{description:e.target.value})}/></td>
+     <td className="num"><input aria-label={t('Charge amount {n}',{n:i+1})} className="qty" type="number" min="0.01" max="1000000" step="0.01" required value={c.amount} onChange={e=>updateCharge(c.key,{amount:e.target.value})}/></td>
+     <td className="num"><DiscountInput label={t('Charge discount {n}',{n:i+1})} type={c.discountType} value={c.discount} max={c.gross/100||undefined} onType={v=>updateCharge(c.key,{discountType:v})} onValue={v=>updateCharge(c.key,{discount:v})}/>{c.okA&&!c.ok&&c.description.trim().length>=2&&<span className="field-error">{t('More than the amount due')}</span>}</td>
+     <td className="num">{money(c.line/100)}</td>
+     <td><button type="button" className="ghost" aria-label={t('Remove charge {n}',{n:i+1})} onClick={()=>setCharges(cs=>cs.filter(x=>x.key!==c.key))}><Icon name="close" size={14}/></button></td>
+    </tr>)}</tbody></table></div>}
+   <datalist id="charge-names">{['Nursing','Nursing care','Injection','Dressing','Drip / infusion','Vitals check','Nebulization'].map(n=><option key={n} value={t(n)}/>)}</datalist>
+   <button type="button" className="secondary small" disabled={charges.length>=20} onClick={addCharge}><Icon name="plus" size={14}/>{t('Add charge')}</button>
+   {(picked.length>0||chargeLines.length>0)&&<dl className="breakdown sale-breakdown">{picked.length>0&&<div><dt>{t('Doctor fee and lab bills')}</dt><dd>{money(billsPaisa/100)}</dd></div>}{chargeLines.length>0&&<div><dt>{t('Other charges')}</dt><dd>{money(chargesPaisa/100)}</dd></div>}<div><dt>{t('Medicines')}</dt><dd>{money(medicinesPaisa/100)}</dd></div></dl>}
    <div className="sale-total"><span>{t('Total')}</span><strong>{money(total)}</strong></div>
    <div className="form-row">
     <label>{t('Amount received now (Rs.)')}<input type="number" min="0" step="0.01" max={total||undefined} value={paid} onChange={e=>setPaid(e.target.value)}/></label>
@@ -348,7 +365,7 @@ function SellTab({medicines,markup,organization,patients,onSold,presetPatient,su
    </div>
    {Number(paid)<total&&total>0&&<p className="hint">{t('{amount} will show as due in Accounting.',{amount:money(total-Number(paid||0))})}</p>}
    {error&&<div className="error" role="alert">{error}</div>}
-   <div className="form-actions"><button className="primary" disabled={busy||!(chosen.length||picked.length)||problems.length>0||Number(paid)>total}>{busy?t('Saving…'):picked.length?t('Complete payment'):t('Complete sale')}</button></div>
+   <div className="form-actions"><button className="primary" disabled={busy||!(chosen.length||picked.length||chargeLines.length)||problems.length>0||Number(paid)>total}>{busy?t('Saving…'):picked.length||chargeLines.length?t('Complete payment'):t('Complete sale')}</button></div>
   </form>
   <aside className="card pad" aria-live="polite">
    <div className="card-head-inline"><h2 className="card-title">{t('Last receipt')}</h2>{receipt&&<button type="button" className="secondary small" onClick={()=>printCheckout({organization,checkout:receipt})}><Icon name="print" size={15}/>{t('Print receipt')}</button>}</div>
@@ -356,6 +373,7 @@ function SellTab({medicines,markup,organization,patients,onSold,presetPatient,su
     <p><strong>{receipt.number}</strong> · {date(receipt.createdAt)}</p>
     <p className="muted">{receipt.patientName||t('Walk-in customer')}</p>
     <ul>{receipt.bills.map(b=><li key={b.id}><span>{t(b.label)} · {b.number}{b.discount>0?` (−${money(b.discount)})`:''}</span><span>{money(b.due)}</span></li>)}
+     {receipt.charges?.items.map((c,i)=><li key={'c'+i}><span>{c.description}{c.discount?c.discountType==='amount'?` (−${money(c.discount)})`:` (−${c.discount}%)`:''}</span><span>{money(c.lineTotal)}</span></li>)}
      {receipt.sale?.items.map(i=><li key={i.medicineId}><span>{i.quantity} × {i.name}{i.strength?' '+i.strength:''}{i.discount?i.discountType==='amount'?` (−${money(i.discount)})`:` (−${i.discount}%)`:''}</span><span>{money(i.lineTotal)}</span></li>)}</ul>
     <p className="receipt-total"><span>{t('Total')}</span><strong>{money(receipt.total)}</strong></p>
     <p className="muted">{receipt.received?t('{amount} received by {method}',{amount:money(receipt.received),method:t(receipt.method)}):t('No payment recorded yet')}</p>

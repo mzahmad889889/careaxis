@@ -40,11 +40,24 @@ export function registerCheckout(app:Express,store:Store,tenant:string,actorOf:(
 
  app.post('/api/checkout',async(req,res)=>{
   const b=req.body&&typeof req.body==='object'?req.body:{},actor=actorOf(),u=currentUser();
-  const unknown=Object.keys(b).filter(k=>!['patientId','items','suggestionId','bills','amount','method'].includes(k));
+  const unknown=Object.keys(b).filter(k=>!['patientId','items','suggestionId','bills','charges','amount','method'].includes(k));
   if(unknown.length)fail(`Unknown fields: ${unknown.join(', ')}.`);
-  const items=b.items??[],chosen=b.bills??[];
-  if(!Array.isArray(items)||!Array.isArray(chosen)||chosen.length>20)fail('Send medicines and up to 20 bills.');
-  if(!items.length&&!chosen.length)fail('Add a medicine or choose a bill to pay.');
+  const items=b.items??[],chosen=b.bills??[],extra=b.charges??[];
+  if(!Array.isArray(items)||!Array.isArray(chosen)||chosen.length>20||!Array.isArray(extra)||extra.length>20)fail('Send medicines, up to 20 bills and up to 20 charges.');
+  if(!items.length&&!chosen.length&&!extra.length)fail('Add a medicine, a charge or choose a bill to pay.');
+  // Charges typed in at the counter (for example Nursing), each with an optional percent or rupee discount.
+  const charges=extra.map((c:any)=>{
+   if(!c||typeof c!=='object'||Object.keys(c).some(k=>!['description','amount','discountType','discount'].includes(k)))fail('Each charge has a description, an amount and an optional discount.');
+   const description=typeof c.description==='string'?c.description.trim().replace(/\s+/g,' '):'';
+   if(description.length<2||description.length>80)fail('Each charge description must be 2–80 characters.');
+   const amount=parseAmountOff(c.amount,'Each charge amount');
+   if(!(amount>0)||amount>1_000_000)fail('Each charge amount must be more than 0 and at most 1,000,000.');
+   const type=discountTypeOf(c.discountType),given=c.discount!==undefined&&c.discount!==null&&c.discount!=='';
+   const value=!given?0:type==='amount'?parseAmountOff(c.discount,'Charge discount'):c.discount;
+   if(type==='percent'&&given&&(typeof value!=='number'||!Number.isFinite(value)||value<0||value>100||Math.abs(value*100-Math.round(value*100))>1e-6))fail('Charge discount must be a percent from 0 to 100 with at most 2 decimals.');
+   const net=afterDiscount(toPaisa(amount),type,value,description);
+   return {description,amount,...(value?{discountType:type,discount:value}:{}),lineTotal:toRupees(net)};
+  });
   if(items.length&&!can(u,'sales.create'))fail('Your role does not allow this action. Ask an administrator if you need access.',403);
   const amount=b.amount===undefined||b.amount===null||b.amount===''?0:parseAmountOff(b.amount,'Amount received');
   if(amount>0&&(typeof b.method!=='string'||!PAYMENT_METHODS.includes(b.method)))fail(`Choose a payment method: ${PAYMENT_METHODS.join(', ')}.`);
@@ -70,16 +83,19 @@ export function registerCheckout(app:Express,store:Store,tenant:string,actorOf:(
     plan.push({bill,type:c.sourceType,discountPaisa,discountType:type,discountValue:value,duePaisa:bill.amounts.total-(discountPaisa??bill.amounts.discount)-bill.amounts.paid});
    }
   }
-  if(items.length&&b.patientId)await patientOf(b.patientId);
-  const billsDue=plan.reduce((s,p)=>s+p.duePaisa,0);
+  const chargePatient=(items.length||charges.length)&&b.patientId?await patientOf(b.patientId):null;
+  const billsDue=plan.reduce((s,p)=>s+p.duePaisa,0),chargesPaisa=charges.reduce((s:number,c:any)=>s+toPaisa(c.lineTotal),0);
 
   // 2. The sale (it checks stock and saves nothing if any line fails).
   const sale=items.length?await makeSale({items,patientId:b.patientId||null,suggestionId:b.suggestionId}):null;
-  const grand=billsDue+(sale?toPaisa(sale.total):0);
+  const grand=billsDue+chargesPaisa+(sale?toPaisa(sale.total):0);
   if(toPaisa(amount)>grand)fail(sale?`Sale ${sale.number} was recorded, but the amount received is more than the total. Record the payment from Accounting → Amounts due.`:'The amount received is more than the total.');
 
   // 3. Discounts, then the money received: bills first in the order shown, then the medicines.
   const at=new Date().toISOString(),checkoutId=randomUUID(),number='CO-'+checkoutId.slice(0,8).toUpperCase();
+  // Typed-in charges are saved as one bill of their own, so they show in Accounting like other bills.
+  let chargeBill:Data|null=null;
+  if(charges.length){const id=randomUUID();chargeBill=await store.add('charges',tenant,{id,number:'SVC-'+id.slice(0,8).toUpperCase(),patientId:chargePatient?.id??null,patientName:chargePatient?.name??null,items:charges,total:toRupees(chargesPaisa),checkoutId,createdAt:at,actor});}
   const bills:Data[]=[];
   for(const p of plan){
    if(p.discountPaisa!==null&&p.discountPaisa!==p.bill.amounts.discount){
@@ -95,8 +111,9 @@ export function registerCheckout(app:Express,store:Store,tenant:string,actorOf:(
    return take;
   };
   for(const bill of bills)bill.paidNow=toRupees(await pay(bill.sourceType,{...plan.find(p=>p.bill.id===bill.id)!.bill.source},toPaisa(bill.due)));
+  const chargesPaid=chargeBill?await pay('charge',chargeBill,chargesPaisa):0;
   const salePaid=sale?await pay('sale',sale,toPaisa(sale.total)):0;
-  res.status(201).json({id:checkoutId,number,createdAt:at,actor,patientName:sale?.patientName??plan[0]?.bill.source.patientName??null,sale,bills,salePaid:toRupees(salePaid),
+  res.status(201).json({id:checkoutId,number,createdAt:at,actor,patientName:chargePatient?.name??sale?.patientName??plan[0]?.bill.source.patientName??null,sale,bills,charges:chargeBill,chargesPaid:toRupees(chargesPaid),salePaid:toRupees(salePaid),
    total:toRupees(grand),received:amount,method:amount>0?b.method:null,payments});
  });
 }

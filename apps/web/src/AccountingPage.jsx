@@ -5,7 +5,7 @@ import {t} from './i18n.js';
 const PAYMENT_METHODS=['Cash','Card','Bank transfer','Mobile wallet','Other'];
 const EXPENSE_CATEGORIES=['Rent','Salaries','Supplies','Utilities','Maintenance','Marketing','Other'];
 const monthStart=()=>todayISO().slice(0,8)+'01';
-const sourceLabel=tx=>tx==='order'?t('Lab order'):tx==='visit'?t('Doctor fee'):t('Pharmacy sale');
+const sourceLabel=tx=>tx==='order'?t('Lab order'):tx==='visit'?t('Doctor fee'):tx==='charge'?t('Other charges'):t('Pharmacy sale');
 
 function PaymentDialog({bill,onClose,onSaved}){
  const [amount,setAmount]=useState(String(bill.due)),[method,setMethod]=useState('Cash'),[noteText,setNote]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -85,7 +85,7 @@ function SummaryTab({onPay,onVoidBill,refreshKey}){
   {error&&<div className="error" role="alert">{error}</div>}
   {!data?!error&&<p className="muted" role="status">{t('Loading…')}</p>:<>
    <div className="kpis">
-    <div className="kpi"><span>{t('Billed')}</span><strong>{money(data.income.total)}</strong><small>{t('Lab {lab} · Pharmacy {pharmacy} · Doctor fees {doctor}',{lab:money(data.income.lab),pharmacy:money(data.income.pharmacy),doctor:money(data.income.doctor||0)})}</small></div>
+    <div className="kpi"><span>{t('Billed')}</span><strong>{money(data.income.total)}</strong><small>{t('Lab {lab} · Pharmacy {pharmacy} · Doctor fees {doctor} · Other {services}',{lab:money(data.income.lab),pharmacy:money(data.income.pharmacy),doctor:money(data.income.doctor||0),services:money(data.income.services||0)})}</small></div>
     <div className="kpi"><span>{t('Received')}</span><strong>{money(data.received.total)}</strong><small>{t('Payments recorded in range')}</small></div>
     <div className="kpi"><span>{t('Expenses')}</span><strong>{money(data.expenses.total)}</strong><small>{t('Recorded in range')}</small></div>
     <div className="kpi"><span>{t('Net cash')}</span><strong className={data.net<0?'neg':''}>{money(data.net)}</strong><small>{t('Received − expenses')}</small></div>
