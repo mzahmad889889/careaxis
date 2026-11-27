@@ -264,12 +264,13 @@ function SellTab({medicines,markup,organization,patients,onSold,presetPatient,su
  const [charges,setCharges]=useState([]);
  const addCharge=()=>setCharges(cs=>[...cs,{key:Math.random(),description:'',amount:'',discount:'',discountType:'percent'}]);
  const updateCharge=(key,changes)=>setCharges(cs=>cs.map(c=>c.key===key?{...c,...changes}:c));
- // The patient's unpaid doctor fee and lab bills, ticked by default.
+ // The patient's unpaid doctor fee and lab bills, ticked by default. The assigned doctor's fee for a new
+ // visit (no fee bill in the last 12 hours) is offered unticked, so it is only charged when staff tick it.
  useEffect(()=>{
   setBills([]);setBillsError('');
   if(!patientId||!showBills)return;
   let alive=true;
-  api(`patients/${patientId}/bills`).then(list=>{if(alive)setBills(list.map(b=>({...b,earlierDiscount:b.discount,pick:true,discount:'',discountType:'percent'})));}).catch(e=>{if(alive)setBillsError(e.message);});
+  api(`patients/${patientId}/bills`).then(list=>{if(alive)setBills(list.map(b=>({...b,earlierDiscount:b.discount,pick:!b.proposed,discount:'',discountType:'percent'})));}).catch(e=>{if(alive)setBillsError(e.message);});
   return()=>{alive=false;};
  },[patientId,showBills,billsKey]);
  // Each line's discount starts at the medicine's default (percent) and can be changed to percent or rupees. Amounts in paisa.
@@ -326,12 +327,12 @@ function SellTab({medicines,markup,organization,patients,onSold,presetPatient,su
     <select value={patientId} disabled={!!suggestion} onChange={e=>setPatientId(e.target.value)}><option value="">{t('Walk-in customer')}</option>{patients.map(p=><option key={p.id} value={p.id}>{p.name} · {p.mrn}</option>)}</select></label>
    {billsError&&<div className="error" role="alert">{billsError}</div>}
    {patientId&&showBills&&!billsError&&<div className="bill-block">
-    <div className="picker-head"><strong>{t('Doctor fee and lab bills')}</strong><span className="muted">{bills.length?t('{n} unpaid',{n:bills.length}):t('Nothing unpaid')}</span></div>
+    <div className="picker-head"><strong>{t('Doctor fee and lab bills')}</strong><span className="muted">{bills.some(b=>!b.proposed)?t('{n} unpaid',{n:bills.filter(b=>!b.proposed).length}):t('Nothing unpaid')}</span></div>
     {bills.length>0&&<div className="tablewrap"><table className="table compact sale-lines"><thead><tr><th>{t('Bill')}</th><th className="num">{t('Amount')}</th><th className="num">{t('Discount')}</th><th className="num">{t('To pay')}</th></tr></thead>
      <tbody>{billLines.map(b=><tr key={b.sourceType+b.id} className={b.pick?'':'inactive'}>
-      <td><label className="check-label"><input type="checkbox" aria-label={t('Pay {number}',{number:b.number})} checked={b.pick} onChange={e=>updateBill(b.sourceType+b.id,{pick:e.target.checked})}/><span><strong>{t(b.label)}</strong> <span className="mono muted">{b.number}</span>{b.detail&&<span className="sub">{b.detail}</span>}{b.paid>0&&<span className="sub">{t('Paid earlier {amount}',{amount:money(b.paid)})}</span>}{b.earlierDiscount>0&&<span className="sub">{t('Discount given earlier {amount}',{amount:money(b.earlierDiscount)})}</span>}</span></label></td>
+      <td><label className="check-label"><input type="checkbox" aria-label={b.proposed?t('Charge the doctor fee for a new visit'):t('Pay {number}',{number:b.number})} checked={b.pick} onChange={e=>updateBill(b.sourceType+b.id,{pick:e.target.checked})}/><span><strong>{t(b.label)}</strong> {b.proposed?<span className="badge badge-warning">{t('New visit')}</span>:<span className="mono muted">{b.number}</span>}{b.lines?.length>0?b.lines.map((l,i)=><span key={i} className="sub">{l.name} · {money(l.price)}{l.includes?.length>0&&` (${l.includes.join(', ')})`}</span>):b.detail&&<span className="sub">{b.detail}</span>}{b.proposed&&<span className="sub">{t('Assigned doctor. No fee bill in the last 12 hours — tick to charge it.')}</span>}{b.paid>0&&<span className="sub">{t('Paid earlier {amount}',{amount:money(b.paid)})}</span>}{b.earlierDiscount>0&&<span className="sub">{t('Discount given earlier {amount}',{amount:money(b.earlierDiscount)})}</span>}</span></label></td>
       <td className="num">{money(b.total)}</td>
-      <td className="num"><DiscountInput label={t('Discount on {number}',{number:b.number})} type={b.discountType} value={b.discount} max={b.total} onType={v=>updateBill(b.sourceType+b.id,{discountType:v})} onValue={v=>updateBill(b.sourceType+b.id,{discount:v})}/>{!b.ok&&<span className="field-error">{t('More than the amount due')}</span>}</td>
+      <td className="num"><DiscountInput label={t('Discount on {number}',{number:b.number||t('Doctor fee')})} type={b.discountType} value={b.discount} max={b.total} onType={v=>updateBill(b.sourceType+b.id,{discountType:v})} onValue={v=>updateBill(b.sourceType+b.id,{discount:v})}/>{!b.ok&&<span className="field-error">{t('More than the amount due')}</span>}</td>
       <td className="num">{b.ok?money(b.due/100):'—'}</td>
      </tr>)}</tbody></table></div>}
    </div>}

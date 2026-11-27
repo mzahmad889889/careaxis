@@ -262,6 +262,16 @@ input[type=file]{padding:6px;background:var(--surface-2)}
 .measurement-fields{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
 .remove-row{align-self:flex-start;background:none;border:0;color:var(--danger);font-size:13px;padding:4px 0}
 .add-parameter{margin-top:10px}
+/* Result entry from a test's report template: one table per test, section names as rows. */
+.template-entry{margin-top:12px}
+.template-entry h4{font-size:14px;margin:0 0 6px}
+.template-entry td input{width:100%;min-width:90px}
+.print-actions{margin-top:0}
+.section-row th{color:var(--text-2);font-size:12px;text-transform:uppercase;font-weight:700;text-align:start;background:var(--surface-2)}
+.pre-line{white-space:pre-line}
+.report-notes{display:flex;flex-direction:column;gap:4px;margin-top:12px;font-size:13px;font-weight:600}
+.template-row{display:grid;grid-template-columns:1.2fr 2fr 1.4fr .8fr auto;gap:8px;align-items:end}
+@media (max-width:640px){.template-row{grid-template-columns:1fr 1fr}}
 .review-confirm{background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius-sm);padding:14px;display:flex;flex-direction:column;gap:8px}
 .review-confirm p{color:var(--text-2);font-size:13px}
 .check-label{flex-direction:row;align-items:center;gap:8px;font-weight:500}
@@ -620,6 +630,9 @@ textarea{width:100%;resize:vertical}
 .org-logo{width:32px;height:32px;border-radius:8px;object-fit:contain;background:#fff;border:1px solid var(--border);flex:none}
 .trial-callout{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px;background:var(--warning-soft);border-color:var(--warning-line);color:var(--warning-text)}
 .banner-callout{margin-bottom:16px}
+/* Wraps the pages so a suspended or expired workspace can disable every control at once; no box of its own. */
+.readonly-area{display:contents;border:0;margin:0;padding:0;min-width:0}
+.readonly-area:disabled input,.readonly-area:disabled select,.readonly-area:disabled textarea{cursor:not-allowed;opacity:.7}
 
 /* Top-bar search */
 .global-search{position:relative;flex:1 1 220px;max-width:340px;min-width:140px}

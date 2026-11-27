@@ -141,7 +141,7 @@ export function printSlip(data){printHtml(slipHtml(data));}
 export function printCheckout(data){printHtml(checkoutHtml(data));}
 
 /** Prints an HTML document from a hidden frame, so the app's own print styles are not affected. */
-function printHtml(html){
+export function printHtml(html){
  const frame=document.createElement('iframe');
  frame.setAttribute('aria-hidden','true');frame.tabIndex=-1;
  Object.assign(frame.style,{position:'fixed',right:'0',bottom:'0',width:'0',height:'0',border:'0',visibility:'hidden'});

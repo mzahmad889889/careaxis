@@ -44,6 +44,39 @@ function TestForm({test,onClose,onSaved}){
  </Dialog>;
 }
 
+// The report template: what the result entry and the printed report show for this test. Rows are kept
+// flat here (each with its section) and grouped into sections on save.
+const flatRows=tpl=>(tpl?.sections||[]).flatMap(s=>s.rows.map(r=>({key:Math.random(),section:s.name,parameter:r.parameter,reference:r.reference,unit:r.unit})));
+const blankTemplateRow=section=>({key:Math.random(),section,parameter:'',reference:'',unit:''});
+function TemplateForm({test,onClose,onSaved}){
+ const [title,setTitle]=useState(test.template?.title||test.name),[rows,setRows]=useState(()=>test.template?flatRows(test.template):[blankTemplateRow('')]),[busy,setBusy]=useState(false),[dirty,setDirty]=useState(false),[error,setError]=useState(''),[removing,setRemoving]=useState(false);
+ const set=(key,changes)=>{setDirty(true);setRows(rs=>rs.map(r=>r.key===key?{...r,...changes}:r));};
+ const save=async template=>{setBusy(true);setError('');try{onSaved(await api('catalog/'+test.id,{template},'PATCH'),template?t('Report template saved for {name}. New orders will use it.',{name:test.name}):t('Report template removed from {name}.',{name:test.name}));}catch(err){setError(err.message);}finally{setBusy(false);}};
+ const submit=e=>{
+  e.preventDefault();
+  // Rows with the same section name go under one heading, in the order the sections first appear.
+  const sections=[];for(const r of rows){const name=r.section.trim(),same=sections.find(s=>s.name.toLowerCase()===name.toLowerCase()),row={parameter:r.parameter.trim(),reference:r.reference.trim(),unit:r.unit.trim()};if(same)same.rows.push(row);else sections.push({name,rows:[row]});}
+  save({title:title.trim(),sections});
+ };
+ return <Dialog title={t('Report template · {name}',{name:test.name})} description={t('The rows staff fill in and the printed report shows. Orders already created keep the template they were made with.')} onClose={onClose} dirty={dirty} busy={busy} wide>
+  <form className="form" onSubmit={submit}>
+   <label>{t('Report title')}<input required minLength={2} maxLength={100} value={title} onChange={e=>{setDirty(true);setTitle(e.target.value);}}/></label>
+   <div className="picker-head"><strong>{t('Rows')}</strong><span className="muted">{t('{n} rows',{n:rows.length})} · {t('Rows with the same section are printed under one heading.')}</span></div>
+   {rows.map((r,i)=><div key={r.key} className="template-row">
+    <label>{t('Section')} <span className="optional">{t('Optional')}</span><input maxLength={60} value={r.section} onChange={e=>set(r.key,{section:e.target.value})} placeholder={t('e.g. LIPID PROFILE')}/></label>
+    <label>{t('Parameter')}<input required maxLength={80} value={r.parameter} onChange={e=>set(r.key,{parameter:e.target.value})}/></label>
+    <label>{t('Reference value')} <span className="optional">{t('Optional')}</span><textarea rows={1} maxLength={200} value={r.reference} onChange={e=>set(r.key,{reference:e.target.value})} placeholder={t('e.g. 15 - 45 or M: 0.7 - 1.3 | F: 0.6 - 1.1')}/></label>
+    <label>{t('Unit')} <span className="optional">{t('Optional')}</span><input maxLength={40} value={r.unit} onChange={e=>set(r.key,{unit:e.target.value})}/></label>
+    <button type="button" className="ghost icon" aria-label={t('Remove row {n}',{n:i+1})} disabled={rows.length<=1} onClick={()=>{setDirty(true);setRows(rs=>rs.filter(x=>x.key!==r.key));}}><Icon name="close" size={14}/></button>
+   </div>)}
+   <div className="form-actions start"><button type="button" className="secondary small" disabled={rows.length>=100} onClick={()=>{setDirty(true);setRows(rs=>[...rs,blankTemplateRow(rs[rs.length-1]?.section||'')]);}}><Icon name="plus" size={14}/>{t('Add row')}</button></div>
+   <p className="hint">{t('Results are flagged only from reference values written as a range (15 - 45), "Less than 200", "Up to 40", "> 40", or by sex as "M: … | F: …". Other text is printed as written.')}</p>
+   {error&&<div className="error" role="alert">{error}</div>}
+   <div className="form-actions">{test.template&&<button type="button" className="secondary danger-text" disabled={busy} onClick={()=>{if(removing)save(null);else setRemoving(true);}}>{removing?t('Confirm: remove template'):t('Remove template')}</button>}<button type="button" className="secondary" onClick={onClose} disabled={busy}>{t('Cancel')}</button><button className="primary" disabled={busy}>{busy?t('Saving…'):t('Save template')}</button></div>
+  </form>
+ </Dialog>;
+}
+
 function ConfirmDeactivate({test,onClose,onSaved}){
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  return <Dialog title={t('Deactivate {name}?',{name:test.name})} description={t('Inactive tests can\'t be added to new orders.')} onClose={onClose} busy={busy}>
@@ -55,11 +88,11 @@ function ConfirmDeactivate({test,onClose,onSaved}){
 }
 
 export default function CatalogAdmin({catalog,search,setSearch,onSaved}){
- const [filter,setFilter]=useState('Active'),[editing,setEditing]=useState(null),[deactivating,setDeactivating]=useState(null),[busyId,setBusyId]=useState(''),[error,setError]=useState('');
+ const [filter,setFilter]=useState('Active'),[editing,setEditing]=useState(null),[templating,setTemplating]=useState(null),[deactivating,setDeactivating]=useState(null),[busyId,setBusyId]=useState(''),[error,setError]=useState('');
  const query=search.trim().toLowerCase();
  const counts={Active:catalog.filter(tx=>tx.active).length,Inactive:catalog.filter(tx=>!tx.active).length,All:catalog.length};
  const shown=catalog.filter(tx=>(filter==='All'||(filter==='Active')===!!tx.active)&&(tx.name+' '+tx.department+' '+tx.id).toLowerCase().includes(query));
- const saved=(test,message)=>{setEditing(null);setDeactivating(null);setError('');onSaved(test,message);};
+ const saved=(test,message)=>{setEditing(null);setTemplating(null);setDeactivating(null);setError('');onSaved(test,message);};
  const reactivate=async test=>{setBusyId(test.id);setError('');try{saved(await api('catalog/'+test.id,{active:true},'PATCH'),t('{name} reactivated.',{name:test.name}));}catch(e){setError(e.message);}finally{setBusyId('');}};
  return <>
   <section className="panel worklist" style={{marginBottom:20}}>
@@ -81,11 +114,13 @@ export default function CatalogAdmin({catalog,search,setSearch,onSaved}){
    <p className="muted" style={{fontSize:10,marginTop:6}}>{tx.updatedBy?t('Updated {date} by {user}',{date:date(tx.updatedAt),user:tx.updatedBy}):t('Updated {date}',{date:date(tx.updatedAt)})}</p>
    <div style={{display:'flex',gap:10,marginTop:16,flexWrap:'wrap'}}>
     <IconButton icon="edit" label={t('Edit {name}',{name:tx.name})} onClick={()=>setEditing(tx)}/>
+    <IconButton icon="report" label={tx.template?t('Report template of {name}',{name:tx.name}):t('Add a report template to {name}',{name:tx.name})} onClick={()=>setTemplating(tx)}/>
     {tx.active?<IconButton icon="ban" tone="danger" label={t('Deactivate {name}',{name:tx.name})} onClick={()=>setDeactivating(tx)}/>:<IconButton icon="restore" tone="primary" label={t('Reactivate {name}',{name:tx.name})} disabled={busyId===tx.id} onClick={()=>reactivate(tx)}/>}
    </div>
    <div><span><Icon name="clock" size={15}/> {tx.tat==='Not set'?t('Turnaround not set'):t('{tat} turnaround',{tat:tx.tat})}</span>{priced(tx)?<b>{money(tx.price)}</b>:<QuickPrice path={'catalog/'+tx.id} name={tx.name} onSaved={saved}/>}</div>
   </article>)}</div>}
   {editing&&<TestForm test={editing==='new'?null:editing} onClose={()=>setEditing(null)} onSaved={saved}/>}
+  {templating&&<TemplateForm test={templating} onClose={()=>setTemplating(null)} onSaved={saved}/>}
   {deactivating&&<ConfirmDeactivate test={deactivating} onClose={()=>setDeactivating(null)} onSaved={saved}/>}
  </>;
 }

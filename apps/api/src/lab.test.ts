@@ -19,14 +19,14 @@ function start(builtInStarter:boolean){
 describe('starter test list and packages',()=>{
  beforeEach(async()=>{start(true);cookie=await loginAs('admin@lab.test');});
 
- it('loads the 26 tests and 7 packages once, without prices or clinical values',async()=>{
+ it('loads the 26 tests, 3 report-template tests and 7 packages once, without prices; clinical values only in editable report templates',async()=>{
   const [a,b]=await Promise.all([call('get','catalog'),call('get','lab-packages')]);
-  expect(a.body).toHaveLength(26);expect(b.body).toHaveLength(7);
+  expect(a.body).toHaveLength(29);expect(b.body).toHaveLength(7);
   expect(a.body.every((x:any)=>x.price===null&&x.sample==='Not set'&&x.tat==='Not set'&&x.active)).toBe(true);
-  expect(JSON.stringify(a.body)).not.toMatch(/low|high|range|unit/i);
+  expect(JSON.stringify(a.body.map(({template,...x}:any)=>x))).not.toMatch(/low|high|range|unit/i);
   const lft=b.body.find((p:any)=>p.id==='lft');
   expect(lft).toMatchObject({price:null,testIds:['bilirubin-total','bilirubin-direct','alt-sgpt','ast-sgot']});
-  expect((await call('get','catalog')).body).toHaveLength(26);
+  expect((await call('get','catalog')).body).toHaveLength(29);
  });
 
  it('reuses tests a clinic already has and keeps their prices',async()=>{
@@ -38,8 +38,10 @@ describe('starter test list and packages',()=>{
   app=createApp(store,{email:'admin@lab.test',password:PW,tenant:'lab',builtInStarter:true});
   cookie=await loginAs('admin@lab.test');
   const catalog=(await call('get','catalog')).body;
-  expect(catalog).toHaveLength(26);
+  expect(catalog).toHaveLength(29);
   expect(catalog.find((x:any)=>x.id==='blood-count').price).toBe(700);
+  // The clinic's own CBC gets the CBC report template too.
+  expect(catalog.find((x:any)=>x.id==='blood-count').template.title).toBe('Complete Blood Count (CBC)');
   expect((await call('get','lab-packages')).body.find((p:any)=>p.id==='mp-cbc').testIds).toEqual(['malaria-parasite','blood-count']);
  });
 

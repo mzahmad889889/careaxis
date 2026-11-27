@@ -17,6 +17,7 @@ import { registerSuperAdmin } from './superadmin.js';
 import { registerLabPackages, orderSelection } from './lab-starter.js';
 import { registerVisits, createVisit } from './visits.js';
 import { registerCheckout } from './checkout.js';
+import { registerReportSettings } from './report-templates.js';
 function fail(message:string,status=400):never{throw Object.assign(new Error(message),{status});}
 const fail409=(message:string):never=>fail(message,409);
 type Config={email:string;password:string;tenant:string;demo?:boolean;organizationName?:string;trustProxy?:number;resetSuperAdmin2fa?:boolean;builtInStarter?:boolean};
@@ -90,9 +91,7 @@ export function createApp(raw:Store=new MemoryStore(),config:Config={email:'',pa
     // Same password-hashing work whether or not the email exists, so response time does not reveal accounts.
     const ok=verifyPassword(password,stored?.passwordHash??DUMMY_HASH);
     if(stored?.active&&ok){
-     // A suspended clinic cannot sign in until the super admin lifts the suspension.
-     const org=home===tenant?null:(await raw.list('organizations',PLATFORM)).find(x=>x.id===home);
-     if(org?.suspended){res.status(403).json({error:'This clinic account is suspended. Contact the CareAxis team.'});return;}
+     // A suspended clinic still signs in: it sees its records read-only and can pay its dues.
      user=sessionUserOf(stored,home);
      raw.update('users',home,stored.id,{lastLoginAt:new Date().toISOString()}).catch(()=>{});
     }
@@ -111,13 +110,15 @@ export function createApp(raw:Store=new MemoryStore(),config:Config={email:'',pa
   const allowed=needed===null||(needed===undefined?session.user.role==='admin':can(session.user,needed));
   if(!allowed){res.status(403).json({error:'Your role does not allow this action. Ask an administrator if you need access.'});return;}
   const path=req.originalUrl.split('?')[0];
-  // A workspace whose trial ended without a paid or pending subscription can only sign in, view its
-  // profile and submit a payment.
+  // A workspace whose trial ended without a paid or pending subscription, or that the super admin
+  // suspended, is read-only: it can view its records, edit its own profile and submit a payment.
   if(session.user.tenant!==tenant&&!SUBSCRIPTION_OPEN.has(req.method+' '+path)){
    raw.list('organizations',PLATFORM).then(orgs=>{
     const org=orgs.find(o=>o.id===session.user.tenant);
-    if(org?.suspended){sessions.delete(tokenOf(req));res.status(403).json({error:'This clinic account is suspended. Contact the CareAxis team.'});return;}
-    if(!org||subscriptionState(org).blocked){res.status(402).json({error:'Your free trial has ended. Submit your subscription payment in Settings to continue.'});return;}
+    const state=org?subscriptionState(org):null;
+    if(!state||(state.blocked&&!['GET','HEAD'].includes(req.method))){
+     res.status(402).json({error:state?.status==='suspended'?'Your subscription is suspended. Please pay your dues in Settings to continue.':'Your free trial has ended. Submit your subscription payment in Settings to continue.'});return;
+    }
     runAs(session.user,()=>next());
    }).catch(next);
    return;
@@ -180,6 +181,8 @@ export function createApp(raw:Store=new MemoryStore(),config:Config={email:'',pa
  registerUsers(app,store,tenant,config.email,revokeSessions,email=>emailInUse(raw,tenant,email));
  registerLabPackages(app,store,tenant,actorOf);
  registerCatalog(app,store,tenant,actorOf);
+ // Until a laboratory saves its own report header, it starts from the workspace's sign-up details.
+ registerReportSettings(app,store,tenant,async()=>{const org=await organizations.orgOf(currentUser().tenant);return org?{address:[org.address,org.city].filter(Boolean).join(', '),phone:org.phone||'',email:org.email||''}:{};});
  registerVisits(app,store,tenant,actorOf);
  registerSamples(app,store,tenant,actorOf);
  registerDoctors(app,store,tenant,actorOf);

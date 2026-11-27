@@ -198,10 +198,10 @@ export default function App(){
  useEffect(()=>{const fn=()=>{setRoute(readRoute());setSearch('');setFilter('All');setMobile(false);};window.addEventListener('hashchange',fn);return()=>window.removeEventListener('hashchange',fn);},[]);
  useEffect(()=>{if(!toast)return;const timer=setTimeout(()=>setToast(''),5000);return()=>clearTimeout(timer);},[toast]);
  // "New lab order" is a link that opens the order form over the lab worklist.
- useEffect(()=>{if(route==='lab/new'&&can('orders.create')){setOrderForm({});go('lab/orders',true);}},[route,can]);
+ useEffect(()=>{if(route==='lab/new'&&can('orders.create')&&!blocked){setOrderForm({});go('lab/orders',true);}},[route,can]);
  // Each role loads only the data it is allowed to see.
  const refresh=async()=>{
-  if(!me||me.organization?.blocked)return;
+  if(!me)return;
   setLoading(true);setError('');
   const load=(cap,path)=>me.capabilities.includes(cap)?api(path):Promise.resolve([]);
   try{const [p,o,c,d,m,k]=await Promise.all([load('patients.view','patients'),load('orders.view','orders'),load('catalog.view','catalog'),load('doctors.view','doctors'),load('medicines.view','medicines'),load('catalog.view','lab-packages')]);setPatients(p);setOrders(o);setCatalog(c);setDoctors(d);setMedicines(m);setPackages(k);}
@@ -284,11 +284,11 @@ export default function App(){
    <main className="content" id="content">
     {error&&<div role="alert" className="error banner">{error}<button className="secondary small" onClick={refresh}>{t('Retry')}</button></div>}
     {loading&&<div role="status" className="loading-bar" aria-label={t('Loading')}/>}
-    {blocked&&<div className="callout warn banner-callout" role="alert"><strong>{t('Your free trial has ended.')}</strong> {me.role==='admin'?t('Send your subscription payment below to continue using the workspace.'):t('Ask your administrator to renew the subscription.')}</div>}
+    {blocked&&<div className="callout warn banner-callout" role="alert"><strong>{me.organization.status==='suspended'?t('Your subscription is suspended. Please pay your dues.'):t('Your free trial has ended.')}</strong>{me.organization.suspendReason&&<> {me.organization.suspendReason}</>} {me.role==='admin'?<>{t('Everything is read-only until your payment is sent.')} {route!=='settings'&&<button className="link strong" onClick={()=>go('settings')}>{t('Pay dues in Settings')}</button>}</>:t('Everything is read-only. Ask your administrator to pay the dues.')}</div>}
     {!blocked&&me.organization?.status==='trial'&&me.role==='admin'&&route!=='settings'&&<div className="callout trial-callout"><span>{t('Free trial: {n} days left.',{n:me.organization.daysLeft})}</span><button className="link strong" onClick={()=>go('settings')}>{t('Choose a plan')}</button></div>}
     {blocked&&route==='settings'&&<SettingsPage me={me} onMeChanged={reloadMe} notify={notify}/>}
-    {blocked&&route!=='settings'&&<Empty icon="wallet" title={t('Subscription required')} detail={t('The workspace is paused until a payment is sent.')} action={t('Go to settings')} onAction={()=>go('settings')}/>}
-    {!blocked&&<>
+    {/* A blocked workspace shows every page with its buttons and fields disabled; the server refuses changes too. */}
+    {!(blocked&&route==='settings')&&<fieldset className="readonly-area" disabled={blocked} aria-disabled={blocked||undefined}>
     {!allowed&&<Empty icon="shield" title={t('Not available for your role')} detail={t('Ask an administrator if you need access to this page.')} action={t('Go to overview')} onAction={()=>go('overview')}/>}
 
     {allowed&&route==='overview'&&<>
@@ -379,15 +379,16 @@ export default function App(){
     {allowed&&section==='accounting'&&<AccountingPage tab={sub} onTab={tx=>go('accounting/'+tx)} notify={notify}/>}
     {allowed&&route==='settings'&&<SettingsPage me={me} onMeChanged={reloadMe} notify={notify}/>}
     {allowed&&section==='admin'&&<UsersPage key={route} ownerEmail={me.owner?me.email:''} notify={notify} onDoctorsChanged={reloadDoctors} startAdding={route==='admin/users/new'} onAddClosed={()=>go('admin/users',true)}/>}
-    </>}
+    </fieldset>}
    </main>
   </div>
-  {orderForm&&<OrderForm packages={packages} presetPatient={orderForm.presetPatient} presetTests={orderForm.presetTests} suggestion={orderForm.suggestion} patients={activePatients} catalog={catalog} onClose={()=>setOrderForm(null)} onSaved={data=>{setOrders(o=>[...o,data]);if(orderForm.suggestion){setSuggestKey(k=>k+1);orderForm.onDone?.();}setOrderForm(null);if(route!=='lab/orders')go('lab/orders');setDetailTab(null);setDetail(data);notify(t('Lab order created. Ready for sample collection.'));}}/>}
-  {assigning&&<AssignDoctorDialog patient={assigning} doctors={doctors} onClose={()=>setAssigning(null)} onSaved={p=>{setAssigning(null);upsert(setPatients)(p);notify(p.doctorId?t('{name} assigned to {doctor}.',{name:p.name,doctor:doctorName(p.doctorId)}):t('Doctor removed from {name}.',{name:p.name}));}}/>}
-  {removing&&<RemovePatientDialog patient={removing} orderCount={orders.filter(o=>o.patientId===removing.id).length} onClose={()=>setRemoving(null)} onDeleted={()=>{setPatients(ps=>ps.filter(x=>x.id!==removing.id));notify(t('{name} deleted.',{name:removing.name}));setRemoving(null);}} onArchived={p=>{upsert(setPatients)(p);notify(t('{name} archived.',{name:p.name}));setRemoving(null);}}/>}
+  {/* Dialogs that change records never open for a suspended or expired workspace. */}
+  {!blocked&&orderForm&&<OrderForm packages={packages} presetPatient={orderForm.presetPatient} presetTests={orderForm.presetTests} suggestion={orderForm.suggestion} patients={activePatients} catalog={catalog} onClose={()=>setOrderForm(null)} onSaved={data=>{setOrders(o=>[...o,data]);if(orderForm.suggestion){setSuggestKey(k=>k+1);orderForm.onDone?.();}setOrderForm(null);if(route!=='lab/orders')go('lab/orders');setDetailTab(null);setDetail(data);notify(t('Lab order created. Ready for sample collection.'));}}/>}
+  {!blocked&&assigning&&<AssignDoctorDialog patient={assigning} doctors={doctors} onClose={()=>setAssigning(null)} onSaved={p=>{setAssigning(null);upsert(setPatients)(p);notify(p.doctorId?t('{name} assigned to {doctor}.',{name:p.name,doctor:doctorName(p.doctorId)}):t('Doctor removed from {name}.',{name:p.name}));}}/>}
+  {!blocked&&removing&&<RemovePatientDialog patient={removing} orderCount={orders.filter(o=>o.patientId===removing.id).length} onClose={()=>setRemoving(null)} onDeleted={()=>{setPatients(ps=>ps.filter(x=>x.id!==removing.id));notify(t('{name} deleted.',{name:removing.name}));setRemoving(null);}} onArchived={p=>{upsert(setPatients)(p);notify(t('{name} archived.',{name:p.name}));setRemoving(null);}}/>}
   {changingPassword&&<ChangePasswordDialog onClose={()=>setChangingPassword(false)} onSaved={()=>{setChangingPassword(false);notify(t('Password changed.'));}}/>}
   {slipFor&&<VisitSlipDialog patient={slipFor} doctors={doctors} organization={workspaceName} notify={notify} onClose={()=>setSlipFor(null)}/>}
-  {detail&&<OrderDetail key={detail.id} doctors={doctors} organizationName={workspaceName} initialTab={detailTab} order={detail} patient={patients.find(p=>p.id===detail.patientId)} demo={demo} onClose={()=>setDetail(null)} onChanged={onChanged}/>}
+  {!blocked&&detail&&<OrderDetail key={detail.id} doctors={doctors} catalog={catalog} organizationName={workspaceName} initialTab={detailTab} order={detail} patient={patients.find(p=>p.id===detail.patientId)} demo={demo} onClose={()=>setDetail(null)} onChanged={onChanged}/>}
   {toast&&<div className="toast" role="status"><Icon name="check" size={18}/><span>{toast}</span><button className="ghost icon" aria-label={t('Dismiss notification')} onClick={()=>setToast('')}><Icon name="close" size={14}/></button></div>}
  </div></CanContext.Provider>;
 }

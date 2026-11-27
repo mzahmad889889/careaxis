@@ -65,13 +65,15 @@ export function parseSettings(b:any):PlatformSettings{
 }
 
 // --- Subscription state -------------------------------------------------------------------------
+// A suspended clinic counts as expired: it can sign in and view its records, but cannot change anything
+// until its dues are paid. Suspension wins over a paid period, a trial and a payment under review.
 export function subscriptionState(org:Data,now=Date.now()){
  const paid=!!org.paidUntil&&Date.parse(org.paidUntil)>now;
  const trial=!!org.trialEndsAt&&Date.parse(org.trialEndsAt)>now;
  const pending=(org.payments||[]).some((p:Data)=>p.status==='pending');
- const status=paid?'active':pending?'pending':trial?'trial':'expired';
- const until=paid?org.paidUntil:org.trialEndsAt;
- return {status,until:until||null,daysLeft:until?Math.max(0,Math.ceil((Date.parse(until)-now)/DAY)):0,blocked:status==='expired'};
+ const status=org.suspended?'suspended':paid?'active':pending?'pending':trial?'trial':'expired';
+ const until=status==='suspended'?null:paid?org.paidUntil:org.trialEndsAt;
+ return {status,until:until||null,daysLeft:until?Math.max(0,Math.ceil((Date.parse(until)-now)/DAY)):0,blocked:status==='expired'||status==='suspended',suspendReason:org.suspended?org.suspendReason||'':''};
 }
 export const addMonths=(fromMs:number,months:number)=>{const d=new Date(fromMs);d.setUTCMonth(d.getUTCMonth()+months);return d.toISOString();};
 

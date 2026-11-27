@@ -107,20 +107,31 @@ export function registerSuperAdmin(app:Express,o:Options){
   const counts=await Promise.all([o.defaultTenant,...list.map(x=>x.id)].map(async id=>(await raw.list('users',id)).length));
   res.json([
    {id:o.defaultTenant,name:o.defaultName,main:true,users:counts[0],status:'active'},
-   ...list.map((x,i)=>({id:x.id,name:x.name,email:x.email,phone:x.phone,city:x.city,createdAt:x.createdAt,users:counts[i+1],suspended:!!x.suspended,suspendReason:x.suspendReason||'',
+   ...list.map((x,i)=>({id:x.id,name:x.name,email:x.email,phone:x.phone,city:x.city,createdAt:x.createdAt,users:counts[i+1],suspended:!!x.suspended,
     payments:x.payments||[],paidUntil:x.paidUntil,trialEndsAt:x.trialEndsAt,planName:x.planName||'',...subscriptionState(x)})),
   ]);
  });
- // Suspending signs every user of the clinic out and blocks sign-in until it is lifted. Data is kept.
- r.post('/clinics/:id/suspend',async(req,res)=>{
-  const org=await findOrg(String(req.params.id)),reason=text(req.body?.reason,'Reason',2,200);
-  await raw.update('organizations',PLATFORM,org.id,{suspended:true,suspendReason:reason,suspendedAt:new Date().toISOString()});
-  o.revokeTenant(org.id);res.json({ok:true});
- });
- r.post('/clinics/:id/unsuspend',async(req,res)=>{
-  const org=await findOrg(String(req.params.id));
-  await raw.update('organizations',PLATFORM,org.id,{suspended:false,suspendReason:'',unsuspendedAt:new Date().toISOString()});
-  res.json({ok:true});
+ // The super admin sets a clinic's subscription by hand:
+ //  active    – paid for `days` (default 30) from today;
+ //  trial     – free trial for `days` (default 14) from today; any paid period is cleared;
+ //  suspended – the subscription counts as expired: the clinic signs in read-only and is asked to pay its dues.
+ // Data is always kept. Approving a payment later also lifts a suspension.
+ const STATUS_DAYS:Record<string,number>={active:30,trial:14};
+ r.post('/clinics/:id/status',async(req,res)=>{
+  const org=await findOrg(String(req.params.id)),b=req.body&&typeof req.body==='object'?req.body:{},status=b.status;
+  const now=Date.now(),at=new Date(now).toISOString();
+  let changes:Record<string,unknown>,days:number|null=null,reason='';
+  if(status==='suspended'){reason=text(b.reason,'Reason',0,200);changes={suspended:true,suspendReason:reason,suspendedAt:at};}
+  else if(status==='active'||status==='trial'){
+   days=b.days===undefined?STATUS_DAYS[status]:b.days;
+   if(!Number.isInteger(days)||days!<1||days!>366)fail('Days must be a whole number from 1 to 366.');
+   const until=new Date(now+days!*86_400_000).toISOString();
+   changes=status==='active'?{paidUntil:until}:{trialEndsAt:until,paidUntil:null};
+   Object.assign(changes,{suspended:false,suspendReason:'',...(org.suspended?{unsuspendedAt:at}:{})});
+  }else fail('Choose a status: active, trial or suspended.');
+  changes.statusHistory=[...(org.statusHistory||[]),{status,days,reason,at,by:'super admin'}];
+  const updated=await raw.update('organizations',PLATFORM,org.id,changes);
+  res.json({...updated,...subscriptionState(updated!)});
  });
  // Approving extends the paid period by the chosen number of months from today or the current end date.
  r.post('/clinics/:id/payments/:paymentId/:decision',async(req,res)=>{
@@ -136,6 +147,7 @@ export function registerSuperAdmin(app:Express,o:Options){
    const months=req.body?.months;
    if(!Number.isInteger(months)||months<1||months>24)fail('Choose 1–24 months.');
    changes.paidUntil=addMonths(Math.max(Date.now(),org.paidUntil?Date.parse(org.paidUntil):0),months);changes.planId=payment.planId;changes.planName=payment.planName;
+   if(org.suspended)Object.assign(changes,{suspended:false,suspendReason:'',unsuspendedAt:at});
    decided={...payment,status:'approved',months,decidedAt:at,decidedBy:by};
   }else decided={...payment,status:'rejected',note:text(req.body?.note,'Reason',2,200),decidedAt:at,decidedBy:by};
   changes.payments=(org.payments||[]).map((p:Data)=>p.id===payment.id?decided:p);
