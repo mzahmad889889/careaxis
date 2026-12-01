@@ -2,8 +2,8 @@ import React,{useEffect,useState} from 'react';
 import {api,Icon,IconButton,Dialog,Empty,PageHeader,money,date} from './ui.jsx';
 import {t,plural} from './i18n.js';
 
-const STATUS_TEXT={trial:'Free trial',pending:'Payment under review',active:'Active',expired:'Trial ended'};
-const STATUS_CLASS={trial:'badge-warning',pending:'badge-warning',active:'badge-success',expired:'badge-neutral'};
+const STATUS_TEXT={trial:'Free trial',pending:'Payment under review',active:'Active',expired:'Expired',suspended:'Suspended'};
+const STATUS_CLASS={trial:'badge-warning',pending:'badge-warning',active:'badge-success',expired:'badge-neutral',suspended:'badge-danger'};
 
 function DecideDialog({org,payment,decision,onClose,onSaved}){
  const [months,setMonths]=useState('1'),[note,setNote]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -21,15 +21,16 @@ function DecideDialog({org,payment,decision,onClose,onSaved}){
  </Dialog>;
 }
 
-function SuspendDialog({org,onClose,onSaved}){
- const [reason,setReason]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
- const submit=async e=>{e.preventDefault();setBusy(true);setError('');try{await api(`superadmin/clinics/${org.id}/suspend`,{reason});onSaved();}catch(err){setError(err.message);}finally{setBusy(false);}};
- return <Dialog title={t('Suspend clinic')} description={org.name} onClose={onClose} busy={busy}>
+const CHOICES=[['active','Active','30 days from today. Longer paid time is kept.'],['trial','Free trial','14 days from today. Any paid time is cleared.'],['suspended','Suspended','Expires the subscription. The clinic can sign in and view, but everything is disabled with a pay-dues message.']];
+function StatusDialog({org,onClose,onSaved}){
+ const [status,setStatus]=useState(CHOICES.some(([k])=>k===org.status)?org.status:'active'),[reason,setReason]=useState(org.suspendReason||''),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const submit=async e=>{e.preventDefault();setBusy(true);setError('');try{await api(`superadmin/clinics/${org.id}/status`,{status,...(status==='suspended'?{reason}:{})});onSaved(status);}catch(err){setError(err.message);}finally{setBusy(false);}};
+ return <Dialog title={t('Change subscription status')} description={org.name} onClose={onClose} busy={busy}>
   <form className="form" onSubmit={submit}>
-   <p>{t('Everyone in this clinic is signed out and cannot sign in until you lift the suspension. Their records are kept.')}</p>
-   <label>{t('Reason')}<input required minLength={2} maxLength={200} value={reason} onChange={e=>setReason(e.target.value)}/></label>
+   <fieldset className="status-choices"><legend className="sr-only">{t('Status')}</legend>{CHOICES.map(([k,l,d])=><label key={k} className={'choice'+(status===k?' chosen':'')}><input type="radio" name="status" value={k} checked={status===k} onChange={()=>setStatus(k)}/><span><strong>{t(l)}</strong><small>{t(d)}</small></span></label>)}</fieldset>
+   {status==='suspended'&&<label>{t('Reason')} <span className="optional">{t('Optional')}</span><input maxLength={200} value={reason} onChange={e=>setReason(e.target.value)} placeholder={t('e.g. Dues not paid')}/></label>}
    {error&&<div className="error" role="alert">{error}</div>}
-   <div className="form-actions"><button type="button" className="secondary" onClick={onClose} disabled={busy}>{t('Cancel')}</button><button className="danger" disabled={busy||reason.trim().length<2}>{busy?t('Saving…'):t('Suspend clinic')}</button></div>
+   <div className="form-actions"><button type="button" className="secondary" onClick={onClose} disabled={busy}>{t('Cancel')}</button><button className={status==='suspended'?'danger':'primary'} disabled={busy}>{busy?t('Saving…'):t('Save status')}</button></div>
   </form>
  </Dialog>;
 }
@@ -74,29 +75,28 @@ function ResetDialog({user,onClose,onSaved}){
 export function SubscriptionsPage({notify}){
  const [orgs,setOrgs]=useState(null),[error,setError]=useState(''),[deciding,setDeciding]=useState(null),[filter,setFilter]=useState('all');
  const load=()=>api('superadmin/clinics').then(setOrgs).catch(e=>setError(e.message));
- const [suspending,setSuspending]=useState(null);
- const unsuspend=async o=>{try{await api(`superadmin/clinics/${o.id}/unsuspend`,{});load();notify(t('{name} can sign in again.',{name:o.name}));}catch(e){setError(e.message);}};
+ const [changing,setChanging]=useState(null);
  useEffect(()=>{load();},[]);
- const shown=(orgs||[]).filter(o=>filter==='all'||(filter==='suspended'?o.suspended:o.status===filter));
- const count=s=>(orgs||[]).filter(o=>s==='all'||(s==='suspended'?o.suspended:o.status===s)).length;
+ const shown=(orgs||[]).filter(o=>filter==='all'||o.status===filter);
+ const count=s=>(orgs||[]).filter(o=>s==='all'||o.status===s).length;
  return <>
   <PageHeader title={t('Clinics and subscriptions')} description={t('Every clinic workspace, its users, trial, payments and access.')}/>
   {error&&<div className="error" role="alert">{error}</div>}
   <section className="card">
-   <div className="toolbar"><div className="segmented" role="group" aria-label={t('Filter by status')}>{[['all','All'],['pending','Payment under review'],['trial','Free trial'],['active','Active'],['expired','Trial ended'],['suspended','Suspended']].map(([k,l])=><button key={k} aria-pressed={filter===k} className={filter===k?'active':''} onClick={()=>setFilter(k)}>{t(l)}<span className="count">{count(k)}</span></button>)}</div></div>
+   <div className="toolbar"><div className="segmented" role="group" aria-label={t('Filter by status')}>{[['all','All'],['pending','Payment under review'],['trial','Free trial'],['active','Active'],['expired','Expired'],['suspended','Suspended']].map(([k,l])=><button key={k} aria-pressed={filter===k} className={filter===k?'active':''} onClick={()=>setFilter(k)}>{t(l)}<span className="count">{count(k)}</span></button>)}</div></div>
    {!orgs?<p className="muted pad" role="status">{t('Loading…')}</p>:!shown.length?<Empty icon="users" title={t('No clinics here')} detail={t('Clinics that sign up appear here.')}/>
    :<div className="history-list pad">{shown.map(o=><article key={o.id} className="card pad org-card">
-    <header><div><strong>{o.name}</strong><span className="sub">{o.main?t('Main workspace (server owner)'):[o.email,o.phone,o.city].filter(Boolean).join(' · ')}</span></div><span className="org-badges">{o.suspended&&<span className="badge badge-neutral">{t('Suspended')}</span>}{!o.main&&<span className={'badge '+STATUS_CLASS[o.status]}>{t(STATUS_TEXT[o.status])}</span>}</span></header>
-    <p className="muted">{plural(o.users,'{n} user','{n} users')}{!o.main&&<> · {t('Joined {date}',{date:date(o.createdAt)})} · {o.status==='active'?t('Paid until {date}.',{date:date(o.paidUntil)}):t('Trial ends {date}',{date:date(o.trialEndsAt)})}</>}</p>
-    {o.suspended&&<p className="hint">{t('Suspended: {reason}',{reason:o.suspendReason})}</p>}
-    {!o.main&&<div className="form-actions start">{o.suspended?<button className="secondary small" onClick={()=>unsuspend(o)}><Icon name="restore" size={15}/>{t('Lift suspension')}</button>:<button className="secondary small danger-text" onClick={()=>setSuspending(o)}><Icon name="ban" size={15}/>{t('Suspend clinic')}</button>}</div>}
+    <header><div><strong>{o.name}</strong><span className="sub">{o.main?t('Main workspace (server owner)'):[o.email,o.phone,o.city].filter(Boolean).join(' · ')}</span></div><span className="org-badges">{!o.main&&<span className={'badge '+STATUS_CLASS[o.status]}>{t(STATUS_TEXT[o.status])}</span>}</span></header>
+    <p className="muted">{plural(o.users,'{n} user','{n} users')}{!o.main&&<> · {t('Joined {date}',{date:date(o.createdAt)})} · {o.status==='active'?t('Paid until {date}.',{date:date(o.paidUntil)}):o.status==='suspended'?t('View-only until dues are paid'):t(o.status==='expired'?'Trial ended {date}':'Trial ends {date}',{date:date(o.trialEndsAt)})}{['active','trial'].includes(o.status)&&<> · {t('{n} days left',{n:o.daysLeft})}</>}</>}</p>
+    {o.suspended&&o.suspendReason&&<p className="hint">{t('Suspended: {reason}',{reason:o.suspendReason})}</p>}
+    {!o.main&&<div className="form-actions start"><button className="secondary small" onClick={()=>setChanging(o)}><Icon name="edit" size={15}/>{t('Change status')}</button></div>}
     {o.payments?.length>0&&<div className="tablewrap"><table className="table compact"><thead><tr><th>{t('Date')}</th><th>{t('Plan')}</th><th>{t('Method')}</th><th>{t('Reference')}</th><th className="num">{t('Amount')}</th><th>{t('Status')}</th><th><span className="sr-only">{t('Actions')}</span></th></tr></thead>
      <tbody>{[...o.payments].reverse().map(p=><tr key={p.id}><td className="nowrap">{date(p.submittedAt)}</td><td>{p.planName}</td><td>{t(p.method)}</td><td className="mono">{p.reference}</td><td className="num">{money(p.amount)}</td>
       <td><span className={'badge '+(p.status==='approved'?'badge-success':p.status==='rejected'?'badge-neutral':'badge-warning')}>{t(p.status==='approved'?'Approved':p.status==='rejected'?'Rejected':'Under review')}</span>{p.note&&<span className="sub">{p.note}</span>}</td>
       <td className="row-actions">{p.status==='pending'&&<><button className="ghost strong" onClick={()=>setDeciding({org:o,payment:p,decision:'approve'})}>{t('Approve')}</button><button className="ghost danger-text" onClick={()=>setDeciding({org:o,payment:p,decision:'reject'})}>{t('Reject')}</button></>}</td></tr>)}</tbody></table></div>}
    </article>)}</div>}
   </section>
-  {suspending&&<SuspendDialog org={suspending} onClose={()=>setSuspending(null)} onSaved={()=>{const n=suspending.name;setSuspending(null);load();notify(t('{name} is suspended.',{name:n}));}}/>}
+  {changing&&<StatusDialog org={changing} onClose={()=>setChanging(null)} onSaved={s=>{const n=changing.name;setChanging(null);load();notify(t('{name} is now: {status}.',{name:n,status:t(STATUS_TEXT[s])}));}}/>}
   {deciding&&<DecideDialog {...deciding} onClose={()=>setDeciding(null)} onSaved={()=>{const approved=deciding.decision==='approve';setDeciding(null);load();notify(approved?t('Payment approved.'):t('Payment rejected.'));}}/>}
  </>;
 }

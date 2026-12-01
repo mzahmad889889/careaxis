@@ -72,8 +72,7 @@ export function createApp(raw:Store=new MemoryStore(),config:Config={email:'',pa
  };
  registerSignup(app,raw,startSession,config.email,tenant);
  const verifyOwner=(email:string,password:string)=>!!config.email&&email===config.email&&timingSafeEqual(hash,scryptSync(password,salt,64));
- registerSuperAdmin(app,{raw,defaultTenant:tenant,defaultName:organizationName,ownerEmail:config.email,verifyOwner,revokeUser:revokeSessions,
-  revokeTenant:t=>{for(const [token,s] of sessions)if(s.user.tenant===t)sessions.delete(token);},resetTwoFactor:config.resetSuperAdmin2fa});
+ registerSuperAdmin(app,{raw,defaultTenant:tenant,defaultName:organizationName,ownerEmail:config.email,verifyOwner,revokeUser:revokeSessions,resetTwoFactor:config.resetSuperAdmin2fa});
 
  app.post('/api/login',async(req,res)=>{
   const now=Date.now(),ip=req.ip||'local';let bucket=attempts.get(ip);if(!bucket||bucket.until<now)bucket={count:0,until:now+900000};attempts.set(ip,bucket);
@@ -90,9 +89,6 @@ export function createApp(raw:Store=new MemoryStore(),config:Config={email:'',pa
     // Same password-hashing work whether or not the email exists, so response time does not reveal accounts.
     const ok=verifyPassword(password,stored?.passwordHash??DUMMY_HASH);
     if(stored?.active&&ok){
-     // A suspended clinic cannot sign in until the super admin lifts the suspension.
-     const org=home===tenant?null:(await raw.list('organizations',PLATFORM)).find(x=>x.id===home);
-     if(org?.suspended){res.status(403).json({error:'This clinic account is suspended. Contact the CareAxis team.'});return;}
      user=sessionUserOf(stored,home);
      raw.update('users',home,stored.id,{lastLoginAt:new Date().toISOString()}).catch(()=>{});
     }
@@ -111,13 +107,12 @@ export function createApp(raw:Store=new MemoryStore(),config:Config={email:'',pa
   const allowed=needed===null||(needed===undefined?session.user.role==='admin':can(session.user,needed));
   if(!allowed){res.status(403).json({error:'Your role does not allow this action. Ask an administrator if you need access.'});return;}
   const path=req.originalUrl.split('?')[0];
-  // A workspace whose trial ended without a paid or pending subscription can only sign in, view its
-  // profile and submit a payment.
+  // A workspace that is suspended, or whose trial or subscription ended, is view-only: its staff can sign
+  // in and read, manage their own profile and submit a payment, and nothing else.
   if(session.user.tenant!==tenant&&!SUBSCRIPTION_OPEN.has(req.method+' '+path)){
    raw.list('organizations',PLATFORM).then(orgs=>{
     const org=orgs.find(o=>o.id===session.user.tenant);
-    if(org?.suspended){sessions.delete(tokenOf(req));res.status(403).json({error:'This clinic account is suspended. Contact the CareAxis team.'});return;}
-    if(!org||subscriptionState(org).blocked){res.status(402).json({error:'Your free trial has ended. Submit your subscription payment in Settings to continue.'});return;}
+    if(!org||(subscriptionState(org).blocked&&!['GET','HEAD'].includes(req.method))){res.status(402).json({error:'Your subscription is not active. Pay your dues in Settings to continue.'});return;}
     runAs(session.user,()=>next());
    }).catch(next);
    return;

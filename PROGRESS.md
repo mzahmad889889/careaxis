@@ -150,6 +150,14 @@ Implemented as described in the README. Known limits:
 - Verification: 20 files, 139 tests passed (1 new: charges with discount, walk-in unpaid charge then paid, invalid charges save nothing). tsc clean; build passed. Browser (demo, local): walk-in Nursing Rs. 500 less 10% = Rs. 450 paid; receipt captured; Accounting other charges Rs. 450.
 - Known limits: a charge bill made by mistake cannot be voided yet (record the correction with a matching expense or ask for a void option); charge names are free text with suggestions, not a managed price list.
 
+## Subscription status control and disabled mode (1 December 2026)
+
+- `POST /api/superadmin/clinics/:id/status` (active: at least 30 days from today, longer paid time kept; trial: 14 days, paid time cleared; suspended with an optional reason) replaces suspend/unsuspend. Changes are kept in statusHistory with the earlier dates. Approving a payment lifts a suspension.
+- Suspended and expired workspaces are view-only instead of locked out: GET works, every other request gets 402 except profile, password, sign-out and subscription payment. The app shows pages disabled (inert) with a pay-dues banner and checks for renewal every minute.
+- Verification: 20 files, 140 tests passed; tsc clean; build passed. Browser (demo, local): suspended from the console, clinic pages disabled, add/import pages opened no dialogs, a write was refused with 402, Settings usable, Active gave 30 days and Trial 14 days and writes worked again.
+- Security review (focused): status route is super admin only (tested with clinic and owner sessions); the server, not the disabled screen, enforces view-only.
+- Known limit: staff of a suspended clinic can still read their records through the app and API; the payment form needs at least one published plan.
+
 ## Remaining / roadmap
 
 - Rejection reporting, label-printer templates, configurable organization/report identity and analyzer integrations.

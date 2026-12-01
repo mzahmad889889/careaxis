@@ -11,7 +11,7 @@ import { publicUser, hashPassword, validPassword } from './users.js';
 // reach these routes and this session never reaches clinic data routes.
 
 function fail(message:string,status=400):never{throw Object.assign(new Error(message),{status});}
-const SESSION_MS=2*3_600_000,PENDING_MS=5*60_000,LOCK_MS=15*60_000,MAX_FAILS=5,COOKIE='careaxis_sa',COOKIE_PATH='/api/superadmin';
+const SESSION_MS=2*3_600_000,PENDING_MS=5*60_000,LOCK_MS=15*60_000,MAX_FAILS=5,DAY=86_400_000,ACTIVE_DAYS=30,TRIAL_DAYS=14,COOKIE='careaxis_sa',COOKIE_PATH='/api/superadmin';
 
 // --- TOTP -----------------------------------------------------------------------------------------
 const B32='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -34,7 +34,7 @@ function matchCode(secret:string,code:unknown){
 type Options={
  raw:Store;defaultTenant:string;defaultName:string;ownerEmail:string;
  verifyOwner:(email:string,password:string)=>boolean;
- revokeUser:(userId:string)=>void;revokeTenant:(tenant:string)=>void;
+ revokeUser:(userId:string)=>void;
  resetTwoFactor?:boolean;
 };
 
@@ -111,16 +111,22 @@ export function registerSuperAdmin(app:Express,o:Options){
     payments:x.payments||[],paidUntil:x.paidUntil,trialEndsAt:x.trialEndsAt,planName:x.planName||'',...subscriptionState(x)})),
   ]);
  });
- // Suspending signs every user of the clinic out and blocks sign-in until it is lifted. Data is kept.
- r.post('/clinics/:id/suspend',async(req,res)=>{
-  const org=await findOrg(String(req.params.id)),reason=text(req.body?.reason,'Reason',2,200);
-  await raw.update('organizations',PLATFORM,org.id,{suspended:true,suspendReason:reason,suspendedAt:new Date().toISOString()});
-  o.revokeTenant(org.id);res.json({ok:true});
- });
- r.post('/clinics/:id/unsuspend',async(req,res)=>{
-  const org=await findOrg(String(req.params.id));
-  await raw.update('organizations',PLATFORM,org.id,{suspended:false,suspendReason:'',unsuspendedAt:new Date().toISOString()});
-  res.json({ok:true});
+ // Sets the subscription by hand. Active gives at least 30 days from today (longer paid time is kept),
+ // trial starts 14 days from today, suspended makes the workspace view-only until it is changed or a payment
+ // is approved. Records are never removed, and every change is kept in statusHistory with the earlier dates.
+ r.post('/clinics/:id/status',async(req,res)=>{
+  const b=req.body&&typeof req.body==='object'?req.body:{},status=b.status;
+  const unknown=Object.keys(b).filter(k=>!['status','reason'].includes(k));
+  if(unknown.length)fail(`Unknown fields: ${unknown.join(', ')}.`);
+  if(!['active','trial','suspended'].includes(status))fail('Choose active, trial or suspended.');
+  const org=await findOrg(String(req.params.id)),now=Date.now(),at=new Date(now).toISOString();
+  const reason=status==='suspended'?text(b.reason,'Reason',0,200):'';
+  const changes:Record<string,unknown>={suspended:status==='suspended',suspendReason:reason};
+  if(status==='active')changes.paidUntil=new Date(Math.max(now+ACTIVE_DAYS*DAY,org.paidUntil?Date.parse(org.paidUntil):0)).toISOString();
+  if(status==='trial'){changes.trialEndsAt=new Date(now+TRIAL_DAYS*DAY).toISOString();changes.paidUntil=null;}
+  const entry={at,by:'super admin',to:status,reason,before:{status:subscriptionState(org).status,paidUntil:org.paidUntil??null,trialEndsAt:org.trialEndsAt??null}};
+  const updated=(await raw.update('organizations',PLATFORM,org.id,{...changes,statusHistory:[...(org.statusHistory||[]),entry].slice(-50)}))!;
+  res.json({id:org.id,...subscriptionState(updated)});
  });
  // Approving extends the paid period by the chosen number of months from today or the current end date.
  r.post('/clinics/:id/payments/:paymentId/:decision',async(req,res)=>{
@@ -138,6 +144,8 @@ export function registerSuperAdmin(app:Express,o:Options){
    changes.paidUntil=addMonths(Math.max(Date.now(),org.paidUntil?Date.parse(org.paidUntil):0),months);changes.planId=payment.planId;changes.planName=payment.planName;
    decided={...payment,status:'approved',months,decidedAt:at,decidedBy:by};
   }else decided={...payment,status:'rejected',note:text(req.body?.note,'Reason',2,200),decidedAt:at,decidedBy:by};
+  // Paying the dues also lifts a suspension.
+  if(decision==='approve'&&org.suspended){changes.suspended=false;changes.suspendReason='';}
   changes.payments=(org.payments||[]).map((p:Data)=>p.id===payment.id?decided:p);
   const updated=await raw.update('organizations',PLATFORM,org.id,changes);
   res.json({...updated,...subscriptionState(updated!)});

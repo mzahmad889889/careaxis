@@ -69,6 +69,8 @@ export function subscriptionState(org:Data,now=Date.now()){
  const paid=!!org.paidUntil&&Date.parse(org.paidUntil)>now;
  const trial=!!org.trialEndsAt&&Date.parse(org.trialEndsAt)>now;
  const pending=(org.payments||[]).some((p:Data)=>p.status==='pending');
+ // Suspended by the super admin: expired whatever the dates or pending payments say.
+ if(org.suspended)return {status:'suspended',until:null,daysLeft:0,blocked:true};
  const status=paid?'active':pending?'pending':trial?'trial':'expired';
  const until=paid?org.paidUntil:org.trialEndsAt;
  return {status,until:until||null,daysLeft:until?Math.max(0,Math.ceil((Date.parse(until)-now)/DAY)):0,blocked:status==='expired'};

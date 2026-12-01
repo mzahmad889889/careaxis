@@ -4,8 +4,8 @@ import {t} from './i18n.js';
 import {ChangePasswordDialog} from './UsersPage.jsx';
 import {PaymentFields,paymentPayload,paymentReady} from './SignupPage.jsx';
 
-const STATUS_TEXT={trial:'Free trial',pending:'Payment under review',active:'Active',expired:'Trial ended'};
-const STATUS_CLASS={trial:'badge-warning',pending:'badge-warning',active:'badge-success',expired:'badge-neutral'};
+const STATUS_TEXT={trial:'Free trial',pending:'Payment under review',active:'Active',expired:'Expired',suspended:'Suspended'};
+const STATUS_CLASS={trial:'badge-warning',pending:'badge-warning',active:'badge-success',expired:'badge-neutral',suspended:'badge-danger'};
 
 function Subscription({organization,onChanged,notify}){
  const [options,setOptions]=useState(null),[pay,setPay]=useState({planId:'',method:'',amount:'',reference:''}),[busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -14,7 +14,7 @@ function Subscription({organization,onChanged,notify}){
  const submit=async e=>{e.preventDefault();setBusy(true);setError('');try{await api('subscription/payment',paymentPayload(pay));setPay({planId:'',method:'',amount:'',reference:''});await onChanged();notify(t('Payment sent for review.'));}catch(err){setError(err.message);}finally{setBusy(false);}};
  return <section className="card pad settings-section" aria-labelledby="sub-head">
   <div className="card-head-inline"><h2 id="sub-head" className="card-title">{t('Subscription')}</h2><span className={'badge '+STATUS_CLASS[organization.status]}>{t(STATUS_TEXT[organization.status])}</span></div>
-  <p className="muted">{organization.status==='active'?t('Paid until {date}.',{date:date(organization.until)}):organization.status==='expired'?t('Your free trial has ended. Send your payment to continue using the workspace.'):t('{n} days left in your free trial.',{n:organization.daysLeft})}</p>
+  <p className="muted">{organization.status==='active'?t('Paid until {date}.',{date:date(organization.until)}):organization.status==='suspended'?t('Your subscription is suspended. Send your payment below; the workspace opens again when it is approved.'):organization.status==='expired'?t('Your subscription has ended. Send your payment to continue using the workspace.'):t('{n} days left in your free trial.',{n:organization.daysLeft})}</p>
   {organization.payments?.length>0&&<div className="tablewrap"><table className="table compact"><thead><tr><th>{t('Date')}</th><th>{t('Plan')}</th><th>{t('Method')}</th><th>{t('Reference')}</th><th className="num">{t('Amount')}</th><th>{t('Status')}</th></tr></thead>
    <tbody>{[...organization.payments].reverse().map(p=><tr key={p.id}><td className="nowrap">{date(p.submittedAt)}</td><td>{p.planName}</td><td>{t(p.method)}</td><td className="mono">{p.reference}</td><td className="num">{money(p.amount)}</td>
     <td><span className={'badge '+(p.status==='approved'?'badge-success':p.status==='rejected'?'badge-neutral':'badge-warning')}>{t(p.status==='approved'?'Approved':p.status==='rejected'?'Rejected':'Under review')}</span>{p.note&&<span className="sub">{p.note}</span>}</td></tr>)}</tbody></table></div>}

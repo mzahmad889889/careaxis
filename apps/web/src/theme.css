@@ -859,3 +859,11 @@ textarea{width:100%;resize:vertical}
 .sale-lines .check-label .sub{display:block}
 .sale-breakdown{grid-template-columns:1fr auto}
 .sale-breakdown div{display:contents}
+
+/* Suspended or expired subscription: everything stays visible but disabled */
+.page-body{display:contents}
+.disabled-mode{display:flex;flex-direction:column;gap:16px;opacity:.5;filter:grayscale(1);cursor:not-allowed;user-select:none}
+.dues-callout{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.status-choices{border:1px solid var(--border);border-radius:var(--radius-sm);padding:0;margin:0}
+.badge-danger{background:var(--danger-soft);color:var(--danger-text)}
+.status-choices .choice input[type=radio]{width:18px;height:18px;min-height:0;flex:none;padding:0;margin:0}

@@ -198,10 +198,10 @@ export default function App(){
  useEffect(()=>{const fn=()=>{setRoute(readRoute());setSearch('');setFilter('All');setMobile(false);};window.addEventListener('hashchange',fn);return()=>window.removeEventListener('hashchange',fn);},[]);
  useEffect(()=>{if(!toast)return;const timer=setTimeout(()=>setToast(''),5000);return()=>clearTimeout(timer);},[toast]);
  // "New lab order" is a link that opens the order form over the lab worklist.
- useEffect(()=>{if(route==='lab/new'&&can('orders.create')){setOrderForm({});go('lab/orders',true);}},[route,can]);
+ useEffect(()=>{if(route==='lab/new'&&blocked){go('lab/orders',true);return;}if(route==='lab/new'&&can('orders.create')){setOrderForm({});go('lab/orders',true);}},[route,can,blocked]);
  // Each role loads only the data it is allowed to see.
  const refresh=async()=>{
-  if(!me||me.organization?.blocked)return;
+  if(!me)return;
   setLoading(true);setError('');
   const load=(cap,path)=>me.capabilities.includes(cap)?api(path):Promise.resolve([]);
   try{const [p,o,c,d,m,k]=await Promise.all([load('patients.view','patients'),load('orders.view','orders'),load('catalog.view','catalog'),load('doctors.view','doctors'),load('medicines.view','medicines'),load('catalog.view','lab-packages')]);setPatients(p);setOrders(o);setCatalog(c);setDoctors(d);setMedicines(m);setPackages(k);}
@@ -210,6 +210,9 @@ export default function App(){
  };
  useEffect(()=>{refresh();},[me]);
  const notify=useCallback(m=>setToast(m),[]);
+ const reloadMe=useCallback(async()=>setMe(await api('me')),[]);
+ // A refused change means the subscription just stopped; while stopped, check every minute for renewal.
+ useEffect(()=>{const fn=()=>{if(!blocked)reloadMe().catch(()=>{});};window.addEventListener('careaxis:subscription-blocked',fn);const timer=blocked?setInterval(()=>reloadMe().catch(()=>{}),60000):0;return()=>{window.removeEventListener('careaxis:subscription-blocked',fn);clearInterval(timer);};},[blocked,reloadMe]);
  const changeLang=l=>{applyLang(l);setLang(l);};
  const cycleTheme=()=>{const next=theme==='system'?'light':theme==='light'?'dark':'system';applyTheme(next);setTheme(next);};
  function go(r,replace=false){
@@ -224,7 +227,6 @@ export default function App(){
 
  if(superView)return <SuperAdminApp lang={lang} onLang={changeLang} theme={theme} onTheme={cycleTheme} LangToggle={LangToggle}/>;
  if(boot)return <div className="boot-screen" role="status"><span className="logo" aria-hidden="true">+</span><p>{t('Loading CareAxis…')}</p></div>;
- const reloadMe=async()=>setMe(await api('me'));
  const enterApp=async()=>{history.replaceState(null,'','#overview');setRoute('overview');setError('');await reloadMe();};
  if(!me&&publicView==='home'&&error!==SESSION_ENDED)return <Landing lang={lang} onLang={changeLang} theme={theme} onTheme={cycleTheme} demo={demo} LangToggle={LangToggle} onSignIn={()=>showPublic('signin')} onSignUp={()=>showPublic('signup')}/>;
  if(!me&&publicView==='signup')return <SignupPage onCancel={()=>showPublic('signin')} onDone={enterApp}/>;
@@ -270,25 +272,24 @@ export default function App(){
    <header className="topbar">
     <button className="ghost icon menu-toggle" aria-label={t('Open navigation')} aria-expanded={mobile} onClick={()=>setMobile(!mobile)}><Icon name="menu"/></button>
     <nav className="breadcrumb" aria-label={t('Breadcrumb')}>{groupOf(route)&&<><span>{t(groupOf(route))}</span><Icon name="chevron" size={12}/></>}<strong>{TITLES[route]?t(TITLES[route]):route.startsWith('patients/edit/')?t('Edit patient'):route.startsWith('patients/view/')?t('Patient record'):''}</strong></nav>
-    <GlobalSearch pages={searchPages} patients={can('patients.view')?patients:[]} orders={can('orders.view')?orders:[]} onGo={go} onPatient={id=>go('patients/view/'+id)} onOrder={openOrder}/>
+    {!blocked&&<GlobalSearch pages={searchPages} patients={can('patients.view')?patients:[]} orders={can('orders.view')?orders:[]} onGo={go} onPatient={id=>go('patients/view/'+id)} onOrder={openOrder}/>}
     <div className="topbar-right">
      {demo&&<span className="badge badge-warning" title={t('Fictional data that resets on restart')}>{t('Demo data')}</span>}
      <span className="topbar-date">{new Date().toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric'})}</span>
      <button className="ghost icon" title={t('Refresh')} aria-label={t('Refresh data')} disabled={loading} onClick={refresh}><Icon name="refresh" size={18}/></button>
      <LangToggle lang={lang} onChange={changeLang}/>
      <button className="ghost icon" onClick={cycleTheme} title={t(theme==='dark'?'Dark theme':theme==='light'?'Light theme':'System theme')} aria-label={t('Theme: {name}. Change theme',{name:t(theme==='dark'?'Dark':theme==='light'?'Light':'System')})}><Icon name={theme==='dark'?'moon':theme==='light'?'sun':'monitor'} size={18}/></button>
-     <NotificationBell onOpen={openNotification}/>
+     {!blocked&&<NotificationBell onOpen={openNotification}/>}
      <button className="secondary signout" onClick={signOut}><Icon name="logout" size={16}/><span>{t('Sign out')}</span></button>
     </div>
    </header>
    <main className="content" id="content">
     {error&&<div role="alert" className="error banner">{error}<button className="secondary small" onClick={refresh}>{t('Retry')}</button></div>}
     {loading&&<div role="status" className="loading-bar" aria-label={t('Loading')}/>}
-    {blocked&&<div className="callout warn banner-callout" role="alert"><strong>{t('Your free trial has ended.')}</strong> {me.role==='admin'?t('Send your subscription payment below to continue using the workspace.'):t('Ask your administrator to renew the subscription.')}</div>}
+    {blocked&&<div className="callout warn banner-callout dues-callout" role="alert"><div><strong>{me.organization.status==='suspended'?t('Your subscription is suspended. Please pay your dues.'):t('Your subscription has ended. Please pay your dues.')}</strong> {me.role==='admin'?t('You can view your records, but everything is disabled until your payment is approved.'):t('You can view records, but everything is disabled. Ask your administrator to pay the dues.')}</div>{me.role==='admin'&&route!=='settings'&&<button className="primary" onClick={()=>go('settings')}><Icon name="wallet" size={16}/>{t('Pay dues')}</button>}</div>}
     {!blocked&&me.organization?.status==='trial'&&me.role==='admin'&&route!=='settings'&&<div className="callout trial-callout"><span>{t('Free trial: {n} days left.',{n:me.organization.daysLeft})}</span><button className="link strong" onClick={()=>go('settings')}>{t('Choose a plan')}</button></div>}
     {blocked&&route==='settings'&&<SettingsPage me={me} onMeChanged={reloadMe} notify={notify}/>}
-    {blocked&&route!=='settings'&&<Empty icon="wallet" title={t('Subscription required')} detail={t('The workspace is paused until a payment is sent.')} action={t('Go to settings')} onAction={()=>go('settings')}/>}
-    {!blocked&&<>
+    {!(blocked&&route==='settings')&&<div className={blocked?'disabled-mode':'page-body'} inert={blocked} aria-disabled={blocked||undefined}>
     {!allowed&&<Empty icon="shield" title={t('Not available for your role')} detail={t('Ask an administrator if you need access to this page.')} action={t('Go to overview')} onAction={()=>go('overview')}/>}
 
     {allowed&&route==='overview'&&<>
@@ -343,7 +344,7 @@ export default function App(){
     {allowed&&route==='pharmacy/suggested'&&<SuggestionsPage key={route} type="medicines" title={t('Suggested medicines')} description={t('Medicines suggested by doctors. Dispense from a suggestion to mark it done.')} refreshKey={suggestKey} notify={notify} onOpenPatient={viewPatient} onOrder={()=>{}} onDispense={s=>sellFor({patientId:s.patientId,suggestion:s})}/>}
     {allowed&&route==='patients/analytics'&&<PatientAnalytics patients={activePatients} doctors={doctors}/>}
 
-    {allowed&&section==='clinic'&&<DoctorsPage key={route} doctors={doctors} patients={activePatients} adding={sub==='doctors/new'} onAddClosed={()=>go('clinic/doctors',true)} onSaved={(d,m)=>{upsert(setDoctors)(d);notify(m);}} onViewPatients={id=>{setDoctorFilter(id);go('patients');}}/>}
+    {allowed&&section==='clinic'&&<DoctorsPage key={route} doctors={doctors} patients={activePatients} adding={!blocked&&sub==='doctors/new'} onAddClosed={()=>go('clinic/doctors',true)} onSaved={(d,m)=>{upsert(setDoctors)(d);notify(m);}} onViewPatients={id=>{setDoctorFilter(id);go('patients');}}/>}
 
     {allowed&&(route==='lab/orders'||route==='lab/new')&&<>
      <PageHeader title={t('Lab orders')} description={t('Sample collection, results and verification.')}>{can('orders.create')&&<button className="primary" onClick={()=>newOrder()}><Icon name="plus" size={16}/>{t('New lab order')}</button>}</PageHeader>
@@ -375,11 +376,11 @@ export default function App(){
      </section>
     </>}
 
-    {allowed&&section==='pharmacy'&&route!=='pharmacy/suggested'&&<PharmacyPage organization={workspaceName} tab={sub} suggestion={saleSuggestion} onSuggestionDone={()=>{setSaleSuggestion(null);setSuggestKey(k=>k+1);}} onTab={tx=>go('pharmacy/'+tx)} presetPatient={salePatient} medicines={medicines} patients={activePatients} notify={notify} onReload={refresh} onMedicineSaved={(m,msg)=>{upsert(setMedicines)(m);notify(msg);}}/>}
+    {allowed&&section==='pharmacy'&&route!=='pharmacy/suggested'&&<PharmacyPage organization={workspaceName} tab={blocked&&sub==='import'?'stock':sub} suggestion={saleSuggestion} onSuggestionDone={()=>{setSaleSuggestion(null);setSuggestKey(k=>k+1);}} onTab={tx=>go('pharmacy/'+tx)} presetPatient={salePatient} medicines={medicines} patients={activePatients} notify={notify} onReload={refresh} onMedicineSaved={(m,msg)=>{upsert(setMedicines)(m);notify(msg);}}/>}
     {allowed&&section==='accounting'&&<AccountingPage tab={sub} onTab={tx=>go('accounting/'+tx)} notify={notify}/>}
     {allowed&&route==='settings'&&<SettingsPage me={me} onMeChanged={reloadMe} notify={notify}/>}
-    {allowed&&section==='admin'&&<UsersPage key={route} ownerEmail={me.owner?me.email:''} notify={notify} onDoctorsChanged={reloadDoctors} startAdding={route==='admin/users/new'} onAddClosed={()=>go('admin/users',true)}/>}
-    </>}
+    {allowed&&section==='admin'&&<UsersPage key={route} ownerEmail={me.owner?me.email:''} notify={notify} onDoctorsChanged={reloadDoctors} startAdding={!blocked&&route==='admin/users/new'} onAddClosed={()=>go('admin/users',true)}/>}
+    </div>}
    </main>
   </div>
   {orderForm&&<OrderForm packages={packages} presetPatient={orderForm.presetPatient} presetTests={orderForm.presetTests} suggestion={orderForm.suggestion} patients={activePatients} catalog={catalog} onClose={()=>setOrderForm(null)} onSaved={data=>{setOrders(o=>[...o,data]);if(orderForm.suggestion){setSuggestKey(k=>k+1);orderForm.onDone?.();}setOrderForm(null);if(route!=='lab/orders')go('lab/orders');setDetailTab(null);setDetail(data);notify(t('Lab order created. Ready for sample collection.'));}}/>}
