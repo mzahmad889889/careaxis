@@ -164,7 +164,7 @@ Implemented as described in the README. Known limits:
 
 ## Stock income in Accounting (1 December 2026)
 
-- Accounting opens on Custom (month start to today) and shows stock sold in the range, stock in hand at sell and retail price (active, unexpired, before discounts), and their total. Cards for the medicines sold in the range show retail price (treated as the purchase price), sell price after discounts, and profit (sell − retail).
+- Accounting opens on Custom (month start to today) and shows stock sold in the range, stock in hand at sell and retail price (active, unexpired, before discounts), and the profit in that stock (sell − retail). Cards for the medicines sold in the range show retail price (treated as the purchase price), sell price after discounts, and profit (sell − retail).
 
 ## Remaining / roadmap
 

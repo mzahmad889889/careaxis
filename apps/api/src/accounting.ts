@@ -106,7 +106,7 @@ export function registerAccounting(app:Express,store:Store,tenant:string,actorOf
   res.json({
    from,to,
    medicineSales:{retail:toRupees(soldRetail),sell:toRupees(pharmacy),profit:toRupees(pharmacy-soldRetail)},
-   stock:{sold:toRupees(pharmacy),soldUnits,sellValue:toRupees(sell),retailValue:toRupees(retail),units,medicines,expired},
+   stock:{sold:toRupees(pharmacy),soldUnits,sellValue:toRupees(sell),retailValue:toRupees(retail),profit:toRupees(sell-retail),units,medicines,expired},
    income:{lab:toRupees(lab),pharmacy:toRupees(pharmacy),doctor:toRupees(doctor),services:toRupees(services),total:toRupees(lab+pharmacy+doctor+services)},
    received:{total:toRupees(received),byMethod:rupees(byMethod)},
    expenses:{total:toRupees(spent),byCategory:rupees(byCategory)},

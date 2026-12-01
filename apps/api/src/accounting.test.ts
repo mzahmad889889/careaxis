@@ -73,7 +73,7 @@ describe('summary',()=>{
   await (request(app) as any).patch('/api/medicines/'+gone.id).set('Cookie',cookie).send({active:false});
   await call('post','medicines',{name:'Empty',form:'Syrup',price:100,stock:0});
   const get=async(day:string,a=app,c=cookie)=>(await call('get',`accounting/summary?from=${day}&to=${day}&tzOffset=0`,undefined,a,c)).body.stock;
-  expect(await get(today)).toEqual({sold:56.1,soldUnits:2,sellValue:48*28.05+450+10,retailValue:48*25.5+300+10,units:52,medicines:3,expired:1});
+  expect(await get(today)).toEqual({sold:56.1,soldUnits:2,sellValue:48*28.05+450+10,retailValue:48*25.5+300+10,profit:272.4,units:52,medicines:3,expired:1});
   expect(await get('2020-01-01')).toMatchObject({sold:0,soldUnits:0,units:52});
   const other=await signIn('lab-b');
   expect(await get(today,other.a,other.c)).toMatchObject({sold:0,sellValue:0,units:0});

@@ -100,7 +100,7 @@ function SummaryTab({onPay,onVoidBill,refreshKey}){
      <div className="kpi"><span>{t('Stock sold')}</span><strong>{money(data.stock.sold)}</strong><small>{t('{n} units sold in range',{n:data.stock.soldUnits})}</small></div>
      <div className="kpi"><span>{t('Stock in hand, at sell price')}</span><strong>{money(data.stock.sellValue)}</strong><small>{t('{n} units of {m} medicines, now',{n:data.stock.units,m:data.stock.medicines})}</small></div>
      <div className="kpi"><span>{t('Stock in hand, at retail price')}</span><strong>{money(data.stock.retailValue)}</strong><small>{data.stock.expired?t('Before discounts. Leaves out {n} expired medicines.',{n:data.stock.expired}):t('Before discounts')}</small></div>
-     <div className="kpi"><span>{t('Total stock income')}</span><strong>{money(data.stock.sold+data.stock.sellValue)}</strong><small>{t('Sold in range + in hand at sell price')}</small></div>
+     <div className={'kpi'+(data.stock.profit<0?' warn':'')}><span>{t('Total stock income (profit)')}</span><strong className={data.stock.profit<0?'neg':''}>{money(data.stock.profit)}</strong><small>{t('Stock in hand: sell price − retail price')}</small></div>
     </div>
    </section>
    <div className="grid-2">
