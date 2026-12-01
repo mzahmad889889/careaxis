@@ -4,6 +4,7 @@ import type { Store, Data } from './store.js';
 import { currentTenant } from './access.js';
 import { MAX_PRICE, orderableTests } from './catalog.js';
 import { builtInStarterOn } from './platform.js';
+import { STARTER_TEMPLATES, EXTRA_STARTER_TESTS } from './report-templates.js';
 
 // The standard laboratory test list and packages, loaded once into every workspace. The source list
 // has names only: prices stay empty until the clinic sets them, and sample type and turnaround read
@@ -50,12 +51,41 @@ async function load(store:Store,tenant:string){
  // Written last, so an interrupted load finishes on the next visit.
  await addOnce(store,'labStarter',tenant,{id:'v1',at});
 }
+/**
+ * Report templates, once per workspace: adds the few template tests the first list lacked (no price),
+ * then gives each starter test its template unless the laboratory already set one. A test the clinic
+ * had before the starter list (matched by name) gets the template too.
+ */
+async function loadTemplates(store:Store,tenant:string){
+ if((await store.list('labStarter',tenant)).some(x=>x.id==='templates-v1'))return;
+ const at=new Date().toISOString();
+ let catalog=await store.list('catalog',tenant);
+ // Exact names only: "Malaria Parasite (ICT)" is a different test from "Malaria Parasite (MP)".
+ const names=new Set(catalog.map(c=>norm(c.name)));
+ for(const [id,name] of EXTRA_STARTER_TESTS){
+  if(catalog.some(c=>c.id===id)||names.has(norm(name)))continue;
+  await addOnce(store,'catalog',tenant,{id,name,department:'Laboratory',sample:NOT_SET,price:null,tat:NOT_SET,active:true,createdAt:at,updatedAt:at,updatedBy:STARTER_ACTOR,history:[{at,actor:STARTER_ACTOR,action:'Added from the starter list'}]});
+ }
+ catalog=await store.list('catalog',tenant);
+ const names2=new Map<string,Data>();for(const c of catalog){names2.set(norm(c.name),c);names2.set(shortName(c.name),c);}
+ const all=[...TESTS,...EXTRA_STARTER_TESTS.map(([id,name])=>[id,name,[]] as [string,string,string[]])];
+ // A short name (without the bracket part) is used only when no other starter test shares it, so
+ // "Malaria Parasite (ICT)" and "Malaria Parasite (MP)" never take each other's template.
+ const shortCount=new Map<string,number>();for(const [,name] of all)shortCount.set(shortName(name),(shortCount.get(shortName(name))||0)+1);
+ const known=new Map(all.map(([id,name,aliases])=>[id,[norm(name),...aliases.map(norm),...(shortCount.get(shortName(name))===1?[shortName(name)]:[])]]));
+ for(const [id,template] of Object.entries(STARTER_TEMPLATES)){
+  const test=catalog.find(c=>c.id===id)||(known.get(id)||[]).map(k=>names2.get(k)).find(Boolean);
+  if(!test||test.template)continue;
+  await store.update('catalog',tenant,test.id,{template,history:[...(test.history||[]),{at,actor:STARTER_ACTOR,action:'Report template added'}]});
+ }
+ await addOnce(store,'labStarter',tenant,{id:'templates-v1',at});
+}
 const inflight=new Map<string,Promise<void>>();
-/** Adds the standard tests and packages to this workspace once; simultaneous first visits share one load. */
+/** Adds the standard tests, packages and report templates to this workspace once; simultaneous first visits share one load. */
 export function ensureLabStarter(store:Store,tenant:string):Promise<void>{
  if(!builtInStarterOn())return Promise.resolve();
  const key=currentTenant();let running=inflight.get(key);
- if(!running){running=load(store,tenant).finally(()=>inflight.delete(key));inflight.set(key,running);}
+ if(!running){running=load(store,tenant).then(()=>loadTemplates(store,tenant)).finally(()=>inflight.delete(key));inflight.set(key,running);}
  return running;
 }
 

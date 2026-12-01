@@ -6,7 +6,7 @@ import {MemoryStore} from './store.js';
 // Fictional people, prices and fees used only for tests.
 const PW='Testing-password-123';
 let store:MemoryStore,app:any,cookie:any;
-const call=(method:'get'|'post'|'put',path:string,body?:object,c=cookie)=>{const r=(request(app) as any)[method]('/api/'+path).set('Cookie',c);return body?r.send(body):r;};
+const call=(method:'get'|'post'|'put'|'patch',path:string,body?:object,c=cookie)=>{const r=(request(app) as any)[method]('/api/'+path).set('Cookie',c);return body?r.send(body):r;};
 const loginAs=async(email:string)=>(await request(app).post('/api/login').send({email,password:PW})).headers['set-cookie'];
 const today=new Date().toISOString().slice(0,10);
 const summary=async()=>(await call('get',`accounting/summary?from=${today}&to=${today}&tzOffset=0`)).body;
@@ -30,7 +30,30 @@ describe('patient bills at the counter',()=>{
   const bills=(await call('get',`patients/${patientId}/bills`)).body;
   expect(bills.map((b:any)=>[b.sourceType,b.label,b.total,b.due])).toEqual([['visit','Doctor fee',1000,1000],['order','Lab tests',2000,2000]]);
   expect(bills[1].detail).toBe('Example Test');
+  expect(bills[1].lines).toEqual([{name:'Example Test',price:2000}]);
   expect(JSON.stringify(bills)).not.toMatch(/"source"|"amounts"/);
+ });
+
+ it('offers the assigned doctor fee for a new visit and bills it only when chosen',async()=>{
+  // The fee billed at registration is recent, so no new visit is offered.
+  expect((await call('get',`patients/${patientId}/bills`)).body.some((b:any)=>b.proposed)).toBe(false);
+  // A patient assigned to the doctor without a fee bill: the fee is offered.
+  const doctorId=(await call('get','doctors')).body[0].id;
+  const other=(await call('post','patients',{name:'Another Patient',age:40,sex:'Male'})).body;
+  await call('patch',`patients/${other.id}`,{doctorId});
+  const offered=(await call('get',`patients/${other.id}/bills`)).body;
+  expect(offered).toEqual([expect.objectContaining({sourceType:'visit',id:'new',proposed:true,label:'Doctor fee',total:1000,due:1000,detail:'Dr Example'})]);
+  // Not chosen: nothing is billed.
+  await call('post','checkout',{patientId:other.id,items:[{medicineId,quantity:1}],amount:150,method:'Cash'});
+  expect((await call('get',`patients/${other.id}/visits`)).body).toEqual([]);
+  // Chosen with a discount: a fee bill is made and paid.
+  const c=(await call('post','checkout',{patientId:other.id,bills:[{sourceType:'visit',id:'new',discountType:'amount',discount:200}],amount:800,method:'Cash'})).body;
+  expect(c.bills[0]).toMatchObject({label:'Doctor fee',discount:200,due:800,paidNow:800});
+  expect(c.bills[0].number).toMatch(/^VIS-/);
+  const visits=(await call('get',`patients/${other.id}/visits`)).body;
+  expect(visits).toHaveLength(1);expect(visits[0]).toMatchObject({total:1000,discount:200,paid:800});
+  // Now billed recently, so it is no longer offered.
+  expect((await call('get',`patients/${other.id}/bills`)).body).toEqual([]);
  });
 
  it('takes bills and medicines in one payment, with percent and rupee discounts',async()=>{

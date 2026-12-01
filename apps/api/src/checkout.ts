@@ -4,6 +4,7 @@ import type { Store, Data } from './store.js';
 import { can, currentUser } from './access.js';
 import { PAYMENT_METHODS } from './accounting.js';
 import { toPaisa, toRupees, afterDiscount, discountTypeOf, parseAmountOff } from './pharmacy.js';
+import { createVisit } from './visits.js';
 
 // Counter checkout: a patient's unpaid doctor fee and lab bills, with optional medicines, paid together.
 // A bill discount (percent or rupees) is stored on the bill with who gave it; the bill keeps its
@@ -21,6 +22,14 @@ export function billPaisa(source:Data,type:string,payments:Data[]){
 const describe=(type:BillType,b:Data)=>type==='visit'
  ?['Doctor fee',[b.doctorName,b.doctorSpecialty].filter(Boolean).join(' · ')]
  :['Lab tests',[...(b.packages||[]).map((p:Data)=>p.name),...(b.tests||[]).filter((x:Data)=>!x.packageId).map((x:Data)=>x.name)].join(', ')];
+/** The priced lines of a lab bill: each package (with the tests it includes) and each single test. */
+const linesOf=(type:BillType,b:Data)=>type==='visit'?[]:[
+ ...(b.packages||[]).map((p:Data)=>({name:p.name,price:p.price,includes:(b.tests||[]).filter((x:Data)=>x.packageId===p.id).map((x:Data)=>x.name)})),
+ ...(b.tests||[]).filter((x:Data)=>!x.packageId).map((x:Data)=>({name:x.name,price:x.price})),
+];
+// A doctor fee is offered for a new visit when the patient's doctor has a fee and no fee bill was made
+// for that doctor in the last 12 hours (so a bill made at registration today is not offered twice).
+const NEW_VISIT='new',RECENT_MS=12*3_600_000;
 
 export function registerCheckout(app:Express,store:Store,tenant:string,actorOf:()=>string,makeSale:(body:any)=>Promise<Data>){
  const patientOf=async(id:unknown)=>{
@@ -30,9 +39,23 @@ export function registerCheckout(app:Express,store:Store,tenant:string,actorOf:(
  };
  const openBills=async(patientId:string)=>{
   const payments=await store.list('payments',tenant),out:Data[]=[];
-  const add=(type:BillType,list:Data[])=>{for(const b of list){if(b.patientId!==patientId||(type==='visit'&&b.status!=='Recorded'))continue;const a=billPaisa(b,type,payments);if(a.due<=0)continue;const [label,detail]=describe(type,b);out.push({sourceType:type,id:b.id,number:b.number,label,detail,createdAt:b.createdAt,total:toRupees(a.total),discount:toRupees(a.discount),paid:toRupees(a.paid),due:toRupees(a.due),source:b,amounts:a});}};
-  add('visit',await store.list('visits',tenant));add('order',await store.list('orders',tenant));
-  return out.sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt)));
+  const add=(type:BillType,list:Data[])=>{for(const b of list){if(b.patientId!==patientId||(type==='visit'&&b.status!=='Recorded'))continue;const a=billPaisa(b,type,payments);if(a.due<=0)continue;const [label,detail]=describe(type,b);out.push({sourceType:type,id:b.id,number:b.number,label,detail,lines:linesOf(type,b),createdAt:b.createdAt,total:toRupees(a.total),discount:toRupees(a.discount),paid:toRupees(a.paid),due:toRupees(a.due),source:b,amounts:a});}};
+  const visits=await store.list('visits',tenant);
+  add('visit',visits);add('order',await store.list('orders',tenant));
+  out.sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt)));
+  const offer=await feeOffer(patientId,visits);
+  return offer?[offer,...out]:out;
+ };
+ /** The assigned doctor's fee as a bill not yet made, or null. */
+ const feeOffer=async(patientId:string,visits:Data[])=>{
+  const patient=(await store.list('patients',tenant)).find(x=>x.id===patientId);
+  if(!patient?.doctorId||patient.archived)return null;
+  const doctor=(await store.list('doctors',tenant)).find(d=>d.id===patient.doctorId);
+  if(!doctor?.active||!(doctor.fee>0))return null;
+  if(visits.some(v=>v.patientId===patientId&&v.doctorId===doctor.id&&v.status==='Recorded'&&Date.now()-Date.parse(v.createdAt)<RECENT_MS))return null;
+  const total=toPaisa(doctor.fee);
+  return {sourceType:'visit',id:NEW_VISIT,number:null,proposed:true,label:'Doctor fee',detail:[doctor.name,doctor.specialty].filter(Boolean).join(' · '),lines:[],createdAt:null,total:doctor.fee,discount:0,paid:0,due:doctor.fee,
+   source:{id:NEW_VISIT,patientName:patient.name},amounts:{total,discount:0,paid:0,due:total}};
  };
  const view=({source,amounts,...b}:Data)=>b;
 
@@ -93,6 +116,14 @@ export function registerCheckout(app:Express,store:Store,tenant:string,actorOf:(
 
   // 3. Discounts, then the money received: bills first in the order shown, then the medicines.
   const at=new Date().toISOString(),checkoutId=randomUUID(),number='CO-'+checkoutId.slice(0,8).toUpperCase();
+  // The offered doctor fee becomes a real fee bill now that everything has been checked.
+  for(const p of plan)if(p.bill.proposed){
+   const visit=await createVisit(store,tenant,await patientOf(b.patientId),actor);
+   if(!visit)fail('The doctor fee could not be billed: the doctor is inactive or has no fee. Refresh and try again.',409);
+   const [label,detail]=describe('visit',visit);
+   p.bill={...p.bill,id:visit.id,number:visit.number,label,detail,proposed:false,total:visit.total,source:visit,amounts:{total:toPaisa(visit.total),discount:0,paid:0,due:toPaisa(visit.total)}};
+   p.duePaisa=p.bill.amounts.total-(p.discountPaisa??0);
+  }
   // Typed-in charges are saved as one bill of their own, so they show in Accounting like other bills.
   let chargeBill:Data|null=null;
   if(charges.length){const id=randomUUID();chargeBill=await store.add('charges',tenant,{id,number:'SVC-'+id.slice(0,8).toUpperCase(),patientId:chargePatient?.id??null,patientName:chargePatient?.name??null,items:charges,total:toRupees(chargesPaisa),checkoutId,createdAt:at,actor});}
@@ -110,7 +141,7 @@ export function registerCheckout(app:Express,store:Store,tenant:string,actorOf:(
    payments.push(await store.add('payments',tenant,{id:randomUUID(),sourceType,sourceId:source.id,sourceNumber:source.number,patientName:source.patientName??null,amount:toRupees(take),method:b.method,note:'Checkout '+number,checkoutId,status:'Recorded',at,actor}));
    return take;
   };
-  for(const bill of bills)bill.paidNow=toRupees(await pay(bill.sourceType,{...plan.find(p=>p.bill.id===bill.id)!.bill.source},toPaisa(bill.due)));
+  for(const [i,bill] of bills.entries())bill.paidNow=toRupees(await pay(bill.sourceType,{...plan[i].bill.source},toPaisa(bill.due)));
   const chargesPaid=chargeBill?await pay('charge',chargeBill,chargesPaisa):0;
   const salePaid=sale?await pay('sale',sale,toPaisa(sale.total)):0;
   res.status(201).json({id:checkoutId,number,createdAt:at,actor,patientName:chargePatient?.name??sale?.patientName??plan[0]?.bill.source.patientName??null,sale,bills,charges:chargeBill,chargesPaid:toRupees(chargesPaid),salePaid:toRupees(salePaid),

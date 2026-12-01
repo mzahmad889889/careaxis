@@ -51,6 +51,8 @@ export const ROUTE_RULES:[string,RegExp,Capability|null][]=[
  R('GET','payments','payments.view'),R('POST','payments','payments.record'),R('POST',`payments/${ID}/void`,'payments.void'),
  R('GET','expenses','expenses.manage'),R('POST','expenses','expenses.manage'),R('POST',`expenses/${ID}/void`,'expenses.manage'),
  R('GET','accounting/summary','accounting.view'),
+ // Report header and signatures: read by everyone who prints reports; changed by administrators (no PUT rule).
+ R('GET','report-settings','orders.view'),
 ];
 /** The capability a request needs, undefined when no rule matches (then only administrators may proceed). */
 export function requiredCapability(method:string,path:string):Capability|null|undefined{

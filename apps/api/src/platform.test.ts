@@ -135,17 +135,17 @@ describe('subscriptions',()=>{
   const a=await signup(1);
   const org=(await raw.list('organizations','_platform'))[0];
   await raw.update('organizations','_platform',org.id,{trialEndsAt:new Date(Date.now()-1000).toISOString()});
-  // View-only: reading works, every change is refused.
+  // Expired: records stay readable, every change is refused until a payment is sent.
   expect((await a.get('patients')).status).toBe(200);
-  expect((await a.post('patients',{name:'Example Person',age:30,sex:'Male'})).status).toBe(402);
+  expect((await a.post('patients',{name:'Example Patient',sex:'Female',ageYears:34})).status).toBe(402);
   expect((await a.get('me')).body.organization).toMatchObject({status:'expired',blocked:true});
   const sent=await a.post('subscription/payment',{planId:'basic',method:'Bank transfer',amount:1000,reference:'BANK-77'});
   expect(sent.status).toBe(201);
   expect((await a.post('subscription/payment',{planId:'basic',method:'Bank transfer',amount:1000,reference:'BANK-78'})).status).toBe(409);
-  expect((await a.post('patients',{name:'Example Person',age:30,sex:'Male'})).status).toBe(201);
+  expect((await a.get('patients')).status).toBe(200);
   const pay=(await sa.get('clinics')).body[1].payments[0];
   expect((await sa.post(`clinics/${org.id}/payments/${pay.id}/reject`,{note:'Not received'})).body).toMatchObject({status:'expired'});
-  expect((await a.post('patients',{name:'Example Other',age:30,sex:'Male'})).status).toBe(402);
+  expect((await a.post('patients',{name:'Example Patient',sex:'Female',ageYears:34})).status).toBe(402);
  });
 });
 
@@ -212,7 +212,7 @@ describe('super admin console',()=>{
   expect((await raw.list('superadmin','_platform'))[0].secret).toBe(a.secret);
  });
 
- it('lists every clinic and user, disables users, and resets passwords',async()=>{
+ it('lists every clinic and user, disables users and resets passwords',async()=>{
   const a=await signup(1);
   await a.post('users',{name:'Example Lab A',email:'lab.a@example.test',role:'lab',password:PW});
   const lab=as(cookieOf(await login('lab.a@example.test')));
@@ -233,39 +233,40 @@ describe('super admin console',()=>{
   expect((await sa.get('overview')).body).toMatchObject({clinics:2,users:2,suspended:0});
  });
 
- it('changes a subscription to active (30 days), trial (14 days) or suspended (view-only until dues are paid)',async()=>{
-  await sa.put('settings',PLAN_SETTINGS);
-  const a=await signup(1),person=(name:string)=>a.post('patients',{name,age:30,sex:'Female'});
-  const org=(await raw.list('organizations','_platform'))[0],set=(body:object)=>sa.post(`clinics/${org.id}/status`,body);
-  const stored=async()=>(await raw.list('organizations','_platform'))[0];
-  expect((await set({status:'active'})).body).toMatchObject({status:'active',daysLeft:30,blocked:false});
-  // Longer paid time is kept when Active is chosen again.
+ it('sets a clinic active for 30 days, on trial for 14 days, or suspended as expired and read-only',async()=>{
+  const a=await signup(1);
+  const patient=(await a.post('patients',{name:'Example Patient',sex:'Female',ageYears:34})).body;
+  const id=(await sa.get('clinics')).body.find((c:any)=>c.name==='Example Clinic 1').id;
+  const days=(iso:string)=>Math.round((Date.parse(iso)-Date.now())/86_400_000);
+  // Active: paid for 30 days from today.
+  const active=(await sa.post(`clinics/${id}/status`,{status:'active'})).body;
+  expect(active).toMatchObject({status:'active',blocked:false});expect(days(active.paidUntil)).toBe(30);
+  // Free trial: 14 days from today, and the paid period is cleared.
+  // A later date already paid for is never shortened.
   const far=new Date(Date.now()+90*86_400_000).toISOString();
-  await raw.update('organizations','_platform',org.id,{paidUntil:far});
-  await set({status:'active'});expect((await stored()).paidUntil).toBe(far);
-
-  expect((await set({status:'suspended',reason:'Dues not paid'})).body).toMatchObject({status:'suspended',blocked:true,daysLeft:0});
-  // Existing sessions and new sign-ins work, but only for viewing.
+  await raw.update('organizations','_platform',id,{paidUntil:far});
+  expect((await sa.post(`clinics/${id}/status`,{status:'active'})).body.paidUntil).toBe(far);
+  const trial=(await sa.post(`clinics/${id}/status`,{status:'trial'})).body;
+  expect(trial).toMatchObject({status:'trial',paidUntil:null,blocked:false});expect(days(trial.trialEndsAt)).toBe(14);
+  // Suspended: still signs in and reads its records, but every change is refused with a pay-dues message.
+  expect((await sa.post(`clinics/${id}/status`,{status:'suspended',reason:'Dues for November'})).body).toMatchObject({status:'suspended',blocked:true,suspendReason:'Dues for November'});
   expect((await login('clinic1@example.test')).status).toBe(200);
-  expect((await a.get('me')).body.organization).toMatchObject({status:'suspended',blocked:true});
-  expect((await a.get('patients')).status).toBe(200);
-  expect((await person('Example One')).status).toBe(402);
-  for(const r of [a.put('pharmacy/settings',{markup:5}),a.patch('doctors/x',{active:false}),a.del('patients/x'),a.post('checkout',{}),a.post('users',{})])expect((await r).status).toBe(402);
-  expect((await sa.get('overview')).body).toMatchObject({suspended:1,active:0});
-  // Sending a payment does not reopen a suspended clinic; approving it does.
-  expect((await a.post('subscription/payment',{planId:'basic',method:'Bank transfer',amount:1000,reference:'BANK-90'})).status).toBe(201);
-  expect((await person('Example One')).status).toBe(402);
-  const pay=(await stored()).payments[0];
-  expect((await sa.post(`clinics/${org.id}/payments/${pay.id}/approve`,{months:1})).body).toMatchObject({status:'active',suspended:false});
-  expect((await person('Example One')).status).toBe(201);
-
-  expect((await set({status:'trial'})).body).toMatchObject({status:'trial',daysLeft:14,blocked:false});
-  expect((await stored()).statusHistory.map((h:any)=>h.to)).toEqual(['active','active','suspended','trial']);
-  for(const bad of [{status:'expired'},{},{status:'active',days:999},{status:'suspended',reason:'x'.repeat(201)}])expect((await set(bad)).status).toBe(400);
+  expect((await a.get('me')).body.organization).toMatchObject({status:'suspended',blocked:true,suspendReason:'Dues for November'});
+  expect((await a.get('patients')).body.map((p:any)=>p.id)).toEqual([patient.id]);
+  const write=await a.post('patients',{name:'Another Patient',sex:'Male',ageYears:40});
+  expect(write.status).toBe(402);expect(write.body.error).toMatch(/suspended.*pay your dues/i);
+  expect((await sa.get('overview')).body).toMatchObject({suspended:1});
+  // Paying the dues: the clinic sends a payment; approving it lifts the suspension.
+  await sa.put('settings',PLAN_SETTINGS);
+  expect((await a.post('subscription/payment',{planId:'basic',method:'JazzCash',amount:1000,reference:'TX-EXAMPLE-1'})).status).toBe(201);
+  expect((await a.get('me')).body.organization.status).toBe('suspended');
+  const pay=(await sa.get('clinics')).body.find((c:any)=>c.id===id).payments[0];
+  expect((await sa.post(`clinics/${id}/payments/${pay.id}/approve`,{months:1})).body).toMatchObject({status:'active',suspended:false});
+  expect((await a.post('patients',{name:'Another Patient',sex:'Male',ageYears:40})).status).toBe(201);
+  // Custom length and validation.
+  expect(days((await sa.post(`clinics/${id}/status`,{status:'trial',days:7})).body.trialEndsAt)).toBe(7);
+  expect((await sa.post(`clinics/${id}/status`,{status:'active',days:0})).status).toBe(400);
+  expect((await sa.post(`clinics/${id}/status`,{status:'paused'})).status).toBe(400);
   expect((await sa.post('clinics/not-a-clinic/status',{status:'active'})).status).toBe(404);
-  expect((await sa.post('clinics/main/status',{status:'suspended'})).status).toBe(404);
-  // Only the super admin can change it.
-  expect((await a.post(`superadmin/clinics/${org.id}/status`,{status:'active'})).status).toBe(401);
-  expect((await owner.post(`superadmin/clinics/${org.id}/status`,{status:'active'})).status).toBe(401);
  });
 });

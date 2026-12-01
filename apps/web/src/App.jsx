@@ -198,7 +198,7 @@ export default function App(){
  useEffect(()=>{const fn=()=>{setRoute(readRoute());setSearch('');setFilter('All');setMobile(false);};window.addEventListener('hashchange',fn);return()=>window.removeEventListener('hashchange',fn);},[]);
  useEffect(()=>{if(!toast)return;const timer=setTimeout(()=>setToast(''),5000);return()=>clearTimeout(timer);},[toast]);
  // "New lab order" is a link that opens the order form over the lab worklist.
- useEffect(()=>{if(route==='lab/new'&&blocked){go('lab/orders',true);return;}if(route==='lab/new'&&can('orders.create')){setOrderForm({});go('lab/orders',true);}},[route,can,blocked]);
+ useEffect(()=>{if(route==='lab/new'&&can('orders.create')&&!blocked){setOrderForm({});go('lab/orders',true);}},[route,can]);
  // Each role loads only the data it is allowed to see.
  const refresh=async()=>{
   if(!me)return;
@@ -210,9 +210,8 @@ export default function App(){
  };
  useEffect(()=>{refresh();},[me]);
  const notify=useCallback(m=>setToast(m),[]);
- const reloadMe=useCallback(async()=>setMe(await api('me')),[]);
- // A refused change means the subscription just stopped; while stopped, check every minute for renewal.
- useEffect(()=>{const fn=()=>{if(!blocked)reloadMe().catch(()=>{});};window.addEventListener('careaxis:subscription-blocked',fn);const timer=blocked?setInterval(()=>reloadMe().catch(()=>{}),60000):0;return()=>{window.removeEventListener('careaxis:subscription-blocked',fn);clearInterval(timer);};},[blocked,reloadMe]);
+ // While the subscription is stopped, check every minute so the workspace opens by itself once it is renewed.
+ useEffect(()=>{if(!blocked)return;const timer=setInterval(()=>api('me').then(u=>{if(!u.organization?.blocked)setMe(u);}).catch(()=>{}),60000);return()=>clearInterval(timer);},[blocked]);
  const changeLang=l=>{applyLang(l);setLang(l);};
  const cycleTheme=()=>{const next=theme==='system'?'light':theme==='light'?'dark':'system';applyTheme(next);setTheme(next);};
  function go(r,replace=false){
@@ -227,6 +226,7 @@ export default function App(){
 
  if(superView)return <SuperAdminApp lang={lang} onLang={changeLang} theme={theme} onTheme={cycleTheme} LangToggle={LangToggle}/>;
  if(boot)return <div className="boot-screen" role="status"><span className="logo" aria-hidden="true">+</span><p>{t('Loading CareAxis…')}</p></div>;
+ const reloadMe=async()=>setMe(await api('me'));
  const enterApp=async()=>{history.replaceState(null,'','#overview');setRoute('overview');setError('');await reloadMe();};
  if(!me&&publicView==='home'&&error!==SESSION_ENDED)return <Landing lang={lang} onLang={changeLang} theme={theme} onTheme={cycleTheme} demo={demo} LangToggle={LangToggle} onSignIn={()=>showPublic('signin')} onSignUp={()=>showPublic('signup')}/>;
  if(!me&&publicView==='signup')return <SignupPage onCancel={()=>showPublic('signin')} onDone={enterApp}/>;
@@ -272,24 +272,25 @@ export default function App(){
    <header className="topbar">
     <button className="ghost icon menu-toggle" aria-label={t('Open navigation')} aria-expanded={mobile} onClick={()=>setMobile(!mobile)}><Icon name="menu"/></button>
     <nav className="breadcrumb" aria-label={t('Breadcrumb')}>{groupOf(route)&&<><span>{t(groupOf(route))}</span><Icon name="chevron" size={12}/></>}<strong>{TITLES[route]?t(TITLES[route]):route.startsWith('patients/edit/')?t('Edit patient'):route.startsWith('patients/view/')?t('Patient record'):''}</strong></nav>
-    {!blocked&&<GlobalSearch pages={searchPages} patients={can('patients.view')?patients:[]} orders={can('orders.view')?orders:[]} onGo={go} onPatient={id=>go('patients/view/'+id)} onOrder={openOrder}/>}
+    <GlobalSearch pages={searchPages} patients={can('patients.view')?patients:[]} orders={can('orders.view')?orders:[]} onGo={go} onPatient={id=>go('patients/view/'+id)} onOrder={openOrder}/>
     <div className="topbar-right">
      {demo&&<span className="badge badge-warning" title={t('Fictional data that resets on restart')}>{t('Demo data')}</span>}
      <span className="topbar-date">{new Date().toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric'})}</span>
      <button className="ghost icon" title={t('Refresh')} aria-label={t('Refresh data')} disabled={loading} onClick={refresh}><Icon name="refresh" size={18}/></button>
      <LangToggle lang={lang} onChange={changeLang}/>
      <button className="ghost icon" onClick={cycleTheme} title={t(theme==='dark'?'Dark theme':theme==='light'?'Light theme':'System theme')} aria-label={t('Theme: {name}. Change theme',{name:t(theme==='dark'?'Dark':theme==='light'?'Light':'System')})}><Icon name={theme==='dark'?'moon':theme==='light'?'sun':'monitor'} size={18}/></button>
-     {!blocked&&<NotificationBell onOpen={openNotification}/>}
+     <NotificationBell onOpen={openNotification}/>
      <button className="secondary signout" onClick={signOut}><Icon name="logout" size={16}/><span>{t('Sign out')}</span></button>
     </div>
    </header>
    <main className="content" id="content">
     {error&&<div role="alert" className="error banner">{error}<button className="secondary small" onClick={refresh}>{t('Retry')}</button></div>}
     {loading&&<div role="status" className="loading-bar" aria-label={t('Loading')}/>}
-    {blocked&&<div className="callout warn banner-callout dues-callout" role="alert"><div><strong>{me.organization.status==='suspended'?t('Your subscription is suspended. Please pay your dues.'):t('Your subscription has ended. Please pay your dues.')}</strong> {me.role==='admin'?t('You can view your records, but everything is disabled until your payment is approved.'):t('You can view records, but everything is disabled. Ask your administrator to pay the dues.')}</div>{me.role==='admin'&&route!=='settings'&&<button className="primary" onClick={()=>go('settings')}><Icon name="wallet" size={16}/>{t('Pay dues')}</button>}</div>}
+    {blocked&&<div className="callout warn banner-callout" role="alert"><strong>{me.organization.status==='suspended'?t('Your subscription is suspended. Please pay your dues.'):t('Your free trial has ended.')}</strong>{me.organization.suspendReason&&<> {me.organization.suspendReason}</>} {me.role==='admin'?<>{(me.organization.status==='suspended'?t('Everything is read-only until your payment is approved.'):t('Everything is read-only until your payment is sent.'))} {route!=='settings'&&<button className="link strong" onClick={()=>go('settings')}>{t('Pay dues in Settings')}</button>}</>:t('Everything is read-only. Ask your administrator to pay the dues.')}</div>}
     {!blocked&&me.organization?.status==='trial'&&me.role==='admin'&&route!=='settings'&&<div className="callout trial-callout"><span>{t('Free trial: {n} days left.',{n:me.organization.daysLeft})}</span><button className="link strong" onClick={()=>go('settings')}>{t('Choose a plan')}</button></div>}
     {blocked&&route==='settings'&&<SettingsPage me={me} onMeChanged={reloadMe} notify={notify}/>}
-    {!(blocked&&route==='settings')&&<div className={blocked?'disabled-mode':'page-body'} inert={blocked} aria-disabled={blocked||undefined}>
+    {/* A blocked workspace shows every page with its buttons and fields disabled; the server refuses changes too. */}
+    {!(blocked&&route==='settings')&&<fieldset className="readonly-area" disabled={blocked} aria-disabled={blocked||undefined}>
     {!allowed&&<Empty icon="shield" title={t('Not available for your role')} detail={t('Ask an administrator if you need access to this page.')} action={t('Go to overview')} onAction={()=>go('overview')}/>}
 
     {allowed&&route==='overview'&&<>
@@ -380,15 +381,16 @@ export default function App(){
     {allowed&&section==='accounting'&&<AccountingPage tab={sub} onTab={tx=>go('accounting/'+tx)} notify={notify}/>}
     {allowed&&route==='settings'&&<SettingsPage me={me} onMeChanged={reloadMe} notify={notify}/>}
     {allowed&&section==='admin'&&<UsersPage key={route} ownerEmail={me.owner?me.email:''} notify={notify} onDoctorsChanged={reloadDoctors} startAdding={!blocked&&route==='admin/users/new'} onAddClosed={()=>go('admin/users',true)}/>}
-    </div>}
+    </fieldset>}
    </main>
   </div>
-  {orderForm&&<OrderForm packages={packages} presetPatient={orderForm.presetPatient} presetTests={orderForm.presetTests} suggestion={orderForm.suggestion} patients={activePatients} catalog={catalog} onClose={()=>setOrderForm(null)} onSaved={data=>{setOrders(o=>[...o,data]);if(orderForm.suggestion){setSuggestKey(k=>k+1);orderForm.onDone?.();}setOrderForm(null);if(route!=='lab/orders')go('lab/orders');setDetailTab(null);setDetail(data);notify(t('Lab order created. Ready for sample collection.'));}}/>}
-  {assigning&&<AssignDoctorDialog patient={assigning} doctors={doctors} onClose={()=>setAssigning(null)} onSaved={p=>{setAssigning(null);upsert(setPatients)(p);notify(p.doctorId?t('{name} assigned to {doctor}.',{name:p.name,doctor:doctorName(p.doctorId)}):t('Doctor removed from {name}.',{name:p.name}));}}/>}
-  {removing&&<RemovePatientDialog patient={removing} orderCount={orders.filter(o=>o.patientId===removing.id).length} onClose={()=>setRemoving(null)} onDeleted={()=>{setPatients(ps=>ps.filter(x=>x.id!==removing.id));notify(t('{name} deleted.',{name:removing.name}));setRemoving(null);}} onArchived={p=>{upsert(setPatients)(p);notify(t('{name} archived.',{name:p.name}));setRemoving(null);}}/>}
+  {/* Dialogs that change records never open for a suspended or expired workspace. */}
+  {!blocked&&orderForm&&<OrderForm packages={packages} presetPatient={orderForm.presetPatient} presetTests={orderForm.presetTests} suggestion={orderForm.suggestion} patients={activePatients} catalog={catalog} onClose={()=>setOrderForm(null)} onSaved={data=>{setOrders(o=>[...o,data]);if(orderForm.suggestion){setSuggestKey(k=>k+1);orderForm.onDone?.();}setOrderForm(null);if(route!=='lab/orders')go('lab/orders');setDetailTab(null);setDetail(data);notify(t('Lab order created. Ready for sample collection.'));}}/>}
+  {!blocked&&assigning&&<AssignDoctorDialog patient={assigning} doctors={doctors} onClose={()=>setAssigning(null)} onSaved={p=>{setAssigning(null);upsert(setPatients)(p);notify(p.doctorId?t('{name} assigned to {doctor}.',{name:p.name,doctor:doctorName(p.doctorId)}):t('Doctor removed from {name}.',{name:p.name}));}}/>}
+  {!blocked&&removing&&<RemovePatientDialog patient={removing} orderCount={orders.filter(o=>o.patientId===removing.id).length} onClose={()=>setRemoving(null)} onDeleted={()=>{setPatients(ps=>ps.filter(x=>x.id!==removing.id));notify(t('{name} deleted.',{name:removing.name}));setRemoving(null);}} onArchived={p=>{upsert(setPatients)(p);notify(t('{name} archived.',{name:p.name}));setRemoving(null);}}/>}
   {changingPassword&&<ChangePasswordDialog onClose={()=>setChangingPassword(false)} onSaved={()=>{setChangingPassword(false);notify(t('Password changed.'));}}/>}
   {slipFor&&<VisitSlipDialog patient={slipFor} doctors={doctors} organization={workspaceName} notify={notify} onClose={()=>setSlipFor(null)}/>}
-  {detail&&<OrderDetail key={detail.id} doctors={doctors} organizationName={workspaceName} initialTab={detailTab} order={detail} patient={patients.find(p=>p.id===detail.patientId)} demo={demo} onClose={()=>setDetail(null)} onChanged={onChanged}/>}
+  {!blocked&&detail&&<OrderDetail key={detail.id} doctors={doctors} catalog={catalog} organizationName={workspaceName} initialTab={detailTab} order={detail} patient={patients.find(p=>p.id===detail.patientId)} demo={demo} onClose={()=>setDetail(null)} onChanged={onChanged}/>}
   {toast&&<div className="toast" role="status"><Icon name="check" size={18}/><span>{toast}</span><button className="ghost icon" aria-label={t('Dismiss notification')} onClick={()=>setToast('')}><Icon name="close" size={14}/></button></div>}
  </div></CanContext.Provider>;
 }

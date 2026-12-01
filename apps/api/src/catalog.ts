@@ -1,5 +1,6 @@
 import type { Express } from 'express';
 import type { Store, Data } from './store.js';
+import { parseTemplate } from './report-templates.js';
 
 // Fictional entries seeded only in demo mode. Prices are illustrative operational
 // figures, not real tariffs; no clinical reference values are stored in the catalog.
@@ -11,10 +12,11 @@ export const demoCatalog=[
 ];
 
 export const MAX_PRICE=1_000_000;
-const EDITABLE=['name','department','sample','price','tat','active'] as const;
+const EDITABLE=['name','department','sample','price','tat','active','template'] as const;
 type Field=typeof EDITABLE[number];
-// Only these fields are copied into an order, so later catalog edits never alter it.
-const SNAPSHOT=['id','name','department','sample','price','tat'] as const;
+// Only these fields are copied into an order, so later catalog edits never alter it. The report
+// template is copied too, so an order's report keeps the rows it was ordered with.
+const SNAPSHOT=['id','name','department','sample','price','tat','template'] as const;
 
 function fail(message:string,status=400):never{throw Object.assign(new Error(message),{status});}
 const text=(v:unknown,label:string,min:number,max:number)=>{
@@ -27,7 +29,8 @@ const validators:Record<Field,(v:unknown)=>unknown>={
  sample:v=>text(v,'Sample type',2,60),
  tat:v=>text(v,'Turnaround time',1,40),
  price:v=>{if(typeof v!=='number'||!Number.isInteger(v)||v<1||v>MAX_PRICE)fail(`Price must be a whole number of rupees from 1 to ${MAX_PRICE.toLocaleString('en-US')}.`);return v;},
- active:v=>{if(typeof v!=='boolean')fail('Active must be true or false.');return v;}
+ active:v=>{if(typeof v!=='boolean')fail('Active must be true or false.');return v;},
+ template:v=>parseTemplate(v),
 };
 function normalizeCode(v:unknown){
  const code=typeof v==='string'?v.trim().toLowerCase():'';
@@ -59,6 +62,7 @@ export function registerCatalog(app:Express,store:Store,tenant:string,actorOf:()
   const id=normalizeCode(body.code);
   const fields=Object.fromEntries((['name','department','sample','price','tat'] as const).map(k=>[k,validators[k](body[k])]));
   const active=body.active===undefined?true:validators.active(body.active);
+  if(body.template!==undefined)(fields as Record<string,unknown>).template=validators.template(body.template);
   const existing=await store.list('catalog',tenant);
   if(existing.some(t=>t.id===id))fail('A test with this code already exists. Codes cannot be reused.',409);
   if(existing.some(t=>sameName(t.name,fields.name as string)))fail('A test with this name already exists.',409);
@@ -77,7 +81,8 @@ export function registerCatalog(app:Express,store:Store,tenant:string,actorOf:()
   const catalog=await store.list('catalog',tenant),test=catalog.find(t=>t.id===String(req.params.id));
   if(!test)fail('Test not found.',404);
   if(typeof values.name==='string'&&catalog.some(t=>t.id!==test.id&&sameName(t.name,values.name as string)))fail('A test with this name already exists.',409);
-  const changes=Object.fromEntries(Object.entries(values).filter(([k,v])=>test[k]!==v).map(([k,v])=>[k,{from:test[k],to:v}]));
+  // A template change is logged by name only; its rows are kept on the test itself.
+  const changes=Object.fromEntries(Object.entries(values).filter(([k,v])=>JSON.stringify(test[k]??null)!==JSON.stringify(v)).map(([k,v])=>[k,k==='template'?{from:test.template?'set':'none',to:v?'updated':'removed'}:{from:test[k],to:v}]));
   if(!Object.keys(changes).length){res.json(test);return;}
   const at=new Date().toISOString();
   const updated=await store.update('catalog',tenant,test.id,{...values,updatedAt:at,updatedBy:actor,history:[...(test.history||[]),{at,actor,changes}]});

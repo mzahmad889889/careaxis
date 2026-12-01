@@ -11,7 +11,7 @@ import { publicUser, hashPassword, validPassword } from './users.js';
 // reach these routes and this session never reaches clinic data routes.
 
 function fail(message:string,status=400):never{throw Object.assign(new Error(message),{status});}
-const SESSION_MS=2*3_600_000,PENDING_MS=5*60_000,LOCK_MS=15*60_000,MAX_FAILS=5,DAY=86_400_000,ACTIVE_DAYS=30,TRIAL_DAYS=14,COOKIE='careaxis_sa',COOKIE_PATH='/api/superadmin';
+const SESSION_MS=2*3_600_000,PENDING_MS=5*60_000,LOCK_MS=15*60_000,MAX_FAILS=5,COOKIE='careaxis_sa',COOKIE_PATH='/api/superadmin';
 
 // --- TOTP -----------------------------------------------------------------------------------------
 const B32='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -34,7 +34,7 @@ function matchCode(secret:string,code:unknown){
 type Options={
  raw:Store;defaultTenant:string;defaultName:string;ownerEmail:string;
  verifyOwner:(email:string,password:string)=>boolean;
- revokeUser:(userId:string)=>void;
+ revokeUser:(userId:string)=>void;revokeTenant:(tenant:string)=>void;
  resetTwoFactor?:boolean;
 };
 
@@ -107,26 +107,31 @@ export function registerSuperAdmin(app:Express,o:Options){
   const counts=await Promise.all([o.defaultTenant,...list.map(x=>x.id)].map(async id=>(await raw.list('users',id)).length));
   res.json([
    {id:o.defaultTenant,name:o.defaultName,main:true,users:counts[0],status:'active'},
-   ...list.map((x,i)=>({id:x.id,name:x.name,email:x.email,phone:x.phone,city:x.city,createdAt:x.createdAt,users:counts[i+1],suspended:!!x.suspended,suspendReason:x.suspendReason||'',
+   ...list.map((x,i)=>({id:x.id,name:x.name,email:x.email,phone:x.phone,city:x.city,createdAt:x.createdAt,users:counts[i+1],suspended:!!x.suspended,
     payments:x.payments||[],paidUntil:x.paidUntil,trialEndsAt:x.trialEndsAt,planName:x.planName||'',...subscriptionState(x)})),
   ]);
  });
- // Sets the subscription by hand. Active gives at least 30 days from today (longer paid time is kept),
- // trial starts 14 days from today, suspended makes the workspace view-only until it is changed or a payment
- // is approved. Records are never removed, and every change is kept in statusHistory with the earlier dates.
+ // The super admin sets a clinic's subscription by hand:
+ //  active    – paid for `days` (default 30) from today; a later date already paid for is kept;
+ //  trial     – free trial for `days` (default 14) from today; any paid period is cleared;
+ //  suspended – the subscription counts as expired: the clinic signs in read-only and is asked to pay its dues.
+ // Data is always kept. Approving a payment later also lifts a suspension.
+ const STATUS_DAYS:Record<string,number>={active:30,trial:14};
  r.post('/clinics/:id/status',async(req,res)=>{
-  const b=req.body&&typeof req.body==='object'?req.body:{},status=b.status;
-  const unknown=Object.keys(b).filter(k=>!['status','reason'].includes(k));
-  if(unknown.length)fail(`Unknown fields: ${unknown.join(', ')}.`);
-  if(!['active','trial','suspended'].includes(status))fail('Choose active, trial or suspended.');
-  const org=await findOrg(String(req.params.id)),now=Date.now(),at=new Date(now).toISOString();
-  const reason=status==='suspended'?text(b.reason,'Reason',0,200):'';
-  const changes:Record<string,unknown>={suspended:status==='suspended',suspendReason:reason};
-  if(status==='active')changes.paidUntil=new Date(Math.max(now+ACTIVE_DAYS*DAY,org.paidUntil?Date.parse(org.paidUntil):0)).toISOString();
-  if(status==='trial'){changes.trialEndsAt=new Date(now+TRIAL_DAYS*DAY).toISOString();changes.paidUntil=null;}
-  const entry={at,by:'super admin',to:status,reason,before:{status:subscriptionState(org).status,paidUntil:org.paidUntil??null,trialEndsAt:org.trialEndsAt??null}};
-  const updated=(await raw.update('organizations',PLATFORM,org.id,{...changes,statusHistory:[...(org.statusHistory||[]),entry].slice(-50)}))!;
-  res.json({id:org.id,...subscriptionState(updated)});
+  const org=await findOrg(String(req.params.id)),b=req.body&&typeof req.body==='object'?req.body:{},status=b.status;
+  const now=Date.now(),at=new Date(now).toISOString();
+  let changes:Record<string,unknown>,days:number|null=null,reason='';
+  if(status==='suspended'){reason=text(b.reason,'Reason',0,200);changes={suspended:true,suspendReason:reason,suspendedAt:at};}
+  else if(status==='active'||status==='trial'){
+   days=b.days===undefined?STATUS_DAYS[status]:b.days;
+   if(!Number.isInteger(days)||days!<1||days!>366)fail('Days must be a whole number from 1 to 366.');
+   const until=new Date(now+days!*86_400_000).toISOString();
+   changes=status==='active'?{paidUntil:org.paidUntil&&Date.parse(org.paidUntil)>Date.parse(until)?org.paidUntil:until}:{trialEndsAt:until,paidUntil:null};
+   Object.assign(changes,{suspended:false,suspendReason:'',...(org.suspended?{unsuspendedAt:at}:{})});
+  }else fail('Choose a status: active, trial or suspended.');
+  changes.statusHistory=[...(org.statusHistory||[]),{status,days,reason,at,by:'super admin'}];
+  const updated=await raw.update('organizations',PLATFORM,org.id,changes);
+  res.json({...updated,...subscriptionState(updated!)});
  });
  // Approving extends the paid period by the chosen number of months from today or the current end date.
  r.post('/clinics/:id/payments/:paymentId/:decision',async(req,res)=>{
@@ -142,10 +147,9 @@ export function registerSuperAdmin(app:Express,o:Options){
    const months=req.body?.months;
    if(!Number.isInteger(months)||months<1||months>24)fail('Choose 1–24 months.');
    changes.paidUntil=addMonths(Math.max(Date.now(),org.paidUntil?Date.parse(org.paidUntil):0),months);changes.planId=payment.planId;changes.planName=payment.planName;
+   if(org.suspended)Object.assign(changes,{suspended:false,suspendReason:'',unsuspendedAt:at});
    decided={...payment,status:'approved',months,decidedAt:at,decidedBy:by};
   }else decided={...payment,status:'rejected',note:text(req.body?.note,'Reason',2,200),decidedAt:at,decidedBy:by};
-  // Paying the dues also lifts a suspension.
-  if(decision==='approve'&&org.suspended){changes.suspended=false;changes.suspendReason='';}
   changes.payments=(org.payments||[]).map((p:Data)=>p.id===payment.id?decided:p);
   const updated=await raw.update('organizations',PLATFORM,org.id,changes);
   res.json({...updated,...subscriptionState(updated!)});

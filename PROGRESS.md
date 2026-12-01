@@ -124,7 +124,7 @@ Implemented as described in the README. Known limits:
 - Super admin console on its own link (`/#superadmin`) with two-step sign-in: owner email and password, then a TOTP code (RFC 6238, SHA-1, 30 s, ±1 step, replay refused, set up on first sign-in; only one set-up can finish). Separate in-memory session (2 h, cookie `careaxis_sa` limited to `/api/superadmin`), cross-site writes refused, 5 failures per address per 15 minutes. Recovery with `SUPERADMIN_RESET_2FA=true`.
 - Manages every clinic (suspend/lift with reason, payments), every user (disable, new password; password hashes never returned), plans/sign-up and the starter list. The Platform pages were removed from the clinic app; clinic sessions get 401 on the console API.
 - Built-in starter list (580 medicines generated from the supplied invoices, prices and discount only) loads automatically into new clinics and once into any empty pharmacy; a marker record stops double loading, also for simultaneous first visits.
-- Suspended clinics: sign-in refused with 403 and existing sessions removed. Sign-in time is recorded as lastLoginAt.
+- Suspended clinics were signed out and refused; from 28 November 2026 they are view-only instead. Sign-in time is recorded as lastLoginAt.
 - Verification: 18 files, 127 tests passed (new: automatic starter load, console sign-in with wrong/reused codes and throttling, clinic cookie refused, single set-up, user and clinic management, suspension). tsc clean; build passed. Browser (demo, local): authenticator set-up and sign-in, Overview, Clinics and All users tabs; a new sign-up got 580 medicines at stock 0; the empty main workspace filled on first visit.
 - Security review (focused): fixed a set-up race where a second set-up started within 5 minutes could replace a saved authenticator. Known limits: the console uses the same password as the main workspace owner (the authenticator code is the second factor); if `SUPERADMIN_RESET_2FA=true` is left set, the authenticator is removed on every restart; sessions are in memory and end on restart; behind a proxy, `TRUST_PROXY` must be set or all visitors share one attempt limit.
 
@@ -150,13 +150,10 @@ Implemented as described in the README. Known limits:
 - Verification: 20 files, 139 tests passed (1 new: charges with discount, walk-in unpaid charge then paid, invalid charges save nothing). tsc clean; build passed. Browser (demo, local): walk-in Nursing Rs. 500 less 10% = Rs. 450 paid; receipt captured; Accounting other charges Rs. 450.
 - Known limits: a charge bill made by mistake cannot be voided yet (record the correction with a matching expense or ask for a void option); charge names are free text with suggestions, not a managed price list.
 
-## Subscription status control and disabled mode (1 December 2026)
+## Subscription status and read-only mode (28 November, merged 1 December 2026)
 
-- `POST /api/superadmin/clinics/:id/status` (active: at least 30 days from today, longer paid time kept; trial: 14 days, paid time cleared; suspended with an optional reason) replaces suspend/unsuspend. Changes are kept in statusHistory with the earlier dates. Approving a payment lifts a suspension.
-- Suspended and expired workspaces are view-only instead of locked out: GET works, every other request gets 402 except profile, password, sign-out and subscription payment. The app shows pages disabled (inert) with a pay-dues banner and checks for renewal every minute.
-- Verification: 20 files, 140 tests passed; tsc clean; build passed. Browser (demo, local): suspended from the console, clinic pages disabled, add/import pages opened no dialogs, a write was refused with 402, Settings usable, Active gave 30 days and Trial 14 days and writes worked again.
-- Security review (focused): status route is super admin only (tested with clinic and owner sessions); the server, not the disabled screen, enforces view-only.
-- Known limit: staff of a suspended clinic can still read their records through the app and API; the payment form needs at least one published plan.
+- Super admin sets a clinic to active, free trial (days editable, 1–366) or suspended. Suspended and expired clinics can sign in and view; the server refuses changes with 402 until dues are paid. Added at the merge: choosing Active never shortens time already paid, and a stopped workspace checks every minute and opens by itself once renewed.
+- The same merge brings in lab report templates and report settings. Their starter reference values are described in the code as transcribed from Central Care Clinic's report PDFs; they still need confirming by a qualified laboratory professional.
 
 ## Remaining / roadmap
 
