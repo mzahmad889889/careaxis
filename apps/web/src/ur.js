@@ -1228,6 +1228,10 @@ export default {
  "Before discounts":"رعایت سے پہلے",
  "Total stock income":"اسٹاک کی کل آمدنی",
  "Sold in range + in hand at sell price":"مدت میں فروخت + موجود اسٹاک فروخت قیمت پر",
+ "Purchase price of the medicines sold in range":"اس مدت میں فروخت ادویات کی خرید قیمت",
+ "Charged for them, after discounts":"رعایت کے بعد وصول کی گئی قیمت",
+ "Profit":"منافع",
+ "Sell price − retail price":"فروخت قیمت − ریٹیل قیمت",
  // Chosen at runtime (not literal t() calls).
  "Dark theme":"گہرا تھیم","Light theme":"ہلکا تھیم","System theme":"آلے کے مطابق تھیم","Dark":"گہرا","Light":"ہلکا","System":"آلے کے مطابق",
  "{n} year":"{n} سال","{n} years":"{n} سال","{n} month":"{n} مہینہ","{n} months":"{n} مہینے","{n} day":"{n} دن","{n} days":"{n} دن",

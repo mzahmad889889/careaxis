@@ -90,6 +90,9 @@ function SummaryTab({onPay,onVoidBill,refreshKey}){
     <div className="kpi"><span>{t('Expenses')}</span><strong>{money(data.expenses.total)}</strong><small>{t('Recorded in range')}</small></div>
     <div className="kpi"><span>{t('Net cash')}</span><strong className={data.net<0?'neg':''}>{money(data.net)}</strong><small>{t('Received − expenses')}</small></div>
     <div className="kpi warn"><span>{t('Amounts due')}</span><strong>{money(data.outstanding.total)}</strong><small>{t('All unpaid bills, any date')}</small></div>
+    <div className="kpi"><span>{t('Retail price')}</span><strong>{money(data.medicineSales.retail)}</strong><small>{t('Purchase price of the medicines sold in range')}</small></div>
+    <div className="kpi"><span>{t('Sell price')}</span><strong>{money(data.medicineSales.sell)}</strong><small>{t('Charged for them, after discounts')}</small></div>
+    <div className={'kpi'+(data.medicineSales.profit<0?' warn':'')}><span>{t('Profit')}</span><strong className={data.medicineSales.profit<0?'neg':''}>{money(data.medicineSales.profit)}</strong><small>{t('Sell price − retail price')}</small></div>
    </div>
    <section className="stock-income" aria-labelledby="stock-income-h">
     <h2 id="stock-income-h" className="card-title">{t('Stock income')}</h2>

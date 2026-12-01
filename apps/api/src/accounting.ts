@@ -95,8 +95,9 @@ export function registerAccounting(app:Express,store:Store,tenant:string,actorOf
   // inactive medicines are left out of the value because they cannot be expected to sell.
   const thisMonth=localDay(new Date().toISOString()).slice(0,7);
   const markup=(await store.list('pharmacySettings',tenant)).find(s=>s.id==='settings')?.value?.markup??DEFAULT_MARKUP;
-  let soldUnits=0,retail=0,sell=0,units=0,medicines=0,expired=0;
-  for(const s of sales)if(inRange(localDay(s.createdAt)))for(const i of s.items||[])soldUnits+=i.quantity;
+  // Retail is the purchase price recorded on each sale line (sales made before sell prices existed were at retail).
+  let soldRetail=0,soldUnits=0,retail=0,sell=0,units=0,medicines=0,expired=0;
+  for(const s of sales)if(inRange(localDay(s.createdAt)))for(const i of s.items||[]){soldUnits+=i.quantity;soldRetail+=toPaisa(i.retailPrice??i.unitPrice)*i.quantity;}
   for(const m of await store.list('medicines',tenant)){
    if(!m.active||!(m.stock>0))continue;
    if(m.expiry&&m.expiry<thisMonth){expired++;continue;}
@@ -104,6 +105,7 @@ export function registerAccounting(app:Express,store:Store,tenant:string,actorOf
   }
   res.json({
    from,to,
+   medicineSales:{retail:toRupees(soldRetail),sell:toRupees(pharmacy),profit:toRupees(pharmacy-soldRetail)},
    stock:{sold:toRupees(pharmacy),soldUnits,sellValue:toRupees(sell),retailValue:toRupees(retail),units,medicines,expired},
    income:{lab:toRupees(lab),pharmacy:toRupees(pharmacy),doctor:toRupees(doctor),services:toRupees(services),total:toRupees(lab+pharmacy+doctor+services)},
    received:{total:toRupees(received),byMethod:rupees(byMethod)},

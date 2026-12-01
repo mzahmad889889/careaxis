@@ -79,6 +79,26 @@ describe('summary',()=>{
   expect(await get(today,other.a,other.c)).toMatchObject({sold:0,sellValue:0,units:0});
  });
 
+ it('shows retail, sell price after discount and profit of the medicines sold in the range',async()=>{
+  await call('put','pharmacy/settings',{markup:0});
+  const add=async(name:string,price:number,sellPrice:number)=>(await call('post','medicines',{name,form:'Tablet',price,sellPrice,stock:20})).body.id;
+  const a=await add('Example A',100,150),b=await add('Example B',80,90);
+  const get=async(day=today)=>(await call('get',`accounting/summary?from=${day}&to=${day}&tzOffset=0`)).body.medicineSales;
+  expect(await get()).toEqual({retail:0,sell:0,profit:0});
+  await call('post','pharmacy/sales',{items:[{medicineId:a,quantity:1}]});
+  expect(await get()).toEqual({retail:100,sell:150,profit:50});
+  // Discounts lower the sell price and the profit, which can become a loss.
+  await call('post','pharmacy/sales',{items:[{medicineId:a,quantity:2,discountType:'amount',discount:30},{medicineId:b,quantity:1,discount:50}]});
+  expect(await get()).toEqual({retail:380,sell:465,profit:85});
+  await call('post','pharmacy/sales',{items:[{medicineId:b,quantity:2,discount:100}]});
+  expect(await get()).toEqual({retail:540,sell:465,profit:-75});
+  // A later price change never alters sales already made; older sales without a retail price count at their unit price.
+  await (request(app) as any).patch('/api/medicines/'+a).set('Cookie',cookie).send({price:500});
+  expect((await get()).retail).toBe(540);
+  await store.add('pharmacySales','lab-a',{id:'old',number:'RX-OLD',items:[{medicineId:a,quantity:2,unitPrice:10,lineTotal:20}],total:20,createdAt:'2020-01-01T10:00:00Z'});
+  expect(await get('2020-01-01')).toEqual({retail:20,sell:20,profit:0});
+ });
+
  it('totals income, money received, expenses and amounts due for a date range',async()=>{
   const order=await labOrder(),sale=await pharmacySale();
   await call('post','payments',{sourceType:'order',sourceId:order.id,amount:600,method:'Cash'});
