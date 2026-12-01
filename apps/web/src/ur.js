@@ -1183,6 +1183,13 @@ export default {
  "Nebulization":"نیبولائزیشن",
  "Lab {lab} · Pharmacy {pharmacy} · Doctor fees {doctor} · Other {services}":"لیب {lab} · فارمیسی {pharmacy} · ڈاکٹر فیس {doctor} · دیگر {services}",
  "Everything is read-only until your payment is approved.":"ادائیگی منظور ہونے تک سب کچھ صرف پڑھنے کے لیے ہے۔",
+ "Choose a patient above to see their doctor fee and laboratory tests with prices.":"ڈاکٹر فیس اور لیبارٹری ٹیسٹ قیمت کے ساتھ دیکھنے کے لیے اوپر مریض منتخب کریں۔",
+ "No doctor is assigned to this patient, so there is no doctor fee.":"اس مریض کو کوئی ڈاکٹر نہیں دیا گیا، اس لیے ڈاکٹر فیس نہیں۔",
+ "Assigned doctor: {name} (inactive, no new fee).":"مقرر ڈاکٹر: {name} (غیر فعال، نئی فیس نہیں)۔",
+ "Assigned doctor: {name} · fee {amount}":"مقرر ڈاکٹر: {name} · فیس {amount}",
+ "Assigned doctor: {name}. No fee is set; add it under Clinic → All doctors.":"مقرر ڈاکٹر: {name}۔ فیس مقرر نہیں؛ کلینک ← تمام ڈاکٹرز میں شامل کریں۔",
+ "The doctor fee is already paid.":"ڈاکٹر کی فیس پہلے ہی ادا ہو چکی ہے۔",
+ "No unpaid laboratory tests for this patient.":"اس مریض کا کوئی غیر ادا شدہ لیبارٹری ٹیسٹ نہیں۔",
  // Chosen at runtime (not literal t() calls).
  "Dark theme":"گہرا تھیم","Light theme":"ہلکا تھیم","System theme":"آلے کے مطابق تھیم","Dark":"گہرا","Light":"ہلکا","System":"آلے کے مطابق",
  "{n} year":"{n} سال","{n} years":"{n} سال","{n} month":"{n} مہینہ","{n} months":"{n} مہینے","{n} day":"{n} دن","{n} days":"{n} دن",

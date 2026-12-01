@@ -252,14 +252,14 @@ function DiscountInput({label,type,value,onType,onValue,max}){
  return <div className="disc-input"><input aria-label={label} type="number" min="0" max={type==='percent'?100:max} step="0.01" placeholder="0" value={value} onChange={e=>onValue(e.target.value)}/><select aria-label={t('Discount type')} value={type} onChange={e=>onType(e.target.value)}><option value="percent">%</option><option value="amount">{t('Rs.')}</option></select></div>;
 }
 
-function SellTab({medicines,markup,organization,patients,onSold,presetPatient,suggestion,onSuggestionDone}){
+function SellTab({medicines,markup,organization,patients,doctors=[],onSold,presetPatient,suggestion,onSuggestionDone}){
  const can=useCan(),showBills=can('payments.view')&&can('payments.record');
  const available=medicines.filter(m=>m.active&&m.stock>0);
  const blank=()=>({key:Math.random(),medicineId:'',quantity:'1',discount:'',discountType:'percent'});
  // From a doctor's suggestion: medicines that are in stock start as sale lines with the suggested quantity.
  const fromSuggestion=()=>{const ls=(suggestion?.medicines||[]).filter(m=>m.medicineId&&available.some(a=>a.id===m.medicineId)).map(m=>({key:Math.random(),medicineId:m.medicineId,quantity:String(m.quantity||1),discount:String(available.find(a=>a.id===m.medicineId)?.discount||0),discountType:'percent'}));return ls.length?ls:[blank()];};
  const [patientId,setPatientId]=useState(suggestion?.patientId||presetPatient||''),[lines,setLines]=useState(fromSuggestion),[method,setMethod]=useState('Cash'),[paid,setPaid]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[receipt,setReceipt]=useState(null);
- const [bills,setBills]=useState([]),[billsError,setBillsError]=useState(''),[billsKey,setBillsKey]=useState(0);
+ const [bills,setBills]=useState([]),[billsError,setBillsError]=useState(''),[billsKey,setBillsKey]=useState(0),[billsLoading,setBillsLoading]=useState(false);
  // Charges typed in by staff (for example Nursing). None are added until staff add one.
  const [charges,setCharges]=useState([]);
  const addCharge=()=>setCharges(cs=>[...cs,{key:Math.random(),description:'',amount:'',discount:'',discountType:'percent'}]);
@@ -269,10 +269,11 @@ function SellTab({medicines,markup,organization,patients,onSold,presetPatient,su
  useEffect(()=>{
   setBills([]);setBillsError('');
   if(!patientId||!showBills)return;
-  let alive=true;
-  api(`patients/${patientId}/bills`).then(list=>{if(alive)setBills(list.map(b=>({...b,earlierDiscount:b.discount,pick:!b.proposed,discount:'',discountType:'percent'})));}).catch(e=>{if(alive)setBillsError(e.message);});
-  return()=>{alive=false;};
+  let alive=true;setBillsLoading(true);
+  api(`patients/${patientId}/bills`).then(list=>{if(alive)setBills(list.map(b=>({...b,earlierDiscount:b.discount,pick:!b.proposed,discount:'',discountType:'percent'})));}).catch(e=>{if(alive)setBillsError(e.message);}).finally(()=>{if(alive)setBillsLoading(false);});
+  return()=>{alive=false;setBillsLoading(false);};
  },[patientId,showBills,billsKey]);
+ const patient=patients.find(p=>p.id===patientId),doctor=patient?.doctorId?doctors.find(d=>d.id===patient.doctorId):null;
  // Each line's discount starts at the medicine's default (percent) and can be changed to percent or rupees. Amounts in paisa.
  const priced=lines.map(l=>{const m=medicines.find(x=>x.id===l.medicineId);const q=Number(l.quantity);const gross=m&&Number.isInteger(q)&&q>0?Math.round(sellOf(m,markup)*100)*q:0;const net=afterOff(gross,l.discountType,l.discount);return {...l,m,q,okD:net!==null,unit:m?sellOf(m,markup):0,gross,line:net??0};});
  // A bill discount applies to the bill's original amount and replaces any earlier discount on it.
@@ -326,8 +327,14 @@ function SellTab({medicines,markup,organization,patients,onSold,presetPatient,su
    <label>{t('Patient')} <span className="optional">{showBills?t('Choose a patient to also take their doctor fee and lab bills'):t('Optional — leave empty for a walk-in sale')}</span>
     <select value={patientId} disabled={!!suggestion} onChange={e=>setPatientId(e.target.value)}><option value="">{t('Walk-in customer')}</option>{patients.map(p=><option key={p.id} value={p.id}>{p.name} · {p.mrn}</option>)}</select></label>
    {billsError&&<div className="error" role="alert">{billsError}</div>}
-   {patientId&&showBills&&!billsError&&<div className="bill-block">
-    <div className="picker-head"><strong>{t('Doctor fee and lab bills')}</strong><span className="muted">{bills.some(b=>!b.proposed)?t('{n} unpaid',{n:bills.filter(b=>!b.proposed).length}):t('Nothing unpaid')}</span></div>
+   {showBills&&!billsError&&<div className="bill-block">
+    <div className="picker-head"><strong>{t('Doctor fee and lab bills')}</strong><span className="muted">{!patientId?'':billsLoading?t('Loading…'):bills.some(b=>!b.proposed)?t('{n} unpaid',{n:bills.filter(b=>!b.proposed).length}):t('Nothing unpaid')}</span></div>
+    {!patientId?<p className="hint">{t('Choose a patient above to see their doctor fee and laboratory tests with prices.')}</p>
+    :!billsLoading&&<>
+     <p className="hint">{!patient?.doctorId?t('No doctor is assigned to this patient, so there is no doctor fee.'):!doctor?t('Assigned doctor'):!doctor.active?t('Assigned doctor: {name} (inactive, no new fee).',{name:doctor.name}):doctor.fee>0?t('Assigned doctor: {name} · fee {amount}',{name:doctor.name,amount:money(doctor.fee)}):t('Assigned doctor: {name}. No fee is set; add it under Clinic → All doctors.',{name:doctor.name})}</p>
+     {!bills.some(b=>b.sourceType==='visit')&&doctor?.active&&doctor.fee>0&&<p className="hint">{t('The doctor fee is already paid.')}</p>}
+     {!bills.some(b=>b.sourceType==='order')&&<p className="hint">{t('No unpaid laboratory tests for this patient.')}</p>}
+    </>}
     {bills.length>0&&<div className="tablewrap"><table className="table compact sale-lines"><thead><tr><th>{t('Bill')}</th><th className="num">{t('Amount')}</th><th className="num">{t('Discount')}</th><th className="num">{t('To pay')}</th></tr></thead>
      <tbody>{billLines.map(b=><tr key={b.sourceType+b.id} className={b.pick?'':'inactive'}>
       <td><label className="check-label"><input type="checkbox" aria-label={b.proposed?t('Charge the doctor fee for a new visit'):t('Pay {number}',{number:b.number})} checked={b.pick} onChange={e=>updateBill(b.sourceType+b.id,{pick:e.target.checked})}/><span><strong>{t(b.label)}</strong> {b.proposed?<span className="badge badge-warning">{t('New visit')}</span>:<span className="mono muted">{b.number}</span>}{b.lines?.length>0?b.lines.map((l,i)=><span key={i} className="sub">{l.name} · {money(l.price)}{l.includes?.length>0&&` (${l.includes.join(', ')})`}</span>):b.detail&&<span className="sub">{b.detail}</span>}{b.proposed&&<span className="sub">{t('Assigned doctor. No fee bill in the last 12 hours — tick to charge it.')}</span>}{b.paid>0&&<span className="sub">{t('Paid earlier {amount}',{amount:money(b.paid)})}</span>}{b.earlierDiscount>0&&<span className="sub">{t('Discount given earlier {amount}',{amount:money(b.earlierDiscount)})}</span>}</span></label></td>
@@ -394,7 +401,7 @@ function SalesTab({refreshKey,organization}){
  </section>;
 }
 
-export default function PharmacyPage({medicines,patients,organization,onMedicineSaved,onReload,notify,tab:routeTab='stock',onTab,presetPatient,suggestion,onSuggestionDone}){
+export default function PharmacyPage({medicines,patients,doctors,organization,onMedicineSaved,onReload,notify,tab:routeTab='stock',onTab,presetPatient,suggestion,onSuggestionDone}){
  const can=useCan(),[salesKey,setSalesKey]=useState(0),[markup,setMarkup]=useState(10);
  useEffect(()=>{api('pharmacy/settings').then(s=>setMarkup(s.markup)).catch(()=>{});},[]);
  const tabs=[can('medicines.view')&&['stock','Stock'],can('sales.create')&&['sell','Sell'],can('sales.view')&&['sales','Sales history']].filter(Boolean);
@@ -404,7 +411,7 @@ export default function PharmacyPage({medicines,patients,organization,onMedicine
   <PageHeader title={t('Pharmacy')} description={t('{n} medicines in use',{n:medicines.filter(m=>m.active).length})+(low?' · '+t('{n} at or below reorder level',{n:low}):'')}/>
   <Tabs label={t('Pharmacy sections')} value={tab} onChange={setTab} tabs={tabs.map(([k,l])=>[k,t(l)])}/>
   {tab==='stock'&&<StockTab markup={markup} onMarkup={(v,msg)=>{setMarkup(v.markup);if(v.reset)onReload();notify(msg);}} key={routeTab} startImport={routeTab==='import'} onImportClosed={()=>onTab('stock')} medicines={medicines} onSaved={onMedicineSaved} onImported={n=>{onReload();if(n)notify(plural(n,'{n} medicine imported.','{n} medicines imported.'));}}/>}
-  {tab==='sell'&&<SellTab markup={markup} organization={organization} key={suggestion?.id||presetPatient||'sell'} presetPatient={presetPatient} suggestion={suggestion} onSuggestionDone={onSuggestionDone} medicines={medicines} patients={patients} onSold={msg=>{onReload();setSalesKey(k=>k+1);notify(msg);}}/>}
+  {tab==='sell'&&<SellTab markup={markup} organization={organization} key={suggestion?.id||presetPatient||'sell'} presetPatient={presetPatient} suggestion={suggestion} onSuggestionDone={onSuggestionDone} medicines={medicines} patients={patients} doctors={doctors} onSold={msg=>{onReload();setSalesKey(k=>k+1);notify(msg);}}/>}
   {tab==='sales'&&<SalesTab organization={organization} refreshKey={salesKey}/>}
  </>;
 }
