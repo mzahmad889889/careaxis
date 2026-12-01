@@ -71,7 +71,7 @@ function Breakdown({title,values,empty}){
 }
 
 function SummaryTab({onPay,onVoidBill,refreshKey}){
- const [preset,setPreset]=useState('month'),[from,setFrom]=useState(monthStart()),[to,setTo]=useState(todayISO()),[data,setData]=useState(null),[error,setError]=useState('');
+ const [preset,setPreset]=useState('custom'),[from,setFrom]=useState(monthStart()),[to,setTo]=useState(todayISO()),[data,setData]=useState(null),[error,setError]=useState('');
  const choose=p=>{setPreset(p);if(p==='today'){setFrom(todayISO());setTo(todayISO());}if(p==='month'){setFrom(monthStart());setTo(todayISO());}};
  useEffect(()=>{
   if(!from||!to)return;setError('');
@@ -91,6 +91,15 @@ function SummaryTab({onPay,onVoidBill,refreshKey}){
     <div className="kpi"><span>{t('Net cash')}</span><strong className={data.net<0?'neg':''}>{money(data.net)}</strong><small>{t('Received − expenses')}</small></div>
     <div className="kpi warn"><span>{t('Amounts due')}</span><strong>{money(data.outstanding.total)}</strong><small>{t('All unpaid bills, any date')}</small></div>
    </div>
+   <section className="stock-income" aria-labelledby="stock-income-h">
+    <h2 id="stock-income-h" className="card-title">{t('Stock income')}</h2>
+    <div className="kpis">
+     <div className="kpi"><span>{t('Stock sold')}</span><strong>{money(data.stock.sold)}</strong><small>{t('{n} units sold in range',{n:data.stock.soldUnits})}</small></div>
+     <div className="kpi"><span>{t('Stock in hand, at sell price')}</span><strong>{money(data.stock.sellValue)}</strong><small>{t('{n} units of {m} medicines, now',{n:data.stock.units,m:data.stock.medicines})}</small></div>
+     <div className="kpi"><span>{t('Stock in hand, at retail price')}</span><strong>{money(data.stock.retailValue)}</strong><small>{data.stock.expired?t('Before discounts. Leaves out {n} expired medicines.',{n:data.stock.expired}):t('Before discounts')}</small></div>
+     <div className="kpi"><span>{t('Total stock income')}</span><strong>{money(data.stock.sold+data.stock.sellValue)}</strong><small>{t('Sold in range + in hand at sell price')}</small></div>
+    </div>
+   </section>
    <div className="grid-2">
     <Breakdown title={t('Received by method')} values={data.received.byMethod} empty={t('No payments in this range.')}/>
     <Breakdown title={t('Expenses by category')} values={data.expenses.byCategory} empty={t('No expenses in this range.')}/>

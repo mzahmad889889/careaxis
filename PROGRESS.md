@@ -162,6 +162,10 @@ Implemented as described in the README. Known limits:
 - Verification: 23 files, 156 tests passed; tsc clean; build passed. Browser (demo, local): CBC entered from Manage tests, verified and printed (captured); lab assistant Lipid Profile marked awaiting verification.
 - Known limits: skips barcoded sample tracking; not printed on real printers; signatures and heading are set per clinic.
 
+## Stock income in Accounting (1 December 2026)
+
+- Accounting opens on Custom (month start to today) and shows stock sold in the range, stock in hand at sell and retail price (active, unexpired, before discounts), and their total. No purchase cost is stored, so profit is not shown.
+
 ## Remaining / roadmap
 
 - Rejection reporting, label-printer templates, configurable organization/report identity and analyzer integrations.

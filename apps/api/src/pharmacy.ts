@@ -37,6 +37,7 @@ export function afterDiscount(grossPaisa:number,type:'percent'|'amount',value:nu
  return net;
 }
 export const discountTypeOf=(v:unknown)=>{if(v===undefined||v===null||v==='percent')return 'percent' as const;if(v==='amount')return 'amount' as const;return fail('Discount type must be percent or amount.');};
+export const DEFAULT_MARKUP=10;
 /**
  * Sell price used at the counter: the medicine's own sell price when set, otherwise its retail price
  * plus the workspace markup %, rounded to paisa.
@@ -94,7 +95,6 @@ export function registerPharmacy(app:Express,store:Store,tenant:string,actorOf:(
  };
 
  // Pharmacy settings for this workspace. Markup is added to the retail price when no sell price is set.
- const DEFAULT_MARKUP=10;
  const settings=async()=>({markup:DEFAULT_MARKUP,...((await store.list('pharmacySettings',tenant)).find(s=>s.id==='settings')?.value||{})});
  app.get('/api/pharmacy/settings',async(_req,res)=>{res.json(await settings());});
  app.put('/api/pharmacy/settings',async(req,res)=>{

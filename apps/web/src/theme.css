@@ -877,3 +877,5 @@ textarea{width:100%;resize:vertical}
 .lab-report{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px;align-items:start}
 .result-input{display:flex;align-items:center;gap:6px}.live-flag{width:12px;color:var(--danger);font-weight:700}
 .test-link{text-align:start;font-size:inherit}
+
+.stock-income{display:flex;flex-direction:column;gap:10px}

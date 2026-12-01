@@ -63,6 +63,22 @@ describe('expenses',()=>{
 });
 
 describe('summary',()=>{
+ it('shows income from stock sold in the range and the value of stock in hand',async()=>{
+  await call('put','pharmacy/settings',{markup:10});
+  await pharmacySale(); // 2 of 50 at retail 25.5 + 10% = 28.05 each
+  await call('post','medicines',{name:'Own Price',form:'Syrup',price:100,sellPrice:150,discount:50,stock:3});
+  await call('post','medicines',{name:'Expired',form:'Syrup',price:100,stock:9,expiry:'2020-01'});
+  await call('post','medicines',{name:'This Month',form:'Syrup',price:10,sellPrice:10,stock:1,expiry:today.slice(0,7)});
+  const gone=(await call('post','medicines',{name:'Inactive',form:'Syrup',price:100,stock:9})).body;
+  await (request(app) as any).patch('/api/medicines/'+gone.id).set('Cookie',cookie).send({active:false});
+  await call('post','medicines',{name:'Empty',form:'Syrup',price:100,stock:0});
+  const get=async(day:string,a=app,c=cookie)=>(await call('get',`accounting/summary?from=${day}&to=${day}&tzOffset=0`,undefined,a,c)).body.stock;
+  expect(await get(today)).toEqual({sold:56.1,soldUnits:2,sellValue:48*28.05+450+10,retailValue:48*25.5+300+10,units:52,medicines:3,expired:1});
+  expect(await get('2020-01-01')).toMatchObject({sold:0,soldUnits:0,units:52});
+  const other=await signIn('lab-b');
+  expect(await get(today,other.a,other.c)).toMatchObject({sold:0,sellValue:0,units:0});
+ });
+
  it('totals income, money received, expenses and amounts due for a date range',async()=>{
   const order=await labOrder(),sale=await pharmacySale();
   await call('post','payments',{sourceType:'order',sourceId:order.id,amount:600,method:'Cash'});

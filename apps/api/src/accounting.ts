@@ -1,7 +1,7 @@
 import type { Express } from 'express';
 import { randomUUID } from 'node:crypto';
 import type { Store, Data } from './store.js';
-import { toPaisa, toRupees } from './pharmacy.js';
+import { toPaisa, toRupees, sellPriceOf, DEFAULT_MARKUP } from './pharmacy.js';
 
 // Basic accounting: income from lab orders and pharmacy sales, payments received against them,
 // and expenses. Records are never deleted; mistakes are voided with a reason.
@@ -91,8 +91,20 @@ export function registerAccounting(app:Express,store:Store,tenant:string,actorOf
    .map(({sourceType,source})=>({sourceType,id:source.id,number:source.number,patientName:source.patientName??null,createdAt:source.createdAt,total:net(source),due:net(source)-paidPaisa(pays,sourceType,source.id)}))
    .filter(x=>x.due>0).sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt)));
   const rupees=(m:Record<string,number>)=>Object.fromEntries(Object.entries(m).map(([k,v])=>[k,toRupees(v)]));
+  // Stock sold is the pharmacy income of the range; stock in hand is valued now, before discounts. Expired and
+  // inactive medicines are left out of the value because they cannot be expected to sell.
+  const thisMonth=localDay(new Date().toISOString()).slice(0,7);
+  const markup=(await store.list('pharmacySettings',tenant)).find(s=>s.id==='settings')?.value?.markup??DEFAULT_MARKUP;
+  let soldUnits=0,retail=0,sell=0,units=0,medicines=0,expired=0;
+  for(const s of sales)if(inRange(localDay(s.createdAt)))for(const i of s.items||[])soldUnits+=i.quantity;
+  for(const m of await store.list('medicines',tenant)){
+   if(!m.active||!(m.stock>0))continue;
+   if(m.expiry&&m.expiry<thisMonth){expired++;continue;}
+   medicines++;units+=m.stock;retail+=toPaisa(m.price)*m.stock;sell+=toPaisa(sellPriceOf(m as any,markup))*m.stock;
+  }
   res.json({
    from,to,
+   stock:{sold:toRupees(pharmacy),soldUnits,sellValue:toRupees(sell),retailValue:toRupees(retail),units,medicines,expired},
    income:{lab:toRupees(lab),pharmacy:toRupees(pharmacy),doctor:toRupees(doctor),services:toRupees(services),total:toRupees(lab+pharmacy+doctor+services)},
    received:{total:toRupees(received),byMethod:rupees(byMethod)},
    expenses:{total:toRupees(spent),byCategory:rupees(byCategory)},
