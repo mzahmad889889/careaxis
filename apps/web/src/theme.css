@@ -872,3 +872,8 @@ textarea{width:100%;resize:vertical}
 .sale-lines .check-label .sub{display:block}
 .sale-breakdown{grid-template-columns:1fr auto}
 .sale-breakdown div{display:contents}
+
+/* One-screen test report */
+.lab-report{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px;align-items:start}
+.result-input{display:flex;align-items:center;gap:6px}.live-flag{width:12px;color:var(--danger);font-weight:700}
+.test-link{text-align:start;font-size:inherit}

@@ -36,12 +36,13 @@ function ReportSettings({notify}){
  useEffect(()=>{api('report-settings').then(v=>{const sig=[...(v.signatures||[])];while(sig.length<2)sig.push({title:'',lines:''});setS({...v,signatures:sig});}).catch(e=>setError(e.message));},[]);
  const set=(k,v)=>{setDirty(true);setS(p=>({...p,[k]:v}));};
  const setSign=(i,k,v)=>set('signatures',s.signatures.map((x,j)=>j===i?{...x,[k]:v}:x));
- const save=async e=>{e.preventDefault();setBusy(true);setError('');try{const v=await api('report-settings',{address:s.address,phone:s.phone,email:s.email,collectedAt:s.collectedAt,signatures:s.signatures.filter(x=>x.title.trim()||x.lines.trim())},'PUT');const sig=[...v.signatures];while(sig.length<2)sig.push({title:'',lines:''});setS({...v,signatures:sig});setDirty(false);notify(t('Report header saved.'));}catch(err){setError(err.message);}finally{setBusy(false);}};
+ const save=async e=>{e.preventDefault();setBusy(true);setError('');try{const v=await api('report-settings',{heading:s.heading||'',address:s.address,phone:s.phone,email:s.email,collectedAt:s.collectedAt,signatures:s.signatures.filter(x=>x.title.trim()||x.lines.trim())},'PUT');const sig=[...v.signatures];while(sig.length<2)sig.push({title:'',lines:''});setS({...v,signatures:sig});setDirty(false);notify(t('Report header saved.'));}catch(err){setError(err.message);}finally{setBusy(false);}};
  return <section className="card pad settings-section" aria-labelledby="report-head">
   <h2 id="report-head" className="card-title"><Icon name="report" size={18}/>{t('Lab report header')}</h2>
   <p className="muted">{t('Printed on every A4 lab report with your workspace name and logo.')}</p>
   {!s?error?<div className="error" role="alert">{error}</div>:<p className="muted" role="status">{t('Loading…')}</p>
   :<form className="form" onSubmit={save}>
+   <label>{t('Report heading')} <span className="optional">{t('Blank uses the workspace name with LABORATORY')}</span><input maxLength={80} value={s.heading||''} onChange={e=>set('heading',e.target.value)} placeholder={t('e.g. Example Care LABORATORY')}/></label>
    <label>{t('Address')} <span className="optional">{t('Optional')}</span><input maxLength={200} value={s.address} onChange={e=>set('address',e.target.value)}/></label>
    <div className="form-row"><label>{t('Phone')} <span className="optional">{t('Optional')}</span><input maxLength={60} value={s.phone} onChange={e=>set('phone',e.target.value)}/></label><label>{t('Email')} <span className="optional">{t('Optional')}</span><input type="email" maxLength={120} value={s.email} onChange={e=>set('email',e.target.value)}/></label></div>
    <label>{t('Sample collected at')} <span className="optional">{t('Blank uses the workspace name')}</span><input maxLength={100} value={s.collectedAt} onChange={e=>set('collectedAt',e.target.value)}/></label>

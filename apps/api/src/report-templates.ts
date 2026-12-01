@@ -48,7 +48,8 @@ export const STARTER_TEMPLATES:Record<string,Template>={
  'urea':one('Urea',RFT,r('Urea','15 - 45','mg/dL')),
  'creatinine':one('Creatinine',RFT,r('Creatinine','M: 0.7 - 1.3 | F: 0.6 - 1.1','mg/dL')),
  'crp-latex':one('CRP (Qualitative)',SERO,r('C-Reactive Protein (CRP)')),
- 'crp-quantitative':one('CRP (Quantitative)',SERO,r('C-Reactive Protein (CRP)','Less than 6','mg/L')),
+ // The laboratory supplied no form for quantitative CRP, so it has no reference value or unit here.
+ 'crp-quantitative':one('CRP (Quantitative)',SERO,r('C-Reactive Protein (CRP)')),
  'alt-sgpt':one('ALT (SGPT)',LFT,r('ALT (SGPT)','Up to 40','U/L')),
  'ast-sgot':one('AST (SGOT)',LFT,r('AST (SGOT)','Up to 40','U/L')),
  'cholesterol':one('Cholesterol',LIPID,r('Cholesterol','Less than 200','mg/dL')),
@@ -92,14 +93,14 @@ export function parseTemplate(v:unknown):Template|null{
 }
 
 // --- Report header and signatures, per workspace --------------------------------------------------
-export type ReportSettings={address:string;phone:string;email:string;collectedAt:string;signatures:{title:string;lines:string}[]};
-const SETTING_KEYS=['address','phone','email','collectedAt','signatures'];
+export type ReportSettings={heading:string;address:string;phone:string;email:string;collectedAt:string;signatures:{title:string;lines:string}[]};
+const SETTING_KEYS=['heading','address','phone','email','collectedAt','signatures'];
 export function parseReportSettings(b:any):ReportSettings{
  if(!b||typeof b!=='object')fail('Send the report settings.');
  const unknown=Object.keys(b).filter(k=>!SETTING_KEYS.includes(k));
  if(unknown.length)fail(`Unknown fields: ${unknown.join(', ')}.`);
  if(!Array.isArray(b.signatures)||b.signatures.length>3)fail('Add up to 3 signature blocks.');
- return {address:str(b.address??'','Address',0,200),phone:str(b.phone??'','Phone',0,60),email:str(b.email??'','Email',0,120),collectedAt:str(b.collectedAt??'','Sample collected at',0,100),
+ return {heading:str(b.heading??'','Report heading',0,80),address:str(b.address??'','Address',0,200),phone:str(b.phone??'','Phone',0,60),email:str(b.email??'','Email',0,120),collectedAt:str(b.collectedAt??'','Sample collected at',0,100),
   signatures:b.signatures.map((s:any)=>({title:str(s?.title??'','Signature name',0,80),lines:str(s?.lines??'','Signature details',0,200)}))};
 }
 
@@ -107,7 +108,7 @@ export function registerReportSettings(app:Express,store:Store,tenant:string,def
  const stored=async()=>(await store.list('reportSettings',tenant)).find(x=>x.id==='settings');
  app.get('/api/report-settings',async(_req,res)=>{
   const s=await stored();
-  res.json(s?s.value:{address:'',phone:'',email:'',collectedAt:'',signatures:[{title:'Medical Lab Technician',lines:''},{title:'',lines:''}],...await defaults(),saved:false});
+  res.json(s?s.value:{heading:'',address:'',phone:'',email:'',collectedAt:'',signatures:[{title:'Medical Lab Technician',lines:''},{title:'',lines:''}],...await defaults(),saved:false});
  });
  app.put('/api/report-settings',async(req,res)=>{
   const value=parseReportSettings(req.body),at=new Date().toISOString(),existing=await stored();

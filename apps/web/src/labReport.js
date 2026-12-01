@@ -41,7 +41,7 @@ export function numberOf(text){
 export function reportPages(order){
  const ofTest=id=>(order.results||[]).filter(r=>r.testId===id);
  const titleOf=x=>x.template?.title||x.name;
- const pages=(order.packages||[]).map(p=>({title:p.name,results:order.tests.filter(x=>x.packageId===p.id).flatMap(x=>ofTest(x.id)),testIds:order.tests.filter(x=>x.packageId===p.id).map(x=>x.id)}));
+ const pages=(order.packages||[]).map(p=>({title:p.reportTitle||p.name,results:order.tests.filter(x=>x.packageId===p.id).flatMap(x=>ofTest(x.id)).map(r=>p.reportSection?{...r,section:p.reportSection}:r),testIds:order.tests.filter(x=>x.packageId===p.id).map(x=>x.id)}));
  for(const x of order.tests.filter(x=>!x.packageId))pages.push({title:titleOf(x),results:ofTest(x.id),testIds:[x.id]});
  return pages.filter(p=>p.results.length);
 }
@@ -52,36 +52,39 @@ const A4_STYLE=`@page{size:A4;margin:12mm 14mm}
 .page{page-break-after:always}.page:last-child{page-break-after:auto}
 .head{display:flex;align-items:center;gap:18px;padding-bottom:12px;border-bottom:3px solid #1a6fd8}
 .head img{width:110px;height:auto;max-height:90px;object-fit:contain}
-.head h1{margin:0;font-size:30px;color:#e21b23;letter-spacing:.2px}.head p{margin:2px 0;font-weight:700;font-size:13px}
+.head h1{margin:0;font-size:30px;color:#e21b23;letter-spacing:.2px}.head h1 span{color:#1a6fd8}.head p{margin:2px 0;font-weight:700;font-size:13px}
 .info{display:grid;grid-template-columns:1fr 1fr;gap:3px 30px;padding:14px 4px;border-bottom:3px solid #d6d6d6}
 .info div{font-size:13px}.info b{display:inline-block;min-width:118px}
 h2{text-align:center;font-size:19px;margin:12px 0 6px}
 table{width:100%;border-collapse:collapse}th{background:#e8f0fb;color:#1a6fd8;text-align:left;padding:5px 6px;font-size:14px}
 th.c,td.c{text-align:center}td{padding:6px;border-bottom:1px solid #d0d0d0;vertical-align:top}
 tr.sec td{color:#e21b23;font-weight:700;border-bottom:0;padding-top:10px}
-td.res{font-weight:600}td.abn{font-weight:800}
+.wait{border:2px solid #c00;color:#c00;text-align:center;font-weight:700;padding:4px;margin-top:8px}td.res{font-weight:600}td.abn{font-weight:800}
 .notes{margin-top:12px;font-size:13px}.notes b{margin-right:6px}
 .signs{display:flex;gap:40px;margin-top:46px}.sign{flex:1;max-width:45%}.sign hr{border:0;border-top:1px solid #111;width:190px;margin:0 0 4px}
 .sign strong{display:block}.sign small{display:block;color:#666;font-size:11.5px;line-height:1.3}
 .demo{border:1px solid #c00;color:#c00;text-align:center;font-weight:700;padding:4px;margin-top:8px}`;
 
+const WAIT='AWAITING VERIFICATION · NOT A FINAL REPORT';
+/** Report heading: the saved one, or the workspace name with "LABORATORY" (printed in blue) as its last word. */
+export const headingOf=(heading,organization)=>{const h=(heading||'').trim()||organization.replace(/\s+(clinic|laboratory|lab)$/i,'')+' LABORATORY',m=h.match(/^(.*\s)(laboratory|lab)$/i);return m?[m[1],m[2]]:[h,''];};
 /** A4 report, one page per test or package. settings: the workspace's report header and signatures. */
 export function reportA4Html({order,patient,doctorName,organization,logo,settings,collectedOn,demo}){
  const s=settings||{},contact=[s.phone&&`Phone: ${s.phone}`,s.email&&`Email: ${s.email}`].filter(Boolean).join('     ');
  const sexAge=patient?`${esc(patient.ageText||'')} / ${esc(patient.sex||'')}`:'';
- const head=`<div class="head">${logo?`<img src="${esc(logo)}" alt="">`:''}<div><h1>${esc(organization)}</h1>${s.address?`<p>${esc(s.address)}</p>`:''}${contact?`<p>${esc(contact)}</p>`:''}</div></div>`;
+ const head=`<div class="head">${logo?`<img src="${esc(logo)}" alt="">`:''}<div><h1>${esc(headingOf(s.heading,organization)[0])}<span>${esc(headingOf(s.heading,organization)[1])}</span></h1>${s.address?`<p>${esc(s.address)}</p>`:''}${contact?`<p>${esc(contact)}</p>`:''}</div></div>`;
  const info=testIds=>`<div class="info">
 <div><b>Patient Name:</b> ${esc(order.patientName)}</div><div><b>Sample Collected At:</b> ${esc(s.collectedAt||organization)}</div>
 <div><b>Age / Sex:</b> ${sexAge}</div><div><b>Registered on:</b> ${esc(stamp(order.createdAt))}</div>
 <div><b>Patient ID:</b> ${esc(patient?.mrn||'')}</div><div><b>Collected on:</b> ${esc(stamp(collectedOn?.(testIds)))}</div>
 <div><b>Ref. By Dr.:</b> ${esc(doctorName||'')}</div><div><b>Reported on:</b> ${esc(stamp(order.verifiedAt||order.submittedAt))}</div></div>`;
  const signs=(s.signatures||[]).filter(x=>x.title||x.lines);
- const page=p=>`<section class="page">${head}${info(p.testIds)}${demo?'<div class="demo">DEMONSTRATION REPORT · FICTIONAL DATA · NOT FOR CLINICAL USE</div>':''}
+ const page=p=>`<section class="page">${head}${info(p.testIds)}${demo?'<div class="demo">DEMONSTRATION REPORT · FICTIONAL DATA · NOT FOR CLINICAL USE</div>':''}${order.status==='Verified'?'':`<div class="wait">${WAIT}</div>`}
 <h2>${esc(p.title)}</h2>
-<table><thead><tr><th style="width:38%">Investigation</th><th class="c">Result</th><th class="c">Reference Value</th><th class="c">Unit</th></tr></thead><tbody>
-${bySection(p.results).map(sec=>`${sec.name?`<tr class="sec"><td colspan="4">${esc(sec.name)}</td></tr>`:''}${sec.rows.map(r=>`<tr><td>${esc(r.parameter)}</td><td class="c res${r.flag==='High'||r.flag==='Low'?' abn':''}">${esc(r.value)} ${arrow(r.flag)}</td><td class="c">${lines(refOf(r))}</td><td class="c">${esc(r.unit||'')}</td></tr>`).join('')}`).join('')}
+<table><thead><tr><th style="width:38%">Investigation</th><th class="c" style="width:18%">Result</th><th>Reference Value</th><th class="c" style="width:14%">Unit</th></tr></thead><tbody>
+${bySection(p.results).map(sec=>`${sec.name?`<tr class="sec"><td colspan="4">${esc(sec.name)}</td></tr>`:''}${sec.rows.map(r=>`<tr><td>${esc(r.parameter)}</td><td class="c res${r.flag==='High'||r.flag==='Low'?' abn':''}">${esc(r.value)} ${arrow(r.flag)}</td><td>${lines(refOf(r))}</td><td class="c">${esc(r.unit||'')}</td></tr>`).join('')}`).join('')}
 </tbody></table>
-${order.reportNotes?`<div class="notes"><b>Notes:</b>${lines(order.reportNotes)}</div>`:''}
+<div class="notes"><b>Notes:</b>${order.reportNotes?lines(order.reportNotes):'______________________________________________________________'}</div>
 ${signs.length?`<div class="signs">${signs.map(x=>`<div class="sign"><hr><strong>${esc(x.title)}</strong>${x.lines?`<small>${lines(x.lines)}</small>`:''}</div>`).join('')}</div>`:''}
 </section>`;
  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(order.number)}</title><style>${A4_STYLE}</style></head><body>${reportPages(order).map(page).join('')}</body></html>`;
@@ -91,6 +94,7 @@ ${signs.length?`<div class="signs">${signs.map(x=>`<div class="sign"><hr><strong
 const slipRef=(r,sex)=>{const ref=refOf(r),m=ref.match(/^M:\s*(.+?)\s*\|\s*F:\s*(.+)$/i);return m&&sex==='Male'?m[1]:m&&sex==='Female'?m[2]:ref;};
 /** 80 mm thermal slip: patient lines, then every result as Parameter / Result / Unit / Ref / Flag. */
 export function reportSlipHtml({order,patient,doctorName,organization,sampleIds,demo}){
+ const sampleTypes=[...new Set(order.tests.map(x=>x.sample).filter(x=>x&&x!=='Not set'))].join(', ');
  const rows=reportPages(order).map(p=>`<tr><td colspan="5" class="title">${esc(p.title)}</td></tr>${bySection(p.results).map(sec=>`${sec.name?`<tr><td colspan="5" class="sec">${esc(sec.name)}</td></tr>`:''}${sec.rows.map(r=>`<tr><td>${esc(r.parameter)}</td><td class="b">${esc(r.value)}</td><td class="u">${esc(r.unit||'')}</td><td>${lines(slipRef(r,patient?.sex))}</td><td class="f">${arrow(r.flag)}</td></tr>`).join('')}`).join('')}`).join('');
  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(order.number)}</title><style>
 @page{size:80mm auto;margin:0}*{box-sizing:border-box}
@@ -107,13 +111,17 @@ table{width:100%;border-collapse:collapse}th{text-align:left;font-size:10px;bord
 <div class="kv">Gender: <span>${esc(patient?.sex||'')}</span></div>
 <div class="kv">Age: <span>${esc(patient?.ageText||'')}</span></div>
 <div class="kv">MR no.: <span>${esc(patient?.mrn||'')}</span></div>
+<div class="kv">Sample Type: <span>${esc(sampleTypes)}</span></div>
 ${sampleIds?.length?`<div class="kv">Sample ID: <span>${esc(sampleIds.join(', '))}</span></div>`:''}
 ${doctorName?`<div class="kv">Doctor: <span>${esc(doctorName)}</span></div>`:''}
 <div class="kv">Run Time: <span>${esc(stamp(order.verifiedAt||order.submittedAt))}</span></div>
+<div class="kv">Diagnosis:</div>
+${order.status==='Verified'?'':`<div class="small"><b>${WAIT}</b></div>`}
 ${demo?'<div class="small">DEMO · FICTIONAL DATA · NOT FOR CLINICAL USE</div>':''}
 <hr>
 <table><thead><tr><th>Parameter</th><th>Result</th><th>Unit</th><th>Ref. Range</th><th>Flag</th></tr></thead><tbody>${rows}</tbody></table>
 <hr>
+${order.reportNotes?`<div><b>Notes:</b> ${lines(order.reportNotes)}</div>`:''}
 <div class="small">${esc(order.number)}</div>
 </body></html>`;
 }

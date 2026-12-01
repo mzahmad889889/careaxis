@@ -53,6 +53,8 @@ export const ROUTE_RULES:[string,RegExp,Capability|null][]=[
  R('GET','accounting/summary','accounting.view'),
  // Report header and signatures: read by everyone who prints reports; changed by administrators (no PUT rule).
  R('GET','report-settings','orders.view'),
+ // The handler also requires entering results with creating orders, or reviewing results.
+ R('POST','lab-reports','orders.view'),
 ];
 /** The capability a request needs, undefined when no rule matches (then only administrators may proceed). */
 export function requiredCapability(method:string,path:string):Capability|null|undefined{

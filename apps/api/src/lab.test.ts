@@ -19,13 +19,13 @@ function start(builtInStarter:boolean){
 describe('starter test list and packages',()=>{
  beforeEach(async()=>{start(true);cookie=await loginAs('admin@lab.test');});
 
- it('loads the 26 tests, 3 report-template tests and 7 packages once, without prices; clinical values only in editable report templates',async()=>{
+ it('loads the 26 tests, 3 report-template tests and 8 packages once, without prices; clinical values only in editable report templates',async()=>{
   const [a,b]=await Promise.all([call('get','catalog'),call('get','lab-packages')]);
-  expect(a.body).toHaveLength(29);expect(b.body).toHaveLength(7);
+  expect(a.body).toHaveLength(29);expect(b.body).toHaveLength(8);
   expect(a.body.every((x:any)=>x.price===null&&x.sample==='Not set'&&x.tat==='Not set'&&x.active)).toBe(true);
   expect(JSON.stringify(a.body.map(({template,...x}:any)=>x))).not.toMatch(/low|high|range|unit/i);
   const lft=b.body.find((p:any)=>p.id==='lft');
-  expect(lft).toMatchObject({price:null,testIds:['bilirubin-total','bilirubin-direct','alt-sgpt','ast-sgot']});
+  expect(lft).toMatchObject({price:null,testIds:['bilirubin-total','alt-sgpt','ast-sgot']});
   expect((await call('get','catalog')).body).toHaveLength(29);
  });
 

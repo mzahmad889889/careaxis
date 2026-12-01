@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {limitsFor,numberOf,reportPages,reportA4Html,reportSlipHtml} from './labReport.js';
+import {headingOf,limitsFor,numberOf,reportPages,reportA4Html,reportSlipHtml} from './labReport.js';
 
 // Fictional order and patient used only for tests.
 describe('report reference limits',()=>{
@@ -34,5 +34,18 @@ describe('printed reports',()=>{
   expect(html.match(/class="page"/g)).toHaveLength(2);
   const slip=reportSlipHtml({order,patient:{mrn:'MR-1',sex:'Male',ageText:'30 years'},organization:'Example Lab',sampleIds:['SMP-EXAMPLE']});
   expect(slip).toContain('size:80mm');expect(slip).toContain('SMP-EXAMPLE');expect(slip).toContain('Ref. Range');
+ });
+ it('follows the report form: profile title and section, heading, notes line and the awaiting-verification mark',()=>{
+  const p={...order,reportNotes:'',packages:[{id:'rft',name:'RFT',reportTitle:'Renal Function Tests (RFTs)',reportSection:'RENAL FUNCTION TESTS (RFTs)'}]};
+  expect(reportPages(p)[0].title).toBe('Renal Function Tests (RFTs)');
+  expect(new Set(reportPages(p)[0].results.map(r=>r.section))).toEqual(new Set(['RENAL FUNCTION TESTS (RFTs)']));
+  expect(headingOf('','Example Care Clinic')).toEqual(['Example Care ','LABORATORY']);
+  expect(headingOf('My Own Centre','Example')).toEqual(['My Own Centre','']);
+  for(const make of [reportA4Html,reportSlipHtml]){
+   expect(make({order:{...p,status:'Review'},organization:'Example'})).toContain('AWAITING VERIFICATION');
+   expect(make({order:{...p,status:'Verified'},organization:'Example'})).not.toContain('AWAITING VERIFICATION');
+  }
+  expect(reportA4Html({order:p,organization:'<b>x</b>',settings:{heading:'<i>y</i> LABORATORY'}})).not.toMatch(/<b>x|<i>y/);
+  expect(reportA4Html({order:p,organization:'Example'})).toContain('Notes:</b>____');
  });
 });

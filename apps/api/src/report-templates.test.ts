@@ -63,7 +63,7 @@ describe('report templates',()=>{
 describe('report header settings',()=>{
  it('starts from defaults, is saved by administrators and read by the laboratory',async()=>{
   expect((await call('get','report-settings')).body).toMatchObject({address:'',saved:false,signatures:[{title:'Medical Lab Technician',lines:''},{title:'',lines:''}]});
-  const value={address:'Example Road, Example City',phone:'03000000000',email:'lab@example.test',collectedAt:'Example Laboratory',signatures:[{title:'Medical Lab Technician',lines:'DMLT'},{title:'Dr Example',lines:'MBBS\nPathologist'}]};
+  const value={heading:'Example LABORATORY',address:'Example Road, Example City',phone:'03000000000',email:'lab@example.test',collectedAt:'Example Laboratory',signatures:[{title:'Medical Lab Technician',lines:'DMLT'},{title:'Dr Example',lines:'MBBS\nPathologist'}]};
   expect((await call('put','report-settings',value)).body).toEqual(value);
   expect((await call('put','report-settings',{...value,extra:1})).status).toBe(400);
   await call('post','users',{name:'Example Lab',email:'lab.user@lab.test',role:'lab',password:PW});

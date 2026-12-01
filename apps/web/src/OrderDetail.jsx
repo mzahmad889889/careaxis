@@ -2,14 +2,13 @@ import React,{useState} from 'react';
 import {Icon,Dialog,Badge,date,money,stages,stageLabel,api,ageText,useCan} from './ui.jsx';
 import SampleSection from './SampleSection.jsx';
 import {printSlip} from './receipt.js';
-import {limitsFor,numberOf,printReportA4,printReportSlip} from './labReport.js';
+import {templateOf,templatePayload,TemplateFields,printOrderReport} from './labEntry.jsx';
 import {t,plural} from './i18n.js';
 
 // Rows come from the test's report template (the laboratory's own parameters, reference values and
 // units, editable under Manage tests). A test without a template starts with one empty row.
 const blankRow=testId=>({testId,parameter:'',type:'numeric',value:'',unit:'',low:'',high:''});
 const text=v=>v===null||v===undefined?'':String(v);
-const templateOf=(test,catalog)=>test.template||catalog.find(c=>c.id===test.id)?.template||null;
 // A returned order keeps its submitted results so they can be corrected rather than re-typed.
 const rowsFrom=(order,catalog)=>{
  const prev=order.status==='Processing'?order.results||[]:[],used=new Set();
@@ -22,17 +21,11 @@ const rowsFrom=(order,catalog)=>{
  return [...templated,...extra,...untemplated];
 };
 const limitOf=v=>v.trim()===''?null:Number(v);
-// A template row is numeric when a number is typed (flagged from its reference for the patient's sex), text otherwise.
 const toPayload=(r,sex)=>{
- if(r.templated){
-  const value=r.value.trim(),n=numberOf(value),base={testId:r.testId,section:r.section,parameter:r.parameter,reference:r.reference,unit:r.unit||null};
-  return n!==null?{...base,type:'numeric',value:n,...limitsFor(r.reference,sex)}:{...base,type:'text',value};
- }
+ if(r.templated)return templatePayload(r,sex);
  const base={testId:r.testId,parameter:r.parameter,type:r.type,unit:r.unit.trim()||null};
  return r.type==='text'?{...base,value:r.value}:{...base,value:Number(r.value),low:limitOf(r.low),high:limitOf(r.high)};
 };
-/** The workspace logo as a data URL for the printed report, or null when there is none. */
-const logoData=async()=>{try{const r=await fetch('/api/organization/logo',{credentials:'same-origin'});if(!r.ok)return null;const b=await r.blob();return await new Promise(ok=>{const f=new FileReader();f.onload=()=>ok(f.result);f.onerror=()=>ok(null);f.readAsDataURL(b);});}catch{return null;}};
 const hasLimit=v=>v!==null&&v!==undefined;
 const referenceText=r=>hasLimit(r.low)&&hasLimit(r.high)?`${r.low} – ${r.high}`:hasLimit(r.low)?`≥ ${r.low}`:hasLimit(r.high)?`≤ ${r.high}`:t('No reference limit provided');
 const isAbnormal=r=>r.flag==='Low'||r.flag==='High';
@@ -43,18 +36,7 @@ export default function OrderDetail({order,patient,doctors=[],catalog=[],demo,or
  const [reviewed,setReviewed]=useState(false),[returning,setReturning]=useState(false),[reason,setReason]=useState('');
  const [rows,setRows]=useState(()=>rowsFrom(order,catalog)),[notes,setNotes]=useState(order.reportNotes||''),[printing,setPrinting]=useState('');
  // Printed report: A4 page per test or package, or the 80 mm slip. Header and signatures come from Settings.
- const printReport=async kind=>{
-  setPrinting(kind);setError('');
-  try{
-   const [settings,samples]=await Promise.all([api('report-settings'),order.sampleTracking?api(`orders/${order.id}/samples`).catch(()=>[]):Promise.resolve([])]);
-   const collected=samples.filter(s=>s.status==='Collected'&&s.collectedAt);
-   const collectedOn=ids=>collected.filter(s=>ids.includes(s.testId)).map(s=>s.collectedAt).sort().pop()||order.history.find(h=>h.status==='Collected')?.at;
-   // Orders made before templates existed print with the template shown on screen (the catalog's).
-   const data={order:{...order,tests:order.tests.map(x=>({...x,template:templateOf(x,catalog)}))},patient:patient?{mrn:patient.mrn,sex:patient.sex,ageText:ageText(patient)}:null,doctorName:doctors.find(d=>d.id===patient?.doctorId)?.name,organization:organizationName,demo};
-   if(kind==='a4')printReportA4({...data,settings,collectedOn,logo:await logoData()});
-   else printReportSlip({...data,sampleIds:collected.map(s=>s.id)});
-  }catch(e){setError(e.message);}finally{setPrinting('');}
- };
+ const printReport=async kind=>{setPrinting(kind);setError('');try{await printOrderReport({kind,order,patient,doctors,catalog,organizationName,demo});}catch(e){setError(e.message);}finally{setPrinting('');}};
  const testName=id=>{const tx=order.tests.find(x=>x.id===id);return templateOf(tx,catalog)?.title||tx?.name;};
  // 80 mm slip: packages with their tests, then single tests. Payments are shown to roles that can see them.
  const printLabSlip=async()=>{
@@ -90,14 +72,7 @@ export default function OrderDetail({order,patient,doctors=[],catalog=[],demo,or
     {canEdit&&can('results.enter')&&<form onSubmit={requestSubmit}>
      {order.lastReturn&&<div className="notice" role="status"><strong>{t('Returned for correction')}</strong><p>{t('Reason:')} {order.lastReturn.reason}</p><p>{order.lastReturn.actor} · {date(order.lastReturn.at)}. {t('The previously submitted values are kept in the activity history.')}</p></div>}
      <div className="result-intro"><h3>{order.lastReturn?t('Correct and resubmit results'):t('Enter laboratory results')}</h3><p>{rows.some(r=>r.templated)?t('Rows, units and reference values come from each test\'s report template (Manage tests). Type each result; rows left empty are not printed. A number is flagged against the reference value for the patient\'s sex; words such as Negative are printed as typed.'):t('Record each parameter as a numeric or text (qualitative) result. Units and reference limits are optional: enter only limits your laboratory has defined, on one or both sides. Flags are calculated only from limits you enter. No clinical limits are prefilled.')}</p></div>
-     {order.tests.filter(tx=>rows.some(r=>r.templated&&r.testId===tx.id)).map(tx=><section key={tx.id} className="template-entry">
-      <h4>{testName(tx.id)}</h4>
-      <div className="tablewrap"><table className="table compact sale-lines"><thead><tr><th>{t('Investigation')}</th><th>{t('Result')}</th><th>{t('Unit')}</th><th>{t('Reference value')}</th></tr></thead>
-       <tbody>{rows.map((r,i)=>r.templated&&r.testId===tx.id?<React.Fragment key={i}>
-        {r.section&&!(rows[i-1]?.templated&&rows[i-1].testId===r.testId&&rows[i-1].section===r.section)&&<tr className="section-row"><th colSpan={4}>{r.section}</th></tr>}
-        <tr><td>{r.parameter}</td><td><input aria-label={t('Result for {name}',{name:r.parameter})} maxLength={200} value={r.value} onChange={e=>update(i,{value:e.target.value})}/></td><td>{r.unit||'—'}</td><td className="pre-line">{r.reference||'—'}</td></tr>
-       </React.Fragment>:null)}</tbody></table></div>
-     </section>)}
+     {order.tests.filter(tx=>rows.some(r=>r.templated&&r.testId===tx.id)).map(tx=><TemplateFields key={tx.id} title={testName(tx.id)} sex={patient?.sex} rows={rows.map((r,index)=>({...r,index})).filter(r=>r.templated&&r.testId===tx.id)} onValue={(index,value)=>update(index,{value})}/>)}
      {rows.map((r,i)=>r.templated?null:<fieldset className="result-entry" key={i}><legend>{t('Parameter {n}',{n:extraNo(i)})}</legend>
       <div className="result-fields">
        <label>{t('Investigation')}<select aria-label={t('Investigation {n}',{n:extraNo(i)})} value={r.testId} onChange={e=>update(i,{testId:e.target.value})}>{order.tests.map(tx=><option key={tx.id} value={tx.id}>{tx.name}</option>)}</select></label>
@@ -123,7 +98,7 @@ export default function OrderDetail({order,patient,doctors=[],catalog=[],demo,or
     {order.status==='Review'&&can('results.review')&&(returning
      ?<form className="review-confirm" onSubmit={e=>{e.preventDefault();if(reason.trim())mutate(()=>api('orders/'+order.id+'/return',{reason}),t('Results returned for correction.'),updated=>{setRows(rowsFrom(updated,catalog));setNotes(updated.reportNotes||'');});}}><h3>{t('Return results for correction')}</h3><p>{t('The order goes back to processing so the results can be corrected and resubmitted. The submitted values and your reason are kept in the activity history.')}</p><label>{t('Reason for correction (required)')}<input required autoFocus maxLength={500} value={reason} onChange={e=>{setReason(e.target.value);setDirty(true);}} placeholder={t('What needs to be corrected?')}/></label><div className="actions"><button type="button" className="secondary" disabled={busy} onClick={()=>{setReturning(false);setReason('');}}>{t('Cancel')}</button><button className="primary" disabled={busy||!reason.trim()}>{busy?t('Returning…'):t('Return to processing')}</button></div></form>
      :<div className="review-confirm"><h3>{t('Review before verification')}</h3><p>{t('Confirm patient identity, each result and any reference limits entered. Verification records who verified and locks this report. If anything needs changing, return the results for correction instead.')}</p><label className="check-label"><input type="checkbox" checked={reviewed} onChange={e=>setReviewed(e.target.checked)}/>{t('I have reviewed the patient and all entered results.')}</label><div className="actions"><button type="button" className="secondary" disabled={busy} onClick={()=>{setReturning(true);setReviewed(false);}}>{t('Return for correction')}</button><button type="button" className="primary" disabled={!reviewed||busy} onClick={()=>mutate(()=>api('orders/'+order.id+'/verify',{}),t('Report verified and locked.'))}><Icon name="shield" size={17}/>{busy?t('Verifying…'):t('Verify and lock report')}</button></div></div>)}
-    {order.status==='Verified'&&<div className="dialog-actions"><span className="verified-note"><Icon name="shield" size={17}/>{t('Verified · read-only')}</span><div className="actions print-actions"><button type="button" className="secondary" disabled={!!printing} onClick={()=>printReport('slip')}><Icon name="print" size={17}/>{printing==='slip'?t('Preparing…'):t('Print 80 mm slip')}</button><button type="button" className="primary" disabled={!!printing} onClick={()=>printReport('a4')}><Icon name="print" size={17}/>{printing==='a4'?t('Preparing…'):t('Print A4 report')}</button></div></div>}
+    {(order.status==='Verified'||(order.status==='Review'&&(can('results.enter')||can('results.review'))))&&<div className="dialog-actions"><span className="verified-note">{order.status==='Verified'?<><Icon name="shield" size={17}/>{t('Verified · read-only')}</>:t('Prints marked "Awaiting verification"')}</span><div className="actions print-actions"><button type="button" className="secondary" disabled={!!printing} onClick={()=>printReport('slip')}><Icon name="print" size={17}/>{printing==='slip'?t('Preparing…'):t('Print 80 mm slip')}</button><button type="button" className="primary" disabled={!!printing} onClick={()=>printReport('a4')}><Icon name="print" size={17}/>{printing==='a4'?t('Preparing…'):t('Print A4 report')}</button></div></div>}
    </>}
   </div>
  </Dialog>;

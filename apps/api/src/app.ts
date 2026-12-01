@@ -282,6 +282,6 @@ export function createApp(raw:Store=new MemoryStore(),config:Config={email:'',pa
   const updated=await store.update('orders',tenant,order.id,{status:req.body.status,history:[...order.history,{status:req.body.status,at:new Date().toISOString(),actor:currentActor()}]},order.status);
   if(!updated){res.status(409).json({error:'This order changed. Refresh before continuing.'});return;}res.json(updated);
  });
- registerResults(app,store,tenant,actorOf,notifier);
+ registerResults(app,store,tenant,actorOf,notifier,doctorPatientIds);
  app.use((error:any,_req:express.Request,res:express.Response,_next:express.NextFunction)=>{res.status(error.status||500).json({error:error.status?error.message:'An unexpected error occurred.'});});return app;
 }

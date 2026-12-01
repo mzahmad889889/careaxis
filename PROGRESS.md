@@ -155,6 +155,13 @@ Implemented as described in the README. Known limits:
 - Super admin sets a clinic to active, free trial (days editable, 1–366) or suspended. Suspended and expired clinics can sign in and view; the server refuses changes with 402 until dues are paid. Added at the merge: choosing Active never shortens time already paid, and a stopped workspace checks every minute and opens by itself once renewed.
 - The same merge brings in lab report templates and report settings. Their starter reference values are described in the code as transcribed from Central Care Clinic's report PDFs; they still need confirming by a qualified laboratory professional.
 
+## One-screen test report (1 December 2026)
+
+- `POST /api/lab-reports` saves a lab order with results entered; repeats of one request create one report; only reviewers can verify.
+- Templates compared with the laboratory's PDFs. LFT, RFT, Lipid Profile and new SBR package follow the forms unless the clinic edited them. The quantitative CRP reference had no source form and was removed unless edited.
+- Verification: 23 files, 156 tests passed; tsc clean; build passed. Browser (demo, local): CBC entered from Manage tests, verified and printed (captured); lab assistant Lipid Profile marked awaiting verification.
+- Known limits: skips barcoded sample tracking; not printed on real printers; signatures and heading are set per clinic.
+
 ## Remaining / roadmap
 
 - Rejection reporting, label-printer templates, configurable organization/report identity and analyzer integrations.

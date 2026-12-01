@@ -87,7 +87,7 @@ function ConfirmDeactivate({test,onClose,onSaved}){
  </Dialog>;
 }
 
-export default function CatalogAdmin({catalog,search,setSearch,onSaved}){
+export default function CatalogAdmin({catalog,search,setSearch,onSaved,onReport}){
  const [filter,setFilter]=useState('Active'),[editing,setEditing]=useState(null),[templating,setTemplating]=useState(null),[deactivating,setDeactivating]=useState(null),[busyId,setBusyId]=useState(''),[error,setError]=useState('');
  const query=search.trim().toLowerCase();
  const counts={Active:catalog.filter(tx=>tx.active).length,Inactive:catalog.filter(tx=>!tx.active).length,All:catalog.length};
@@ -109,10 +109,11 @@ export default function CatalogAdmin({catalog,search,setSearch,onSaved}){
   :<div className="catalog">{shown.map(tx=><article className="panel testcard" key={tx.id} style={tx.active?undefined:{opacity:.72}}>
    <div className="catalog-icon"><Icon name="lab"/></div>
    <span className="eyebrow">{tx.department} · <span className="mono">{tx.id}</span></span>
-   <h2>{tx.name}{!tx.active&&<span className="soft-chip" style={{marginLeft:10,verticalAlign:'middle'}}>{t('Inactive')}</span>}</h2>
+   <h2>{tx.active?<button type="button" className="link strong test-link" onClick={()=>onReport({testId:tx.id})}>{tx.name}</button>:tx.name}{!tx.active&&<span className="soft-chip" style={{marginLeft:10,verticalAlign:'middle'}}>{t('Inactive')}</span>}</h2>
    <p>{tx.sample==='Not set'?<span className="muted">{t('Sample type not set')}</span>:tx.sample}</p>
    <p className="muted" style={{fontSize:10,marginTop:6}}>{tx.updatedBy?t('Updated {date} by {user}',{date:date(tx.updatedAt),user:tx.updatedBy}):t('Updated {date}',{date:date(tx.updatedAt)})}</p>
    <div style={{display:'flex',gap:10,marginTop:16,flexWrap:'wrap'}}>
+    {tx.active&&<button type="button" className="secondary small" onClick={()=>onReport({testId:tx.id})}><Icon name="print" size={15}/>{t('Enter results')}</button>}
     <IconButton icon="edit" label={t('Edit {name}',{name:tx.name})} onClick={()=>setEditing(tx)}/>
     <IconButton icon="report" label={tx.template?t('Report template of {name}',{name:tx.name}):t('Add a report template to {name}',{name:tx.name})} onClick={()=>setTemplating(tx)}/>
     {tx.active?<IconButton icon="ban" tone="danger" label={t('Deactivate {name}',{name:tx.name})} onClick={()=>setDeactivating(tx)}/>:<IconButton icon="restore" tone="primary" label={t('Reactivate {name}',{name:tx.name})} disabled={busyId===tx.id} onClick={()=>reactivate(tx)}/>}
@@ -152,7 +153,7 @@ function PackageForm({pack,catalog,onClose,onSaved}){
  </Dialog>;
 }
 
-export function PackagesAdmin({packages,catalog,onSaved}){
+export function PackagesAdmin({packages,catalog,onSaved,onReport}){
  const [editing,setEditing]=useState(null),[busyId,setBusyId]=useState(''),[error,setError]=useState('');
  const nameOf=id=>catalog.find(x=>x.id===id)?.name||id;
  const saved=(p,message)=>{setEditing(null);setError('');onSaved(p,message);};
@@ -170,6 +171,7 @@ export function PackagesAdmin({packages,catalog,onSaved}){
    <h2>{p.name}{!p.active&&<span className="soft-chip" style={{marginLeft:10,verticalAlign:'middle'}}>{t('Inactive')}</span>}</h2>
    <ul className="package-tests">{p.testIds.map(id=><li key={id}>{nameOf(id)}</li>)}</ul>
    <div style={{display:'flex',gap:10,marginTop:16,flexWrap:'wrap'}}>
+    {p.active&&<button type="button" className="secondary small" onClick={()=>onReport({packageId:p.id})}><Icon name="print" size={15}/>{t('Enter results')}</button>}
     <IconButton icon="edit" label={t('Edit {name}',{name:p.name})} onClick={()=>setEditing(p)}/>
     {p.active?<IconButton icon="ban" tone="danger" label={t('Deactivate {name}',{name:p.name})} disabled={busyId===p.id} onClick={()=>toggle(p)}/>:<IconButton icon="restore" tone="primary" label={t('Reactivate {name}',{name:p.name})} disabled={busyId===p.id} onClick={()=>toggle(p)}/>}
    </div>
