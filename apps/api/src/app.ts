@@ -17,6 +17,7 @@ import { registerSuperAdmin } from './superadmin.js';
 import { registerLabPackages, orderSelection } from './lab-starter.js';
 import { registerVisits, createVisit } from './visits.js';
 import { registerCheckout } from './checkout.js';
+import { registerDental } from './dental.js';
 import { registerReportSettings } from './report-templates.js';
 function fail(message:string,status=400):never{throw Object.assign(new Error(message),{status});}
 const fail409=(message:string):never=>fail(message,409);
@@ -186,6 +187,7 @@ export function createApp(raw:Store=new MemoryStore(),config:Config={email:'',pa
  registerVisits(app,store,tenant,actorOf);
  registerSamples(app,store,tenant,actorOf);
  registerDoctors(app,store,tenant,actorOf);
+ registerDental(app,store,tenant,actorOf);
  const {makeSale}=registerPharmacy(app,store,tenant,actorOf,notifier);
  registerCheckout(app,store,tenant,actorOf,makeSale);
  registerAccounting(app,store,tenant,actorOf);

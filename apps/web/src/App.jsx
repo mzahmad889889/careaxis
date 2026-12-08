@@ -11,6 +11,7 @@ import UsersPage,{ChangePasswordDialog} from './UsersPage.jsx';
 import {RegisterPatientPage,PatientAnalytics} from './PatientPages.jsx';
 import PatientProfile from './PatientProfile.jsx';
 import LabReportPage from './LabReportPage.jsx';
+import DentalPage from './DentalPage.jsx';
 import SuggestionsPage from './SuggestionsPage.jsx';
 import NotificationBell from './NotificationBell.jsx';
 import SignupPage from './SignupPage.jsx';
@@ -27,6 +28,7 @@ const NAV=[
  {label:'Patients',icon:'users',items:[['patients','All patients','patients.view'],['patients/new','Register patient','patients.edit'],['patients/analytics','Patient analytics','patients.view'],['patients/suggestions','My suggestions','suggestions.create']]},
  {label:'Clinic',icon:'doctor',items:[['clinic/doctors','All doctors','doctors.view'],['clinic/doctors/new','Add doctor','doctors.manage']]},
  {label:'Laboratory',icon:'lab',items:[['lab/orders','Lab orders','orders.view'],['lab/report','Test report','results.enter|results.review'],['lab/new','New lab order','orders.create'],['lab/suggested','Suggested tests',['suggestions.view','orders.create']],['lab/reports','Reports','orders.view'],['lab/tests','Manage tests','catalog.manage'],['lab/packages','Test packages','catalog.manage']]},
+ {label:'Dental',icon:'tooth',items:[['dental/treatments','Treatments & prices','patients.view']]},
  {label:'Pharmacy',icon:'pill',items:[['pharmacy/stock','Medicine stock','medicines.view'],['pharmacy/sell','Sell medicines','sales.create'],['pharmacy/suggested','Suggested medicines',['suggestions.view','sales.create']],['pharmacy/sales','Sales history','sales.view'],['pharmacy/import','Import medicines','medicines.manage']]},
  {label:'Accounting',icon:'wallet',items:[['accounting/summary','Summary','accounting.view'],['accounting/payments','Payments','payments.view'],['accounting/expenses','Expenses','expenses.manage']]},
  {label:'Administration',icon:'shield',items:[['admin/users','Users','users.manage'],['admin/users/new','Add user','users.manage']]},
@@ -181,7 +183,7 @@ function Sidebar({route,go,organizationName,hasLogo,counts,lowStock,onSignOut,on
 
 export default function App(){
  const [me,setMe]=useState(null),[boot,setBoot]=useState(true),[demo,setDemo]=useState(false),[organizationName,setOrganizationName]=useState('CareAxis Laboratory');
- const [route,setRoute]=useState(readRoute),[patients,setPatients]=useState([]),[orders,setOrders]=useState([]),[catalog,setCatalog]=useState([]),[packages,setPackages]=useState([]),[slipFor,setSlipFor]=useState(null),[reportPreset,setReportPreset]=useState(null),[doctors,setDoctors]=useState([]),[medicines,setMedicines]=useState([]);
+ const [route,setRoute]=useState(readRoute),[patients,setPatients]=useState([]),[orders,setOrders]=useState([]),[catalog,setCatalog]=useState([]),[packages,setPackages]=useState([]),[treatments,setTreatments]=useState([]),[slipFor,setSlipFor]=useState(null),[reportPreset,setReportPreset]=useState(null),[doctors,setDoctors]=useState([]),[medicines,setMedicines]=useState([]);
  const [error,setError]=useState(''),[loading,setLoading]=useState(false),[orderForm,setOrderForm]=useState(null),[search,setSearch]=useState(''),[filter,setFilter]=useState('All'),[doctorFilter,setDoctorFilter]=useState(''),[showArchived,setShowArchived]=useState(false);
  const [detail,setDetail]=useState(null),[detailTab,setDetailTab]=useState(null),[assigning,setAssigning]=useState(null),[removing,setRemoving]=useState(null),[salePatient,setSalePatient]=useState(''),[changingPassword,setChangingPassword]=useState(false),[saleSuggestion,setSaleSuggestion]=useState(null),[lang,setLang]=useState(getLang()),[theme,setTheme]=useState(getTheme()),[suggestKey,setSuggestKey]=useState(0),[toast,setToast]=useState(''),[mobile,setMobile]=useState(false);
  const can=useCallback(cap=>!!me?.capabilities?.includes(cap),[me]);
@@ -195,7 +197,7 @@ export default function App(){
  const blocked=!!me?.organization?.blocked;
 
  useEffect(()=>{let alive=true;Promise.all([api('config').then(c=>{if(alive){setDemo(c.demo);setOrganizationName(typeof c.organizationName==='string'&&c.organizationName.trim()?c.organizationName:'CareAxis Laboratory');}}),api('me').then(u=>{if(alive)setMe(u);}).catch(e=>{if(e.status!==401)throw e;})]).catch(e=>{if(alive)setError(e.message);}).finally(()=>{if(alive)setBoot(false);});return()=>{alive=false;};},[]);
- const clear=()=>{setPatients([]);setOrders([]);setDoctors([]);setMedicines([]);setCatalog([]);setPackages([]);setSlipFor(null);setDetail(null);setOrderForm(null);setAssigning(null);setRemoving(null);};
+ const clear=()=>{setPatients([]);setOrders([]);setDoctors([]);setMedicines([]);setCatalog([]);setPackages([]);setTreatments([]);setSlipFor(null);setDetail(null);setOrderForm(null);setAssigning(null);setRemoving(null);};
  useEffect(()=>{const expired=()=>{setMe(null);clear();setError(SESSION_ENDED);};window.addEventListener('careaxis:session-expired',expired);return()=>window.removeEventListener('careaxis:session-expired',expired);},[]);
  useEffect(()=>{const fn=()=>{setRoute(readRoute());setSearch('');setFilter('All');setMobile(false);};window.addEventListener('hashchange',fn);return()=>window.removeEventListener('hashchange',fn);},[]);
  useEffect(()=>{if(!toast)return;const timer=setTimeout(()=>setToast(''),5000);return()=>clearTimeout(timer);},[toast]);
@@ -206,7 +208,7 @@ export default function App(){
   if(!me)return;
   setLoading(true);setError('');
   const load=(cap,path)=>me.capabilities.includes(cap)?api(path):Promise.resolve([]);
-  try{const [p,o,c,d,m,k]=await Promise.all([load('patients.view','patients'),load('orders.view','orders'),load('catalog.view','catalog'),load('doctors.view','doctors'),load('medicines.view','medicines'),load('catalog.view','lab-packages')]);setPatients(p);setOrders(o);setCatalog(c);setDoctors(d);setMedicines(m);setPackages(k);}
+  try{const [p,o,c,d,m,k,dt]=await Promise.all([load('patients.view','patients'),load('orders.view','orders'),load('catalog.view','catalog'),load('doctors.view','doctors'),load('medicines.view','medicines'),load('catalog.view','lab-packages'),load('patients.view','dental/treatments')]);setPatients(p);setOrders(o);setCatalog(c);setDoctors(d);setMedicines(m);setPackages(k);setTreatments(dt);}
   catch(e){if(e.status===401){setMe(null);clear();}setError(e.message);}
   finally{setLoading(false);}
  };
@@ -362,6 +364,7 @@ export default function App(){
       <OrderTable orders={filteredOrders} onOpen={openOrder} empty={orderEmpty(!!query||filter!=='All')}/>
      </section>
     </>}
+    {allowed&&route==='dental/treatments'&&<DentalPage treatments={treatments} onSell={can('sales.create')?()=>go('pharmacy/sell'):undefined} onSaved={(x,m)=>{setTreatments(l=>l.some(y=>y.id===x.id)?l.map(y=>y.id===x.id?x:y):[...l,x]);notify(m);}}/>}
     {allowed&&route==='lab/report'&&<LabReportPage key={reportPreset?.key||'report'} preset={reportPreset} patients={activePatients} doctors={doctors} catalog={catalog} packages={packages} organizationName={workspaceName} demo={demo} notify={notify} onSaved={o=>setOrders(list=>list.some(x=>x.id===o.id)?list:[...list,o])} onOpenOrder={openOrder}/>}
     {allowed&&route==='lab/tests'&&<>
      <PageHeader title={t('Manage tests')} description={t('Investigations, sample types, turnaround and prices for new lab orders.')}/>
@@ -382,7 +385,7 @@ export default function App(){
      </section>
     </>}
 
-    {allowed&&section==='pharmacy'&&route!=='pharmacy/suggested'&&<PharmacyPage doctors={doctors} organization={workspaceName} tab={blocked&&sub==='import'?'stock':sub} suggestion={saleSuggestion} onSuggestionDone={()=>{setSaleSuggestion(null);setSuggestKey(k=>k+1);}} onTab={tx=>go('pharmacy/'+tx)} presetPatient={salePatient} medicines={medicines} patients={activePatients} notify={notify} onReload={refresh} onMedicineSaved={(m,msg)=>{upsert(setMedicines)(m);notify(msg);}}/>}
+    {allowed&&section==='pharmacy'&&route!=='pharmacy/suggested'&&<PharmacyPage doctors={doctors} treatments={treatments} organization={workspaceName} tab={blocked&&sub==='import'?'stock':sub} suggestion={saleSuggestion} onSuggestionDone={()=>{setSaleSuggestion(null);setSuggestKey(k=>k+1);}} onTab={tx=>go('pharmacy/'+tx)} presetPatient={salePatient} medicines={medicines} patients={activePatients} notify={notify} onReload={refresh} onMedicineSaved={(m,msg)=>{upsert(setMedicines)(m);notify(msg);}}/>}
     {allowed&&section==='accounting'&&<AccountingPage tab={sub} onTab={tx=>go('accounting/'+tx)} notify={notify}/>}
     {allowed&&route==='settings'&&<SettingsPage me={me} onMeChanged={reloadMe} notify={notify}/>}
     {allowed&&section==='admin'&&<UsersPage key={route} ownerEmail={me.owner?me.email:''} notify={notify} onDoctorsChanged={reloadDoctors} startAdding={!blocked&&route==='admin/users/new'} onAddClosed={()=>go('admin/users',true)}/>}

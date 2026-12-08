@@ -39,11 +39,12 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:top}.n
 <tr><td>Patient</td><td class="num">${esc(c.patientName||'Walk-in')}</td></tr>
 </table>
 <hr>
-<table>${billRows}${(c.charges?.items||[]).map(x=>`<tr><td class="name">${esc(x.description)}</td><td class="num">${esc(rs(x.amount))}</td></tr>${x.discount?`<tr><td class="small">Discount${esc(offText(x.discountType,x.discount).replace(' −',' '))}</td><td class="num small">−${esc(rs(x.amount-x.lineTotal))}</td></tr>`:''}`).join('')}${c.sale?itemRows(c.sale.items):''}</table>
+<table>${billRows}${(c.dental?.items||[]).map(x=>`<tr><td colspan="2" class="name">${esc([x.name,x.option].filter(Boolean).join(' · '))}</td></tr><tr><td class="muted">${x.quantity} × ${esc(x.unitPrice===0?'Free':rs(x.unitPrice))}${x.originalPrice?` (was ${esc(rs(x.originalPrice))})`:''}${esc(offText(x.discountType,x.discount))}</td><td class="num">${esc(rs(x.lineTotal))}</td></tr>`).join('')}${(c.charges?.items||[]).map(x=>`<tr><td class="name">${esc(x.description)}</td><td class="num">${esc(rs(x.amount))}</td></tr>${x.discount?`<tr><td class="small">Discount${esc(offText(x.discountType,x.discount).replace(' −',' '))}</td><td class="num small">−${esc(rs(x.amount-x.lineTotal))}</td></tr>`:''}`).join('')}${c.sale?itemRows(c.sale.items):''}</table>
 <hr>
 <table>
 <tr class="total"><td>TOTAL</td><td class="num">${esc(rs(c.total))}</td></tr>
 ${c.received?`<tr><td>Paid (${esc(c.method)})</td><td class="num">${esc(rs(c.received))}</td></tr>`:''}
+${c.dental?.saving>0.004?`<tr><td>You saved</td><td class="num">${esc(rs(c.dental.saving))}</td></tr>`:''}
 ${due>0.004?`<tr><td>Balance due</td><td class="num">${esc(rs(due))}</td></tr>`:''}
 </table>
 <hr>

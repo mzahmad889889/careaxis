@@ -4,13 +4,14 @@ import type { Store, Data } from './store.js';
 import { can, currentUser } from './access.js';
 import { PAYMENT_METHODS } from './accounting.js';
 import { toPaisa, toRupees, afterDiscount, discountTypeOf, parseAmountOff } from './pharmacy.js';
+import { dentalLines, dentalDoctorOf } from './dental.js';
 import { createVisit } from './visits.js';
 
 // Counter checkout: a patient's unpaid doctor fee and lab bills, with optional medicines, paid together.
 // A bill discount (percent or rupees) is stored on the bill with who gave it; the bill keeps its
 // original total, and amounts due and income use total − discount.
 function fail(message:string,status=400):never{throw Object.assign(new Error(message),{status});}
-const KINDS={visit:'visits',order:'orders'} as const;
+const KINDS={visit:'visits',order:'orders',dental:'dentalBills'} as const;
 type BillType=keyof typeof KINDS;
 
 /** Total, discount, paid and due of a bill, in paisa. */
@@ -21,9 +22,10 @@ export function billPaisa(source:Data,type:string,payments:Data[]){
 }
 const describe=(type:BillType,b:Data)=>type==='visit'
  ?['Doctor fee',[b.doctorName,b.doctorSpecialty].filter(Boolean).join(' · ')]
+ :type==='dental'?['Dental treatment',(b.items||[]).map((x:Data)=>[x.name,x.option].filter(Boolean).join(' · ')+(x.quantity>1?` × ${x.quantity}`:'')).join(', ')]
  :['Lab tests',[...(b.packages||[]).map((p:Data)=>p.name),...(b.tests||[]).filter((x:Data)=>!x.packageId).map((x:Data)=>x.name)].join(', ')];
 /** The priced lines of a lab bill: each package (with the tests it includes) and each single test. */
-const linesOf=(type:BillType,b:Data)=>type==='visit'?[]:[
+const linesOf=(type:BillType,b:Data)=>type==='visit'?[]:type==='dental'?(b.items||[]).map((x:Data)=>({name:[x.name,x.option].filter(Boolean).join(' · ')+(x.quantity>1?` × ${x.quantity}`:''),price:x.lineTotal})):[
  ...(b.packages||[]).map((p:Data)=>({name:p.name,price:p.price,includes:(b.tests||[]).filter((x:Data)=>x.packageId===p.id).map((x:Data)=>x.name)})),
  ...(b.tests||[]).filter((x:Data)=>!x.packageId).map((x:Data)=>({name:x.name,price:x.price})),
 ];
@@ -41,7 +43,7 @@ export function registerCheckout(app:Express,store:Store,tenant:string,actorOf:(
   const payments=await store.list('payments',tenant),out:Data[]=[];
   const add=(type:BillType,list:Data[])=>{for(const b of list){if(b.patientId!==patientId||(type==='visit'&&b.status!=='Recorded'))continue;const a=billPaisa(b,type,payments);if(a.due<=0)continue;const [label,detail]=describe(type,b);out.push({sourceType:type,id:b.id,number:b.number,label,detail,lines:linesOf(type,b),createdAt:b.createdAt,total:toRupees(a.total),discount:toRupees(a.discount),paid:toRupees(a.paid),due:toRupees(a.due),source:b,amounts:a});}};
   const visits=await store.list('visits',tenant);
-  add('visit',visits);add('order',await store.list('orders',tenant));
+  add('visit',visits);add('order',await store.list('orders',tenant));add('dental',await store.list('dentalBills',tenant));
   out.sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt)));
   const offer=await feeOffer(patientId,visits);
   return offer?[offer,...out]:out;
@@ -63,11 +65,15 @@ export function registerCheckout(app:Express,store:Store,tenant:string,actorOf:(
 
  app.post('/api/checkout',async(req,res)=>{
   const b=req.body&&typeof req.body==='object'?req.body:{},actor=actorOf(),u=currentUser();
-  const unknown=Object.keys(b).filter(k=>!['patientId','items','suggestionId','bills','charges','amount','method'].includes(k));
+  const unknown=Object.keys(b).filter(k=>!['patientId','items','suggestionId','bills','charges','dental','amount','method'].includes(k));
   if(unknown.length)fail(`Unknown fields: ${unknown.join(', ')}.`);
-  const items=b.items??[],chosen=b.bills??[],extra=b.charges??[];
+  const items=b.items??[],chosen=b.bills??[],extra=b.charges??[],dentalIn=b.dental??[];
   if(!Array.isArray(items)||!Array.isArray(chosen)||chosen.length>20||!Array.isArray(extra)||extra.length>20)fail('Send medicines, up to 20 bills and up to 20 charges.');
-  if(!items.length&&!chosen.length&&!extra.length)fail('Add a medicine, a charge or choose a bill to pay.');
+  if(!items.length&&!chosen.length&&!extra.length&&!(Array.isArray(dentalIn)&&dentalIn.length))fail('Add a medicine, a charge or choose a bill to pay.');
+  // Dental treatments are only for a patient whose assigned doctor is in the Dentist category.
+  const dental=await dentalLines(store,tenant,dentalIn);
+  const dentalPatient=dental.length?await patientOf(b.patientId):null,dentist=dentalPatient?await dentalDoctorOf(store,tenant,dentalPatient):null;
+  if(dentalPatient&&(!dentist||dentalPatient.archived))fail('Dental treatments need a patient assigned to a dentist.');
   // Charges typed in at the counter (for example Nursing), each with an optional percent or rupee discount.
   const charges=extra.map((c:any)=>{
    if(!c||typeof c!=='object'||Object.keys(c).some(k=>!['description','amount','discountType','discount'].includes(k)))fail('Each charge has a description, an amount and an optional discount.');
@@ -107,11 +113,11 @@ export function registerCheckout(app:Express,store:Store,tenant:string,actorOf:(
    }
   }
   const chargePatient=(items.length||charges.length)&&b.patientId?await patientOf(b.patientId):null;
-  const billsDue=plan.reduce((s,p)=>s+p.duePaisa,0),chargesPaisa=charges.reduce((s:number,c:any)=>s+toPaisa(c.lineTotal),0);
+  const billsDue=plan.reduce((s,p)=>s+p.duePaisa,0),chargesPaisa=charges.reduce((s:number,c:any)=>s+toPaisa(c.lineTotal),0),dentalPaisa=dental.reduce((s:number,c:any)=>s+toPaisa(c.lineTotal),0);
 
   // 2. The sale (it checks stock and saves nothing if any line fails).
   const sale=items.length?await makeSale({items,patientId:b.patientId||null,suggestionId:b.suggestionId}):null;
-  const grand=billsDue+chargesPaisa+(sale?toPaisa(sale.total):0);
+  const grand=billsDue+chargesPaisa+dentalPaisa+(sale?toPaisa(sale.total):0);
   if(toPaisa(amount)>grand)fail(sale?`Sale ${sale.number} was recorded, but the amount received is more than the total. Record the payment from Accounting → Amounts due.`:'The amount received is more than the total.');
 
   // 3. Discounts, then the money received: bills first in the order shown, then the medicines.
@@ -127,6 +133,8 @@ export function registerCheckout(app:Express,store:Store,tenant:string,actorOf:(
   // Typed-in charges are saved as one bill of their own, so they show in Accounting like other bills.
   let chargeBill:Data|null=null;
   if(charges.length){const id=randomUUID();chargeBill=await store.add('charges',tenant,{id,number:'SVC-'+id.slice(0,8).toUpperCase(),patientId:chargePatient?.id??null,patientName:chargePatient?.name??null,items:charges,total:toRupees(chargesPaisa),checkoutId,createdAt:at,actor});}
+  let dentalBill:Data|null=null;
+  if(dental.length){const id=randomUUID();dentalBill=await store.add('dentalBills',tenant,{id,number:'DEN-'+id.slice(0,8).toUpperCase(),patientId:dentalPatient!.id,patientName:dentalPatient!.name,doctorId:dentist!.id,doctorName:dentist!.name,items:dental,total:toRupees(dentalPaisa),saving:dental.reduce((s:number,x:any)=>s+x.saving,0),checkoutId,createdAt:at,actor});}
   const bills:Data[]=[];
   for(const p of plan){
    if(p.discountPaisa!==null&&p.discountPaisa!==p.bill.amounts.discount){
@@ -143,8 +151,9 @@ export function registerCheckout(app:Express,store:Store,tenant:string,actorOf:(
   };
   for(const [i,bill] of bills.entries())bill.paidNow=toRupees(await pay(bill.sourceType,{...plan[i].bill.source},toPaisa(bill.due)));
   const chargesPaid=chargeBill?await pay('charge',chargeBill,chargesPaisa):0;
+  const dentalPaid=dentalBill?await pay('dental',dentalBill,dentalPaisa):0;
   const salePaid=sale?await pay('sale',sale,toPaisa(sale.total)):0;
-  res.status(201).json({id:checkoutId,number,createdAt:at,actor,patientName:chargePatient?.name??sale?.patientName??plan[0]?.bill.source.patientName??null,sale,bills,charges:chargeBill,chargesPaid:toRupees(chargesPaid),salePaid:toRupees(salePaid),
+  res.status(201).json({id:checkoutId,number,createdAt:at,actor,patientName:dentalPatient?.name??chargePatient?.name??sale?.patientName??plan[0]?.bill.source.patientName??null,sale,bills,charges:chargeBill,chargesPaid:toRupees(chargesPaid),dental:dentalBill,dentalPaid:toRupees(dentalPaid),salePaid:toRupees(salePaid),
    total:toRupees(grand),received:amount,method:amount>0?b.method:null,payments});
  });
 }

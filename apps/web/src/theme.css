@@ -879,3 +879,9 @@ textarea{width:100%;resize:vertical}
 .test-link{text-align:start;font-size:inherit}
 
 .stock-income{display:flex;flex-direction:column;gap:10px}
+
+/* Dental lines on the Sell screen */
+.dental-block select+select{margin-top:6px}
+.save-text{color:var(--success)}
+.dental-block td:first-child{min-width:210px}
+.dental-block td:first-child select{width:100%}

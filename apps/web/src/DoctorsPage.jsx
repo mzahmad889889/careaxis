@@ -1,6 +1,7 @@
 import React,{useState} from 'react';
 import {IconButton,api,Icon,Dialog,Empty,PageHeader,useCan,money} from './ui.jsx';
 import {t} from './i18n.js';
+import {SpecialtyField} from './doctorCategories.jsx';
 
 function DoctorForm({doctor,onClose,onSaved}){
  const editing=!!doctor,[busy,setBusy]=useState(false),[dirty,setDirty]=useState(false),[error,setError]=useState('');
@@ -16,7 +17,7 @@ function DoctorForm({doctor,onClose,onSaved}){
   <form className="form" onChange={()=>setDirty(true)} onSubmit={submit}>
    <label>{t('Full name')}<input name="name" defaultValue={doctor?.name} required minLength={2} maxLength={100} autoFocus autoComplete="off"/></label>
    <div className="form-row">
-    <label>{t('Specialty')} <span className="optional">{t('Optional')}</span><input name="specialty" defaultValue={doctor?.specialty} maxLength={60}/></label>
+    <SpecialtyField defaultValue={doctor?.specialty||''} onChange={()=>setDirty(true)}/>
     <label>{t('Phone')} <span className="optional">{t('Optional')}</span><input name="phone" type="tel" defaultValue={doctor?.phone} pattern="\+?[0-9]{10,15}"/></label>
    </div>
    <label>{t('Doctor fee per patient (Rs.)')} <span className="optional">{t('Optional')}</span><input name="fee" type="number" min={0} max={1000000} step={1} inputMode="numeric" defaultValue={doctor?.fee||''} placeholder="0"/><small className="hint">{t('Billed when a patient is registered with this doctor, and printed on the patient slip. Leave empty for no fee.')}</small></label>
@@ -40,11 +41,11 @@ export default function DoctorsPage({doctors,patients,onSaved,onViewPatients,add
   <PageHeader title={t('Doctors')} description={t('Doctors patients can be assigned to at registration.')}>{manage&&<button className="primary" onClick={()=>setEditing('new')}><Icon name="plus" size={16}/>{t('Add doctor')}</button>}</PageHeader>
   {error&&<div className="error" role="alert">{error}</div>}
   <section className="card">
-   <div className="toolbar"><div className="search"><Icon name="search" size={16}/><input aria-label={t('Search doctors')} placeholder={t('Search by name or specialty')} value={query} onChange={e=>setQuery(e.target.value)}/></div><span className="toolbar-note">{t('{n} active',{n:doctors.filter(d=>d.active).length})}</span></div>
+   <div className="toolbar"><div className="search"><Icon name="search" size={16}/><input aria-label={t('Search doctors')} placeholder={t('Search by name or category')} value={query} onChange={e=>setQuery(e.target.value)}/></div><span className="toolbar-note">{t('{n} active',{n:doctors.filter(d=>d.active).length})}</span></div>
    {!doctors.length?<Empty icon="doctor" title={t('No doctors yet')} detail={t('Add the doctors working at your clinic so patients can be assigned to them.')} action={manage?t('Add doctor'):undefined} onAction={()=>setEditing('new')}/>
-   :<div className="tablewrap"><table className="table"><thead><tr><th>{t('Doctor')}</th><th>{t('Specialty')}</th><th>{t('Phone')}</th>{showFee&&<th className="num">{t('Fee')}</th>}<th className="num">{t('Patients')}</th><th>{t('Status')}</th><th><span className="sr-only">{t('Actions')}</span></th></tr></thead>
+   :<div className="tablewrap"><table className="table"><thead><tr><th>{t('Doctor')}</th><th>{t('Category')}</th><th>{t('Phone')}</th>{showFee&&<th className="num">{t('Fee')}</th>}<th className="num">{t('Patients')}</th><th>{t('Status')}</th><th><span className="sr-only">{t('Actions')}</span></th></tr></thead>
     <tbody>{shown.map(d=><tr key={d.id} className={d.active?'':'inactive'}>
-     <td><strong>{d.name}</strong></td><td>{d.specialty||<span className="muted">—</span>}</td><td>{d.phone||<span className="muted">—</span>}</td>{showFee&&<td className="num">{d.fee>0?money(d.fee):<span className="muted">—</span>}</td>}
+     <td><strong>{d.name}</strong></td><td>{d.specialty?t(d.specialty):<span className="muted">—</span>}</td><td>{d.phone||<span className="muted">—</span>}</td>{showFee&&<td className="num">{d.fee>0?money(d.fee):<span className="muted">—</span>}</td>}
      <td className="num"><button className="link" onClick={()=>onViewPatients(d.id)} aria-label={t('View patients of {name}',{name:d.name})}>{count(d.id)}</button></td>
      <td><span className={'badge '+(d.active?'badge-success':'badge-neutral')}>{d.active?t('Active'):t('Inactive')}</span></td>
      <td className="row-actions"><IconButton icon="users" label={t('View patients of {name}',{name:d.name})} onClick={()=>onViewPatients(d.id)}/>{manage&&<><IconButton icon="edit" label={t('Edit {name}',{name:d.name})} onClick={()=>setEditing(d)}/>{d.active?<IconButton icon="ban" tone="danger" label={t('Deactivate {name}',{name:d.name})} disabled={busyId===d.id} onClick={()=>toggle(d)}/>:<IconButton icon="restore" tone="primary" label={t('Reactivate {name}',{name:d.name})} disabled={busyId===d.id} onClick={()=>toggle(d)}/>}</>}</td>

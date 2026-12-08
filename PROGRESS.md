@@ -166,6 +166,13 @@ Implemented as described in the README. Known limits:
 
 - Accounting opens on Custom (month start to today) and shows stock sold in the range, stock in hand at sell and retail price (active, unexpired, before discounts), and the profit in that stock (sell − retail). Cards for the medicines sold in the range show retail price (treated as the purchase price), sell price after discounts, and profit (sell − retail).
 
+## Doctor categories and dental billing (8 December 2026)
+
+- Doctor specialty is chosen from a category list (or typed under Other); a category naming dentistry makes the doctor's patients dental patients.
+- Dental treatments (`/api/dental/treatments`, 19 from the clinic price list: promo price charged, earlier price kept for the saving; Surgical Extraction priced 7,000–12,000 by staff; Bridge by crown type per unit). Checkout takes `dental` lines only for a dentist's patient and saves one DEN- bill per receipt; accounting income `dental`, amounts due and bill discounts work like other bills.
+- Verification: 24 files, 162 tests passed; tsc clean; build passed. Browser (demo): dentist added from the form, dental patient billed Scaling, Surgical Extraction at 9,000 and 3 Zirconia bridge units with 10% off = Rs. 57,900; receipt showed Rs. 21,600 saved; Accounting showed dental income.
+- Known limits: offers such as 10% off bridges of 3+ units and instalments are given by hand (discount, part payment); no tooth chart or treatment notes.
+
 ## Remaining / roadmap
 
 - Rejection reporting, label-printer templates, configurable organization/report identity and analyzer integrations.

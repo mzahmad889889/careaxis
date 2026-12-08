@@ -53,6 +53,8 @@ export const ROUTE_RULES:[string,RegExp,Capability|null][]=[
  R('GET','accounting/summary','accounting.view'),
  // Report header and signatures: read by everyone who prints reports; changed by administrators (no PUT rule).
  R('GET','report-settings','orders.view'),
+ // Dental treatments: everyone who sees patients can see the price list; only administrators change it (no rule).
+ R('GET','dental/treatments','patients.view'),
  // The handler also requires entering results with creating orders, or reviewing results.
  R('POST','lab-reports','orders.view'),
 ];

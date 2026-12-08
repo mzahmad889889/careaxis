@@ -25,7 +25,7 @@ const validDate=(v:unknown,label:string)=>{
 };
 
 export function registerAccounting(app:Express,store:Store,tenant:string,actorOf:()=>string){
- const sources=async()=>({orders:await store.list('orders',tenant),sales:await store.list('pharmacySales',tenant),visits:(await store.list('visits',tenant)).filter(v=>v.status==='Recorded'),charges:await store.list('charges',tenant)});
+ const sources=async()=>({orders:await store.list('orders',tenant),sales:await store.list('pharmacySales',tenant),visits:(await store.list('visits',tenant)).filter(v=>v.status==='Recorded'),charges:await store.list('charges',tenant),dental:await store.list('dentalBills',tenant)});
  const payments=async()=>store.list('payments',tenant);
  // A bill discount (doctor fee or lab bill) lowers what is billed and due; the original total is kept.
  const net=(s:Data)=>toPaisa(s.total)-toPaisa(s.discount||0);
@@ -37,10 +37,10 @@ export function registerAccounting(app:Express,store:Store,tenant:string,actorOf
  // for the same bill could together exceed it; void one if that happens.
  app.post('/api/payments',async(req,res)=>{const actor=actorOf();
   const b=req.body||{};
-  const sourceType=choice(b.sourceType,['order','sale','visit','charge'],'bill type');
+  const sourceType=choice(b.sourceType,['order','sale','visit','charge','dental'],'bill type');
   const amount=amountOf(b.amount),method=choice(b.method,PAYMENT_METHODS,'payment method'),memo=note(b.note,'Note',0,200);
-  const {orders,sales,visits,charges}=await sources();
-  const source=(sourceType==='order'?orders:sourceType==='visit'?visits:sourceType==='charge'?charges:sales).find(s=>s.id===b.sourceId);
+  const {orders,sales,visits,charges,dental}=await sources();
+  const source=(sourceType==='order'?orders:sourceType==='visit'?visits:sourceType==='charge'?charges:sourceType==='dental'?dental:sales).find(s=>s.id===b.sourceId);
   if(!source)fail('Bill not found.',404);
   const due=net(source)-paidPaisa(await payments(),sourceType,source.id);
   if(toPaisa(amount)>due)fail(due>0?`Amount is more than the ${toRupees(due).toLocaleString('en-US')} still due.`:'This bill is already fully paid.');
@@ -75,19 +75,20 @@ export function registerAccounting(app:Express,store:Store,tenant:string,actorOf
   const localDay=(iso:string)=>new Date(Date.parse(iso)-tzOffset*60_000).toISOString().slice(0,10);
   const inRange=(day:string)=>day>=from&&day<=to;
 
-  const {orders,sales,visits,charges}=await sources(),pays=await payments(),expenses=await store.list('expenses',tenant);
+  const {orders,sales,visits,charges,dental}=await sources(),pays=await payments(),expenses=await store.list('expenses',tenant);
   const daily=new Map<string,{income:number;received:number;expenses:number}>();
   const bump=(day:string,field:'income'|'received'|'expenses',paisa:number)=>{const d=daily.get(day)||{income:0,received:0,expenses:0};d[field]+=paisa;daily.set(day,d);};
-  let lab=0,pharmacy=0,doctor=0,services=0,received=0,spent=0;const byMethod:Record<string,number>={},byCategory:Record<string,number>={};
+  let lab=0,pharmacy=0,doctor=0,services=0,dentalIncome=0,received=0,spent=0;const byMethod:Record<string,number>={},byCategory:Record<string,number>={};
   for(const o of orders){const day=localDay(o.createdAt);if(inRange(day)){lab+=net(o);bump(day,'income',net(o));}}
   for(const s of sales){const day=localDay(s.createdAt);if(inRange(day)){pharmacy+=toPaisa(s.total);bump(day,'income',toPaisa(s.total));}}
   for(const v of visits){const day=localDay(v.createdAt);if(inRange(day)){doctor+=net(v);bump(day,'income',net(v));}}
+  for(const d of dental){const day=localDay(d.createdAt);if(inRange(day)){dentalIncome+=net(d);bump(day,'income',net(d));}}
   for(const c of charges){const day=localDay(c.createdAt);if(inRange(day)){services+=net(c);bump(day,'income',net(c));}}
   for(const p of pays){const day=localDay(p.at);if(p.status==='Recorded'&&inRange(day)){received+=toPaisa(p.amount);byMethod[p.method]=(byMethod[p.method]||0)+toPaisa(p.amount);bump(day,'received',toPaisa(p.amount));}}
   for(const e of expenses){if(e.status==='Recorded'&&inRange(e.date)){spent+=toPaisa(e.amount);byCategory[e.category]=(byCategory[e.category]||0)+toPaisa(e.amount);bump(e.date,'expenses',toPaisa(e.amount));}}
 
   // Amounts due are shown for all time, not only the selected range.
-  const dueItems=[...orders.map(o=>({sourceType:'order',source:o})),...sales.map(s=>({sourceType:'sale',source:s})),...visits.map(v=>({sourceType:'visit',source:v})),...charges.map(c=>({sourceType:'charge',source:c}))]
+  const dueItems=[...orders.map(o=>({sourceType:'order',source:o})),...sales.map(s=>({sourceType:'sale',source:s})),...visits.map(v=>({sourceType:'visit',source:v})),...charges.map(c=>({sourceType:'charge',source:c})),...dental.map(d=>({sourceType:'dental',source:d}))]
    .map(({sourceType,source})=>({sourceType,id:source.id,number:source.number,patientName:source.patientName??null,createdAt:source.createdAt,total:net(source),due:net(source)-paidPaisa(pays,sourceType,source.id)}))
    .filter(x=>x.due>0).sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt)));
   const rupees=(m:Record<string,number>)=>Object.fromEntries(Object.entries(m).map(([k,v])=>[k,toRupees(v)]));
@@ -107,7 +108,7 @@ export function registerAccounting(app:Express,store:Store,tenant:string,actorOf
    from,to,
    medicineSales:{retail:toRupees(soldRetail),sell:toRupees(pharmacy),profit:toRupees(pharmacy-soldRetail)},
    stock:{sold:toRupees(pharmacy),soldUnits,sellValue:toRupees(sell),retailValue:toRupees(retail),profit:toRupees(sell-retail),units,medicines,expired},
-   income:{lab:toRupees(lab),pharmacy:toRupees(pharmacy),doctor:toRupees(doctor),services:toRupees(services),total:toRupees(lab+pharmacy+doctor+services)},
+   income:{lab:toRupees(lab),pharmacy:toRupees(pharmacy),doctor:toRupees(doctor),services:toRupees(services),dental:toRupees(dentalIncome),total:toRupees(lab+pharmacy+doctor+services+dentalIncome)},
    received:{total:toRupees(received),byMethod:rupees(byMethod)},
    expenses:{total:toRupees(spent),byCategory:rupees(byCategory)},
    net:toRupees(received-spent),

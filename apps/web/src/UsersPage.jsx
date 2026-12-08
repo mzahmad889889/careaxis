@@ -1,6 +1,7 @@
 import React,{useEffect,useState} from 'react';
 import {IconButton,api,Icon,Dialog,Empty,PageHeader,date} from './ui.jsx';
 import {t} from './i18n.js';
+import {SpecialtyField} from './doctorCategories.jsx';
 
 export const ROLE_OPTIONS=[['reception','Receptionist','Registers patients, creates lab orders, collects samples and takes payments.'],['lab','Lab assistant','Lab worklist: sample collection and rejection, entering results.'],['doctor','Doctor','Sees only assigned patients, their orders and reports; reviews and verifies results.'],['pharmacy','Pharmacist','Medicine stock, imports and sales.'],['accounts','Accountant','Accounting summary, payments and expenses.'],['admin','Administrator','Full access, including users, tests and prices.']];
 const roleLabel=r=>t(ROLE_OPTIONS.find(([k])=>k===r)?.[1]||r);
@@ -37,7 +38,7 @@ function UserForm({user,onClose,onSaved}){
    </fieldset>
    <div className="form-row">
     <label>{t('Phone')} <span className="optional">{t('Optional')}</span><input type="tel" maxLength={15} pattern="\+?[0-9]{10,15}" value={f.phone} onChange={e=>set('phone',e.target.value)}/></label>
-    {!editing&&f.role==='doctor'&&<label>{t('Specialty')} <span className="optional">{t('Optional')}</span><input maxLength={60} value={f.specialty} onChange={e=>set('specialty',e.target.value)}/></label>}
+    {!editing&&f.role==='doctor'&&<SpecialtyField name="doctor-specialty" value={f.specialty} onChange={v=>set('specialty',v)}/>}
    </div>
    {f.role==='doctor'&&!user?.doctorId&&<p className="hint">{t('A doctor record is created too, so this doctor appears under Clinic → All doctors and patients can be assigned to them.')}</p>}
    {!editing&&<PasswordFields value={password} onChange={v=>{setDirty(true);setPassword(v);}} confirm={confirm} onConfirm={setConfirm}/>}
