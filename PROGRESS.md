@@ -177,7 +177,13 @@ Implemented as described in the README. Known limits:
 
 - `/api/patients/:id/dental` (view), `PUT .../dental/teeth/:tooth` and `POST .../dental/notes` (patient's dentist or administrator; patient must be assigned to a dentist and not archived). FDI numbers validated; chart saved with a revision guard and a change history; notes are append-only. Checkout dental lines accept optional teeth.
 - Verification: 25 files, 166 tests passed; tsc clean; build passed. Browser (demo): tooth 36 set to Decayed with a note, 46 to Missing, note added for 46, billed filling on 36 shown in the history; Sell screen refused tooth 19 and printed Teeth 26 on the receipt.
-- Known limits: whole-tooth status only (no surfaces); a wrong note is corrected by adding a new note.
+- Tooth surfaces (added the same day): M, O, D, B, L per tooth with Decayed, Filled or Fractured, drawn in the chart with mesial toward the midline; surface changes are kept in the history.
+- Known limits: a wrong note is corrected by adding a new note.
+
+## Overview charts (8 December 2026)
+
+- `GET /api/dashboard?tzOffset` returns only the sections the role may see (patients.view, orders.view, accounting.view, sales.view; doctors scoped to their patients). Charts are plain SVG (no library), drawn at their on-screen width, with crosshair or per-bar tooltips, keyboard focus, legends, direct labels and hidden tables. Series colours were checked with the data-visualisation validator on both themes (CVD and normal-vision separation pass; orange is under 3:1 on white, so values are labelled and tabled).
+- Verification: 26 files, 169 tests passed (2 new); tsc clean; build passed. Browser (demo): all five charts in dark and light mode, phone width without sideways scroll, tooltips and whole-number axes checked.
 
 ## Remaining / roadmap
 

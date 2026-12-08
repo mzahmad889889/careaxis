@@ -5,6 +5,16 @@ import {t} from './i18n.js';
 // FDI tooth chart, drawn as the dentist faces the patient: patient's right on the left.
 const ADULT=[[18,17,16,15,14,13,12,11],[21,22,23,24,25,26,27,28],[48,47,46,45,44,43,42,41],[31,32,33,34,35,36,37,38]];
 const CHILD=[[55,54,53,52,51],[61,62,63,64,65],[85,84,83,82,81],[71,72,73,74,75]];
+// Surfaces drawn the way the chart faces: buccal toward the outside of each jaw, mesial toward the midline.
+const POLYS={top:'0,0 24,0 16,8 8,8',bottom:'0,24 24,24 16,16 8,16',left:'0,0 8,8 8,16 0,24',right:'24,0 16,8 16,16 24,24',center:'8,8 16,8 16,16 8,16'};
+const layout=n=>{const q=Math.floor(Number(n)/10),upper=[1,2,5,6].includes(q),patientRight=[1,4,5,8].includes(q);return {top:upper?'B':'L',bottom:upper?'L':'B',left:patientRight?'D':'M',right:patientRight?'M':'D',center:'O'};};
+/** Surface names for a tooth: front teeth have incisal and labial surfaces, upper teeth a palatal one. */
+export const surfaceName=(n,s)=>{const front=Number(n)%10<=3,upper=[1,2,5,6].includes(Math.floor(Number(n)/10));return {M:'Mesial',D:'Distal',O:front?'Incisal':'Occlusal',B:front?'Labial':'Buccal',L:upper?'Palatal':'Lingual'}[s];};
+const surfClass=c=>c?'surf-'+c.toLowerCase():'';
+function Surfaces({n,surfaces,size=20,onPick,label}){
+ const map=layout(n);
+ return <svg viewBox="0 0 24 24" width={size} height={size} className="tooth-surfaces" role={onPick?'group':undefined} aria-label={label} aria-hidden={onPick?undefined:'true'}>{Object.entries(POLYS).map(([pos,pts])=>{const s=map[pos];return <polygon key={pos} points={pts} className={surfClass(surfaces?.[s])} onClick={onPick?()=>onPick(s):undefined}>{onPick&&<title>{t(surfaceName(n,s))}</title>}</polygon>;})}</svg>;
+}
 const statusClass=s=>'tooth-'+String(s||'Healthy').toLowerCase().replace(/[^a-z]+/g,'-');
 /** "36, 37" or "36 37" → ['36','37']; null when anything is not an FDI tooth number. */
 export function teethFrom(text){
@@ -14,17 +24,18 @@ export function teethFrom(text){
 
 export default function DentalChart({patient,notify}){
  const [data,setData]=useState(null),[error,setError]=useState(''),[set,setSet]=useState('adult'),[tooth,setTooth]=useState(''),[key,setKey]=useState(0);
- const [status,setStatus]=useState('Healthy'),[toothNote,setToothNote]=useState(''),[busy,setBusy]=useState(false);
+ const [status,setStatus]=useState('Healthy'),[surfaces,setSurfaces]=useState({}),[toothNote,setToothNote]=useState(''),[busy,setBusy]=useState(false);
  const [note,setNote]=useState({treatment:'',teeth:'',note:''});
  useEffect(()=>{let alive=true;api(`patients/${patient.id}/dental`).then(d=>{if(alive)setData(d);}).catch(e=>{if(alive)setError(e.message);});return()=>{alive=false;};},[patient.id,key]);
  if(error)return <div className="error" role="alert">{error}</div>;
  if(!data)return <p className="muted" role="status">{t('Loading…')}</p>;
- const pick=n=>{const s=String(n),cur=data.teeth[s];setTooth(s);setStatus(cur?.status||'Healthy');setToothNote(cur?.note||'');};
- const saveTooth=async e=>{e.preventDefault();setBusy(true);setError('');try{const r=await api(`patients/${patient.id}/dental/teeth/${tooth}`,{status,note:toothNote},'PUT');setData(d=>({...d,teeth:r.teeth}));setKey(k=>k+1);notify(t('Tooth {n} saved.',{n:tooth}));}catch(err){setError(err.message);}finally{setBusy(false);}};
+ const pick=n=>{const s=String(n),cur=data.teeth[s];setTooth(s);setStatus(cur?.status||'Healthy');setSurfaces(cur?.surfaces||{});setToothNote(cur?.note||'');};
+ const saveTooth=async e=>{e.preventDefault();setBusy(true);setError('');try{const r=await api(`patients/${patient.id}/dental/teeth/${tooth}`,{status,surfaces,note:toothNote},'PUT');setData(d=>({...d,teeth:r.teeth}));setKey(k=>k+1);notify(t('Tooth {n} saved.',{n:tooth}));}catch(err){setError(err.message);}finally{setBusy(false);}};
  const teethList=teethFrom(note.teeth);
  const saveNote=async e=>{e.preventDefault();if(!teethList){setError(t('Teeth must be FDI numbers such as 36, 37.'));return;}setBusy(true);setError('');try{await api(`patients/${patient.id}/dental/notes`,{treatment:note.treatment,teeth:teethList,note:note.note});setNote({treatment:'',teeth:'',note:''});setKey(k=>k+1);notify(t('Treatment note saved.'));}catch(err){setError(err.message);}finally{setBusy(false);}};
  const rows=set==='adult'?ADULT:CHILD;
- const Tooth=({n})=>{const s=data.teeth[String(n)];return <button type="button" className={'tooth '+statusClass(s?.status)+(tooth===String(n)?' selected':'')} aria-pressed={tooth===String(n)} aria-label={t('Tooth {n}: {status}',{n,status:t(s?.status||'Healthy')})} title={s?.note||''} onClick={()=>pick(n)}><span>{n}</span></button>;};
+ const Tooth=({n})=>{const s=data.teeth[String(n)];return <button type="button" className={'tooth '+statusClass(s?.status)+(tooth===String(n)?' selected':'')} aria-pressed={tooth===String(n)} aria-label={t('Tooth {n}: {status}',{n,status:t(s?.status||'Healthy')})+(s?.surfaces&&Object.keys(s.surfaces).length?' · '+Object.entries(s.surfaces).map(([k,v])=>t(surfaceName(n,k))+' '+t(v)).join(', '):'')} title={s?.note||''} onClick={()=>pick(n)}><span>{n}</span><Surfaces n={n} surfaces={s?.surfaces}/></button>;};
+ const cycle=s=>{if(!data.canEdit)return;const order=['',...data.surfaceConditions],next=order[(order.indexOf(surfaces[s]||'')+1)%order.length];setSurfaces(v=>{const o={...v};if(next)o[s]=next;else delete o[s];return o;});};
  const used=[...new Set(Object.values(data.teeth).map(x=>x.status))];
  return <div className="dental-record">
   {!data.dentist&&<p className="callout">{t('This patient is not assigned to a dentist. Assign a dentist to record the tooth chart and notes.')}</p>}
@@ -34,11 +45,14 @@ export default function DentalChart({patient,notify}){
     <div className="jaw"><span className="side">{t('Right')}</span><div className="quad">{rows[0].map(n=><Tooth key={n} n={n}/>)}</div><div className="quad">{rows[1].map(n=><Tooth key={n} n={n}/>)}</div><span className="side">{t('Left')}</span></div>
     <div className="jaw lower"><span className="side"/><div className="quad">{rows[2].map(n=><Tooth key={n} n={n}/>)}</div><div className="quad">{rows[3].map(n=><Tooth key={n} n={n}/>)}</div><span className="side"/></div>
    </div>
-   {used.length>0&&<div className="tooth-legend">{used.map(s=><span key={s}><i className={'tooth '+statusClass(s)}/>{t(s)}</span>)}</div>}
+   {(used.length>0||Object.values(data.teeth).some(x=>x.surfaces))&&<div className="tooth-legend">{used.map(s=><span key={s}><i className={'tooth '+statusClass(s)}/>{t(s)}</span>)}{data.surfaceConditions.map(c=><span key={c}><i className={'surf-key '+surfClass(c)}/>{t('Surface: {c}',{c:t(c)})}</span>)}</div>}
    {tooth&&<form className="form tooth-form" onSubmit={saveTooth}>
     <h3>{t('Tooth {n}',{n:tooth})}</h3>
     <div className="form-row"><label>{t('Status')}<select value={status} disabled={!data.canEdit} onChange={e=>setStatus(e.target.value)}>{data.statuses.map(s=><option key={s} value={s}>{t(s)}</option>)}</select></label>
      <label>{t('Note')} <span className="optional">{t('Optional')}</span><input maxLength={200} disabled={!data.canEdit} value={toothNote} onChange={e=>setToothNote(e.target.value)}/></label></div>
+    <div className="surface-editor"><Surfaces n={tooth} surfaces={surfaces} size={112} onPick={data.canEdit?cycle:undefined} label={t('Surfaces of tooth {n}',{n:tooth})}/>
+     <div className="surface-list">{['M','O','D','B','L'].map(s=><label key={s}>{t(surfaceName(tooth,s))}<select value={surfaces[s]||''} disabled={!data.canEdit} onChange={e=>{const v=e.target.value;setSurfaces(o=>{const x={...o};if(v)x[s]=v;else delete x[s];return x;});}}><option value="">{t('Healthy')}</option>{data.surfaceConditions.map(c=><option key={c} value={c}>{t(c)}</option>)}</select></label>)}</div></div>
+    {data.canEdit&&<p className="hint">{t('Click a surface to change it: healthy, decayed, filled, fractured.')}</p>}
     {data.teeth[tooth]?.at&&<p className="hint">{t('Last changed {date} by {user}',{date:date(data.teeth[tooth].at),user:data.teeth[tooth].by})}</p>}
     {data.canEdit&&<div className="form-actions start"><button className="primary" disabled={busy}>{busy?t('Saving…'):t('Save tooth')}</button><button type="button" className="secondary" onClick={()=>setNote(n=>({...n,teeth:n.teeth?n.teeth+', '+tooth:tooth}))}>{t('Add to note')}</button></div>}
    </form>}

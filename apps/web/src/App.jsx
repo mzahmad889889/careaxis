@@ -12,6 +12,7 @@ import {RegisterPatientPage,PatientAnalytics} from './PatientPages.jsx';
 import PatientProfile from './PatientProfile.jsx';
 import LabReportPage from './LabReportPage.jsx';
 import DentalPage from './DentalPage.jsx';
+import DashboardCharts from './DashboardCharts.jsx';
 import SuggestionsPage from './SuggestionsPage.jsx';
 import NotificationBell from './NotificationBell.jsx';
 import SignupPage from './SignupPage.jsx';
@@ -307,6 +308,7 @@ export default function App(){
       {can('medicines.view')&&<button className={'kpi clickable'+(lowStock.length?' warn':'')} onClick={()=>go('pharmacy/stock')}><span>{t('Low stock')}</span><strong>{lowStock.length}</strong><small>{t('At or below reorder level')}</small></button>}
       {can('accounting.view')&&<button className="kpi clickable" onClick={()=>go('accounting/summary')}><span>{t('Accounting')}</span><strong>{t('Summary')}</strong><small>{t('Billing, payments and expenses')}</small></button>}
      </div>
+     <DashboardCharts refreshKey={orders.length+':'+patients.length+':'+loading}/>
      <div className="grid-2-1">
       {can('orders.view')&&<section className="card"><div className="card-head"><h2 className="card-title">{t('Recent lab orders')}</h2><button className="ghost strong" onClick={()=>go('lab/orders')}>{t('View all')}</button></div><OrderTable orders={newestFirst.slice(0,6)} onOpen={openOrder} empty={orderEmpty(false)}/></section>}
       {can('medicines.view')&&<section className="card"><div className="card-head"><h2 className="card-title">{t('Low stock')}</h2><button className="ghost strong" onClick={()=>go('pharmacy/stock')}>{t('Pharmacy')}</button></div>

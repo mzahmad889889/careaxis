@@ -29,7 +29,7 @@ const ID='[^/]+';
 export const ROUTE_RULES:[string,RegExp,Capability|null][]=[
  R('GET','me',null),R('PATCH','me',null),R('POST','me/password',null),R('POST','logout',null),
  R('GET','organization',null),R('GET','organization/logo',null),
- R('GET','notifications',null),R('POST','notifications/read',null),
+ R('GET','notifications',null),R('GET','dashboard',null),R('POST','notifications/read',null),
  R('GET',`patients/${ID}/record`,'patients.view'),R('POST',`patients/${ID}/suggestions`,'suggestions.create'),
  R('GET','suggestions','suggestions.view'),R('POST',`suggestions/${ID}/cancel`,'suggestions.create'),
  R('GET','patients',          'patients.view'),

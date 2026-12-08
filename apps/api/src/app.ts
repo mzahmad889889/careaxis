@@ -18,6 +18,7 @@ import { registerLabPackages, orderSelection } from './lab-starter.js';
 import { registerVisits, createVisit } from './visits.js';
 import { registerCheckout } from './checkout.js';
 import { registerDental } from './dental.js';
+import { registerDashboard } from './dashboard.js';
 import { registerDentalChart } from './dental-chart.js';
 import { registerReportSettings } from './report-templates.js';
 function fail(message:string,status=400):never{throw Object.assign(new Error(message),{status});}
@@ -179,6 +180,7 @@ export function createApp(raw:Store=new MemoryStore(),config:Config={email:'',pa
  const actorOf=currentActor,notifier=createNotifier(store,tenant);
  const assigned=(patient:Data)=>notifier.toDoctorOf(patient.doctorId,{type:'patient.assigned',params:{patientName:patient.name,mrn:patient.mrn},patientId:patient.id});
  registerNotifications(app,store,tenant);
+ registerDashboard(app,store,tenant,doctorPatientIds);
  registerClinical(app,store,tenant,notifier,doctorPatientIds);
  registerUsers(app,store,tenant,config.email,revokeSessions,email=>emailInUse(raw,tenant,email));
  registerLabPackages(app,store,tenant,actorOf);

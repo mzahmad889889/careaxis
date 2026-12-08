@@ -37,6 +37,21 @@ describe('tooth chart and treatment notes',()=>{
   expect(chart.notes).toHaveLength(1);
  });
 
+ it('records tooth surfaces with their condition',async()=>{
+  const r=(await call('put',`patients/${patientId}/dental/teeth/16`,{status:'Decayed',surfaces:{O:'Decayed',D:'Decayed',M:''}})).body;
+  expect(r.teeth['16']).toMatchObject({status:'Decayed',surfaces:{O:'Decayed',D:'Decayed'}});
+  await call('put',`patients/${patientId}/dental/teeth/16`,{status:'Filled',surfaces:{O:'Filled',D:'Filled'}});
+  // Surfaces alone keep a tooth on the chart even when its status is Healthy.
+  await call('put',`patients/${patientId}/dental/teeth/11`,{status:'Healthy',surfaces:{B:'Fractured'}});
+  const chart=(await call('get',`patients/${patientId}/dental`)).body;
+  expect(chart.teeth['11']).toMatchObject({status:'Healthy',surfaces:{B:'Fractured'}});
+  expect(chart.history[1]).toMatchObject({tooth:'16',surfacesFrom:'O Decayed, D Decayed',surfacesTo:'O Filled, D Filled'});
+  expect(chart.surfaces).toEqual(['M','O','D','B','L']);
+  for(const surfaces of [{X:'Filled'},{O:'Gold'},['O'],'O'])expect((await call('put',`patients/${patientId}/dental/teeth/16`,{status:'Filled',surfaces})).status).toBe(400);
+  await call('put',`patients/${patientId}/dental/teeth/11`,{status:'Healthy',surfaces:{}});
+  expect((await call('get',`patients/${patientId}/dental`)).body.teeth['11']).toBeUndefined();
+ });
+
  it('refuses invalid teeth, statuses and notes',async()=>{
   for(const tooth of ['10','19','49','56','99','1','abc'])expect((await call('put',`patients/${patientId}/dental/teeth/${tooth}`,{status:'Filled'})).status,tooth).toBe(400);
   for(const body of [{status:'Gold'},{status:'Filled',note:'x'.repeat(201)},{status:'Filled',extra:1}])expect((await call('put',`patients/${patientId}/dental/teeth/11`,body)).status).toBe(400);
