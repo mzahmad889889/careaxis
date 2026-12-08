@@ -223,3 +223,7 @@ The workspace and report header now use ORGANIZATION_NAME from deployment config
 - Fixed: the line chart broke for a one-day range (Today, or the same From and To).
 - Sidebar: Dental → Add treatment (admins only) opens the treatment form; closing it returns to the list.
 - Known gap (unchanged): the header Refresh button does not reload the Accounting summary; changing the range does.
+
+## Dental tabs (8 December 2026)
+
+- The Dental page shows Treatments and Packages as two tabs with counts; the header Add button follows the open tab, and search filters within it.

@@ -1394,6 +1394,8 @@ export default {
  "by units":"یونٹس کے لحاظ سے",
  "No medicines sold in this range.":"اس مدت میں کوئی دوا فروخت نہیں ہوئی۔",
  "Choose a range of up to one year, with the start before the end.":"ایک سال تک کی مدت منتخب کریں، شروع کی تاریخ پہلے ہو۔",
+ "Treatments and packages":"علاج اور پیکجز",
+ "No packages yet.":"ابھی کوئی پیکج نہیں۔",
  // Chosen at runtime (not literal t() calls).
  "Dark theme":"گہرا تھیم","Light theme":"ہلکا تھیم","System theme":"آلے کے مطابق تھیم","Dark":"گہرا","Light":"ہلکا","System":"آلے کے مطابق",
  "{n} year":"{n} سال","{n} years":"{n} سال","{n} month":"{n} مہینہ","{n} months":"{n} مہینے","{n} day":"{n} دن","{n} days":"{n} دن",

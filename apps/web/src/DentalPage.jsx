@@ -1,5 +1,5 @@
 import React,{useEffect,useState} from 'react';
-import {api,Icon,IconButton,Dialog,Empty,PageHeader,money,useCan} from './ui.jsx';
+import {api,Icon,IconButton,Dialog,Empty,PageHeader,Tabs,money,useCan} from './ui.jsx';
 import {t} from './i18n.js';
 
 /** How a treatment is priced, as shown in lists: Rs. 3,000, Rs. 7,000–12,000, or its options. */
@@ -36,27 +36,28 @@ function TreatmentForm({treatment,onClose,onSaved}){
 
 export default function DentalPage({treatments,onSaved,onSell,startAdding=false,onAddClosed}){
  const manage=useCan()('users.manage');
- const [editing,setEditing]=useState(null),[busyId,setBusyId]=useState(''),[error,setError]=useState(''),[query,setQuery]=useState('');
+ const [editing,setEditing]=useState(null),[busyId,setBusyId]=useState(''),[error,setError]=useState(''),[query,setQuery]=useState(''),[tab,setTab]=useState('treatment');
  const q=query.trim().toLowerCase(),shown=treatments.filter(x=>(x.name+' '+x.description).toLowerCase().includes(q));
  // Opened from the sidebar's Add treatment link; closing returns to the list address.
  useEffect(()=>{if(startAdding&&manage)setEditing({kind:'treatment'});},[startAdding,manage]);
  const close=()=>{setEditing(null);if(startAdding)onAddClosed?.();};
  const saved=(x,m)=>{close();setError('');onSaved(x,m);};
  const toggle=async x=>{setBusyId(x.id);setError('');try{saved(await api('dental/treatments/'+x.id,{active:!x.active},'PATCH'),x.active?t('{name} switched off.',{name:x.name}):t('{name} switched on.',{name:x.name}));}catch(e){setError(e.message);}finally{setBusyId('');}};
- const group=(kind,title)=>{const rows=shown.filter(x=>x.kind===kind);return rows.length>0&&<section className="card"><div className="card-head"><h2 className="card-title">{title}</h2>{manage&&<button className="secondary small" onClick={()=>setEditing({kind})}><Icon name="plus" size={14}/>{kind==='package'?t('Add package'):t('Add treatment')}</button>}</div>
-  <div className="tablewrap"><table className="table"><thead><tr><th>{t('Treatment')}</th><th className="num">{t('Price')}</th><th className="num">{t('Earlier price')}</th><th>{t('Status')}</th>{manage&&<th><span className="sr-only">{t('Actions')}</span></th>}</tr></thead>
+ const group=(kind,title)=>{const rows=shown.filter(x=>x.kind===kind);return <section className="card"><div className="card-head"><h2 className="card-title">{title}</h2>{manage&&<button className="secondary small" onClick={()=>setEditing({kind})}><Icon name="plus" size={14}/>{kind==='package'?t('Add package'):t('Add treatment')}</button>}</div>
+  {!rows.length?<p className="table-empty">{q?t('No treatments match “{query}”.',{query}):kind==='package'?t('No packages yet.'):t('No treatments yet')}</p>:<div className="tablewrap"><table className="table"><thead><tr><th>{t('Treatment')}</th><th className="num">{t('Price')}</th><th className="num">{t('Earlier price')}</th><th>{t('Status')}</th>{manage&&<th><span className="sr-only">{t('Actions')}</span></th>}</tr></thead>
    <tbody>{rows.map(x=><tr key={x.id} className={x.active?'':'inactive'}><td><strong>{x.name}</strong>{(x.description||x.perUnit)&&<span className="sub">{[x.description,x.perUnit&&t('per {unit}',{unit:x.unit||t('unit')})].filter(Boolean).join(' · ')}</span>}</td>
     <td className="num"><strong>{priceText(x)}</strong>{x.minPrice!=null&&<span className="sub">{t('Staff enter the price')}</span>}</td>
     <td className="num">{x.originalPrice?<s className="muted">{money(x.originalPrice)}</s>:x.options?.some(o=>o.originalPrice)?<s className="muted">{x.options.map(o=>money(o.originalPrice)).join(' · ')}</s>:<span className="muted">—</span>}</td>
     <td><span className={'badge '+(x.active?'badge-success':'badge-neutral')}>{x.active?t('Active'):t('Off')}</span></td>
     {manage&&<td className="row-actions"><IconButton icon="edit" label={t('Edit {name}',{name:x.name})} onClick={()=>setEditing(x)}/>{x.active?<IconButton icon="ban" tone="danger" label={t('Switch off {name}',{name:x.name})} disabled={busyId===x.id} onClick={()=>toggle(x)}/>:<IconButton icon="restore" tone="primary" label={t('Switch on {name}',{name:x.name})} disabled={busyId===x.id} onClick={()=>toggle(x)}/>}</td>}
-   </tr>)}</tbody></table></div></section>;};
+   </tr>)}</tbody></table></div>}</section>;};
  return <>
-  <PageHeader title={t('Dental')} description={t('Treatments and prices. Bill them on Sell medicines for patients whose doctor is a dentist.')}>{onSell&&<button className="secondary" onClick={onSell}><Icon name="cart" size={16}/>{t('Bill a treatment')}</button>}{manage&&<button className="primary" onClick={()=>setEditing({})}><Icon name="plus" size={16}/>{t('Add treatment')}</button>}</PageHeader>
+  <PageHeader title={t('Dental')} description={t('Treatments and prices. Bill them on Sell medicines for patients whose doctor is a dentist.')}>{onSell&&<button className="secondary" onClick={onSell}><Icon name="cart" size={16}/>{t('Bill a treatment')}</button>}{manage&&<button className="primary" onClick={()=>setEditing({kind:tab})}><Icon name="plus" size={16}/>{tab==='package'?t('Add package'):t('Add treatment')}</button>}</PageHeader>
+  {treatments.length>0&&<Tabs label={t('Treatments and packages')} value={tab} onChange={setTab} tabs={[['treatment',t('Treatments'),treatments.filter(x=>x.kind==='treatment').length],['package',t('Packages'),treatments.filter(x=>x.kind==='package').length]]}/>}
   {error&&<div className="error" role="alert">{error}</div>}
   <div className="toolbar card"><div className="search"><Icon name="search" size={16}/><input aria-label={t('Search treatments')} placeholder={t('Search treatments')} value={query} onChange={e=>setQuery(e.target.value)}/></div></div>
   {!treatments.length?<Empty icon="doctor" title={t('No treatments yet')} detail={t('Add the treatments your dental clinic offers, with prices.')} action={manage?t('Add treatment'):undefined} onAction={()=>setEditing({})}/>
-  :<>{group('treatment',t('Treatments'))}{group('package',t('Packages'))}{!shown.length&&<p className="table-empty">{t('No treatments match “{query}”.',{query})}</p>}</>}
+  :tab==='package'?group('package',t('Packages')):group('treatment',t('Treatments'))}
   <p className="hint">{t('Offers such as 10% off bridges of 3+ units are given as a discount on the bill.')}</p>
   {editing&&<TreatmentForm treatment={editing.id?editing:editing.kind?{kind:editing.kind,options:[]}:null} onClose={close} onSaved={saved}/>}
  </>;
