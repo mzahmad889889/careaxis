@@ -1,0 +1,66 @@
+import React,{useEffect,useState} from 'react';
+import {api,Icon,Empty,date} from './ui.jsx';
+import {t} from './i18n.js';
+
+// FDI tooth chart, drawn as the dentist faces the patient: patient's right on the left.
+const ADULT=[[18,17,16,15,14,13,12,11],[21,22,23,24,25,26,27,28],[48,47,46,45,44,43,42,41],[31,32,33,34,35,36,37,38]];
+const CHILD=[[55,54,53,52,51],[61,62,63,64,65],[85,84,83,82,81],[71,72,73,74,75]];
+const statusClass=s=>'tooth-'+String(s||'Healthy').toLowerCase().replace(/[^a-z]+/g,'-');
+/** "36, 37" or "36 37" → ['36','37']; null when anything is not an FDI tooth number. */
+export function teethFrom(text){
+ const parts=String(text||'').split(/[\s,]+/).filter(Boolean);
+ return parts.every(p=>/^([1-4][1-8]|[5-8][1-5])$/.test(p))&&new Set(parts).size===parts.length&&parts.length<=32?parts:null;
+}
+
+export default function DentalChart({patient,notify}){
+ const [data,setData]=useState(null),[error,setError]=useState(''),[set,setSet]=useState('adult'),[tooth,setTooth]=useState(''),[key,setKey]=useState(0);
+ const [status,setStatus]=useState('Healthy'),[toothNote,setToothNote]=useState(''),[busy,setBusy]=useState(false);
+ const [note,setNote]=useState({treatment:'',teeth:'',note:''});
+ useEffect(()=>{let alive=true;api(`patients/${patient.id}/dental`).then(d=>{if(alive)setData(d);}).catch(e=>{if(alive)setError(e.message);});return()=>{alive=false;};},[patient.id,key]);
+ if(error)return <div className="error" role="alert">{error}</div>;
+ if(!data)return <p className="muted" role="status">{t('Loading…')}</p>;
+ const pick=n=>{const s=String(n),cur=data.teeth[s];setTooth(s);setStatus(cur?.status||'Healthy');setToothNote(cur?.note||'');};
+ const saveTooth=async e=>{e.preventDefault();setBusy(true);setError('');try{const r=await api(`patients/${patient.id}/dental/teeth/${tooth}`,{status,note:toothNote},'PUT');setData(d=>({...d,teeth:r.teeth}));setKey(k=>k+1);notify(t('Tooth {n} saved.',{n:tooth}));}catch(err){setError(err.message);}finally{setBusy(false);}};
+ const teethList=teethFrom(note.teeth);
+ const saveNote=async e=>{e.preventDefault();if(!teethList){setError(t('Teeth must be FDI numbers such as 36, 37.'));return;}setBusy(true);setError('');try{await api(`patients/${patient.id}/dental/notes`,{treatment:note.treatment,teeth:teethList,note:note.note});setNote({treatment:'',teeth:'',note:''});setKey(k=>k+1);notify(t('Treatment note saved.'));}catch(err){setError(err.message);}finally{setBusy(false);}};
+ const rows=set==='adult'?ADULT:CHILD;
+ const Tooth=({n})=>{const s=data.teeth[String(n)];return <button type="button" className={'tooth '+statusClass(s?.status)+(tooth===String(n)?' selected':'')} aria-pressed={tooth===String(n)} aria-label={t('Tooth {n}: {status}',{n,status:t(s?.status||'Healthy')})} title={s?.note||''} onClick={()=>pick(n)}><span>{n}</span></button>;};
+ const used=[...new Set(Object.values(data.teeth).map(x=>x.status))];
+ return <div className="dental-record">
+  {!data.dentist&&<p className="callout">{t('This patient is not assigned to a dentist. Assign a dentist to record the tooth chart and notes.')}</p>}
+  <section className="card pad">
+   <div className="card-head-inline"><h2 className="card-title">{t('Tooth chart')}</h2><div className="segmented" role="group" aria-label={t('Teeth')}>{[['adult','Adult (11–48)'],['child','Milk teeth (51–85)']].map(([k,l])=><button key={k} type="button" aria-pressed={set===k} className={set===k?'active':''} onClick={()=>setSet(k)}>{t(l)}</button>)}</div></div>
+   <div className="tooth-chart" role="group" aria-label={t('Tooth chart')}>
+    <div className="jaw"><span className="side">{t('Right')}</span><div className="quad">{rows[0].map(n=><Tooth key={n} n={n}/>)}</div><div className="quad">{rows[1].map(n=><Tooth key={n} n={n}/>)}</div><span className="side">{t('Left')}</span></div>
+    <div className="jaw lower"><span className="side"/><div className="quad">{rows[2].map(n=><Tooth key={n} n={n}/>)}</div><div className="quad">{rows[3].map(n=><Tooth key={n} n={n}/>)}</div><span className="side"/></div>
+   </div>
+   {used.length>0&&<div className="tooth-legend">{used.map(s=><span key={s}><i className={'tooth '+statusClass(s)}/>{t(s)}</span>)}</div>}
+   {tooth&&<form className="form tooth-form" onSubmit={saveTooth}>
+    <h3>{t('Tooth {n}',{n:tooth})}</h3>
+    <div className="form-row"><label>{t('Status')}<select value={status} disabled={!data.canEdit} onChange={e=>setStatus(e.target.value)}>{data.statuses.map(s=><option key={s} value={s}>{t(s)}</option>)}</select></label>
+     <label>{t('Note')} <span className="optional">{t('Optional')}</span><input maxLength={200} disabled={!data.canEdit} value={toothNote} onChange={e=>setToothNote(e.target.value)}/></label></div>
+    {data.teeth[tooth]?.at&&<p className="hint">{t('Last changed {date} by {user}',{date:date(data.teeth[tooth].at),user:data.teeth[tooth].by})}</p>}
+    {data.canEdit&&<div className="form-actions start"><button className="primary" disabled={busy}>{busy?t('Saving…'):t('Save tooth')}</button><button type="button" className="secondary" onClick={()=>setNote(n=>({...n,teeth:n.teeth?n.teeth+', '+tooth:tooth}))}>{t('Add to note')}</button></div>}
+   </form>}
+   {!data.canEdit&&data.dentist&&<p className="hint">{t('Only the patient\'s dentist or an administrator can change the dental record.')}</p>}
+  </section>
+  {data.canEdit&&<form className="card pad form" onSubmit={saveNote}>
+   <h2 className="card-title">{t('New treatment note')}</h2>
+   <div className="form-row"><label>{t('Treatment')} <span className="optional">{t('Optional')}</span><input maxLength={120} value={note.treatment} onChange={e=>setNote({...note,treatment:e.target.value})} placeholder={t('e.g. Root Canal (RCT)')}/></label>
+    <label>{t('Teeth')} <span className="optional">{t('Optional')}</span><input value={note.teeth} onChange={e=>setNote({...note,teeth:e.target.value})} placeholder={t('e.g. 36, 37')}/></label></div>
+   <label>{t('Note')}<textarea required minLength={2} maxLength={2000} rows={3} value={note.note} onChange={e=>setNote({...note,note:e.target.value})}/></label>
+   {!teethList&&<p className="field-error">{t('Teeth must be FDI numbers such as 36, 37.')}</p>}
+   <p className="hint">{t('Notes cannot be changed later. To correct one, add a new note.')}</p>
+   <div className="form-actions"><button className="primary" disabled={busy||!teethList||note.note.trim().length<2}>{busy?t('Saving…'):t('Save note')}</button></div>
+  </form>}
+  <section className="card">
+   <div className="card-head"><h2 className="card-title">{t('Treatment notes')}</h2></div>
+   {!data.notes.length&&!data.treatments.length?<Empty icon="report" title={t('No dental notes yet')} detail={t('Treatment notes and billed treatments appear here.')}/>
+   :<ul className="dental-timeline">{[...data.notes.map(n=>({...n,kind:'note'})),...data.treatments.map(x=>({...x,kind:'billed'}))].sort((a,b)=>String(b.at).localeCompare(String(a.at))).map((x,i)=><li key={i}>
+    <div><strong>{x.kind==='note'?x.treatment||t('Note'):[x.name,x.option].filter(Boolean).join(' · ')}</strong>{x.teeth?.length>0&&<span className="badge badge-neutral">{t('Teeth {list}',{list:x.teeth.join(', ')})}</span>}{x.kind==='billed'&&<span className="badge badge-success">{t('Billed {number}',{number:x.number})}</span>}</div>
+    {x.kind==='note'&&<p className="pre-line">{x.note}</p>}
+    <small className="muted">{date(x.at)} · {x.kind==='note'?x.actorName:x.doctorName}</small>
+   </li>)}</ul>}
+  </section>
+ </div>;
+}

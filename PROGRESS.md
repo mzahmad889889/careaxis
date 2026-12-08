@@ -173,6 +173,12 @@ Implemented as described in the README. Known limits:
 - Verification: 24 files, 162 tests passed; tsc clean; build passed. Browser (demo): dentist added from the form, dental patient billed Scaling, Surgical Extraction at 9,000 and 3 Zirconia bridge units with 10% off = Rs. 57,900; receipt showed Rs. 21,600 saved; Accounting showed dental income.
 - Known limits: offers such as 10% off bridges of 3+ units and instalments are given by hand (discount, part payment); no tooth chart or treatment notes.
 
+## Tooth chart and treatment notes (8 December 2026)
+
+- `/api/patients/:id/dental` (view), `PUT .../dental/teeth/:tooth` and `POST .../dental/notes` (patient's dentist or administrator; patient must be assigned to a dentist and not archived). FDI numbers validated; chart saved with a revision guard and a change history; notes are append-only. Checkout dental lines accept optional teeth.
+- Verification: 25 files, 166 tests passed; tsc clean; build passed. Browser (demo): tooth 36 set to Decayed with a note, 46 to Missing, note added for 46, billed filling on 36 shown in the history; Sell screen refused tooth 19 and printed Teeth 26 on the receipt.
+- Known limits: whole-tooth status only (no surfaces); a wrong note is corrected by adding a new note.
+
 ## Remaining / roadmap
 
 - Rejection reporting, label-printer templates, configurable organization/report identity and analyzer integrations.

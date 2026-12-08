@@ -55,6 +55,8 @@ export const ROUTE_RULES:[string,RegExp,Capability|null][]=[
  R('GET','report-settings','orders.view'),
  // Dental treatments: everyone who sees patients can see the price list; only administrators change it (no rule).
  R('GET','dental/treatments','patients.view'),
+ // Tooth chart and notes: viewed by everyone who sees the patient; the handler lets only the dentist or an administrator change them.
+ R('GET',`patients/${ID}/dental`,'patients.view'),R('PUT',`patients/${ID}/dental/teeth/${ID}`,'patients.view'),R('POST',`patients/${ID}/dental/notes`,'patients.view'),
  // The handler also requires entering results with creating orders, or reviewing results.
  R('POST','lab-reports','orders.view'),
 ];

@@ -885,3 +885,27 @@ textarea{width:100%;resize:vertical}
 .save-text{color:var(--success)}
 .dental-block td:first-child{min-width:210px}
 .dental-block td:first-child select{width:100%}
+
+/* Tooth chart */
+.dental-record{display:flex;flex-direction:column;gap:16px}
+.tooth-chart{display:flex;flex-direction:column;gap:10px;overflow-x:auto;padding:8px 0}
+.jaw{display:flex;align-items:center;gap:8px;justify-content:center;min-width:max-content}
+.jaw .quad{display:flex;gap:4px}.jaw .quad+.quad{padding-inline-start:8px;border-inline-start:2px solid var(--border)}
+.jaw.lower{border-top:2px dashed var(--border);padding-top:10px}
+.jaw .side{width:38px;font-size:11px;color:var(--muted);text-align:center}
+.tooth{width:38px;height:44px;border-radius:10px 10px 14px 14px;border:1.5px solid var(--border);background:var(--surface);display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:650;cursor:pointer;padding:0;color:var(--text)}
+.tooth.selected{outline:3px solid var(--primary);outline-offset:1px}
+i.tooth{width:14px;height:16px;border-radius:4px;display:inline-block;vertical-align:middle;margin-inline-end:6px;cursor:default}
+.tooth-decayed,.tooth-fractured{background:var(--danger-soft);border-color:var(--danger)}
+.tooth-filled,.tooth-root-canal-treated{background:var(--info-soft);border-color:var(--info)}
+.tooth-crown,.tooth-bridge,.tooth-implant{background:var(--violet-soft);border-color:var(--violet)}
+.tooth-missing{background:repeating-linear-gradient(45deg,var(--surface-2),var(--surface-2) 4px,transparent 4px,transparent 8px);border-style:dashed;color:var(--muted)}
+.tooth-needs-extraction{background:var(--warning-soft);border-color:var(--warning)}
+.tooth-under-watch{background:var(--success-soft);border-color:var(--success)}
+.tooth-legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12.5px;color:var(--muted)}
+.tooth-form{margin-top:12px;border-top:1px solid var(--border);padding-top:12px}.tooth-form h3{margin:0}
+.dental-timeline{list-style:none;margin:0;padding:0 16px 16px}.dental-timeline li{padding:10px 0;border-bottom:1px solid var(--line)}
+.dental-timeline li div{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.dental-timeline p{margin:4px 0}
+.teeth-input{margin-top:6px;width:100%}
+.tooth{width:32px;height:40px;font-size:11.5px}
+.jaw .side{width:32px}

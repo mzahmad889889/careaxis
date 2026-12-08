@@ -3,6 +3,7 @@ import {IconButton,api,Icon,Dialog,Empty,PageHeader,Tabs,money,date,useCan} from
 import {t,plural} from './i18n.js';
 import {printReceipt,printCheckout} from './receipt.js';
 import {isDentist} from './doctorCategories.jsx';
+import {teethFrom} from './DentalChart.jsx';
 
 const FORMS=['Tablet','Capsule','Syrup','Suspension','Injection','Infusion','Cream','Ointment','Gel','Drops','Inhaler','Sachet','Suppository','Other'];
 const ADJUST_REASONS=['Physical count','New stock received','Damaged or expired removed','Returned to supplier','Correction'];
@@ -267,7 +268,7 @@ function SellTab({medicines,markup,organization,patients,doctors=[],treatments=[
  const [charges,setCharges]=useState([]);
  // Dental treatments, only for a patient whose doctor is a dentist.
  const [dental,setDental]=useState([]);
- const addDental=()=>setDental(ds=>[...ds,{key:Math.random(),treatmentId:'',optionId:'',price:'',quantity:'1',discount:'',discountType:'percent'}]);
+ const addDental=()=>setDental(ds=>[...ds,{key:Math.random(),treatmentId:'',optionId:'',price:'',quantity:'1',teeth:'',discount:'',discountType:'percent'}]);
  const updateDental=(key,changes)=>setDental(ds=>ds.map(d=>d.key===key?{...d,...changes}:d));
  useEffect(()=>{setDental([]);},[patientId]);
  const addCharge=()=>setCharges(cs=>[...cs,{key:Math.random(),description:'',amount:'',discount:'',discountType:'percent'}]);
@@ -311,8 +312,8 @@ function SellTab({medicines,markup,organization,patients,doctors=[],treatments=[
   if(tr.options?.length){const o=tr.options.find(x=>x.id===d.optionId);unit=o?o.price:null;orig=o?.originalPrice??null;}
   else if(tr.minPrice!=null){const p=Number(d.price);unit=d.price!==''&&Number.isInteger(p)&&p>=tr.minPrice&&p<=tr.maxPrice?p:null;}
   else{unit=tr.price;orig=tr.originalPrice??null;}
-  const q=Number(d.quantity),okQ=Number.isInteger(q)&&q>=1&&q<=(tr.perUnit?32:10),gross=unit!==null&&okQ?Math.round(unit*100)*q:0,net=afterOff(gross,d.discountType,d.discount);
-  return {...d,tr,unit,orig,gross,line:net??0,saving:(orig!==null&&unit!==null&&okQ?(orig-unit)*q*100:0)+(net!==null?gross-net:0),ok:unit!==null&&okQ&&net!==null};
+  const teeth=teethFrom(d.teeth),q=Number(d.quantity),okQ=Number.isInteger(q)&&q>=1&&q<=(tr.perUnit?32:10),gross=unit!==null&&okQ?Math.round(unit*100)*q:0,net=afterOff(gross,d.discountType,d.discount);
+  return {...d,tr,unit,orig,gross,line:net??0,saving:(orig!==null&&unit!==null&&okQ?(orig-unit)*q*100:0)+(net!==null?gross-net:0),teethList:teeth,ok:unit!==null&&okQ&&net!==null&&teeth!==null};
  });
  const picked=billLines.filter(b=>b.pick);
  const medicinesPaisa=priced.reduce((s,l)=>s+l.line,0),billsPaisa=picked.reduce((s,b)=>s+(b.ok?b.due:0),0),chargesPaisa=chargeLines.reduce((s,c)=>s+c.line,0),dentalPaisa=dentalLines.reduce((s,d)=>s+d.line,0);
@@ -328,7 +329,7 @@ function SellTab({medicines,markup,organization,patients,doctors=[],treatments=[
    const items=chosen.map(l=>({medicineId:l.m.id,quantity:l.q,discount:l.discount===''?0:Number(l.discount),discountType:l.discountType}));
    const billsSent=picked.map(b=>({sourceType:b.sourceType,id:b.id,...(b.discount!==''?{discountType:b.discountType,discount:Number(b.discount)}:{})}));
    const chargesSent=chargeLines.map(c=>({description:c.description.trim(),amount:Number(c.amount),...(c.discount!==''?{discountType:c.discountType,discount:Number(c.discount)}:{})}));
-   const dentalSent=dentalLines.map(d=>({treatmentId:d.tr.id,quantity:Number(d.quantity),...(d.tr.options?.length?{optionId:d.optionId}:{}),...(d.tr.minPrice!=null?{price:Number(d.price)}:{}),...(d.discount!==''?{discountType:d.discountType,discount:Number(d.discount)}:{})}));
+   const dentalSent=dentalLines.map(d=>({treatmentId:d.tr.id,quantity:Number(d.quantity),...(d.tr.options?.length?{optionId:d.optionId}:{}),...(d.tr.minPrice!=null?{price:Number(d.price)}:{}),...(d.teethList?.length?{teeth:d.teethList}:{}),...(d.discount!==''?{discountType:d.discountType,discount:Number(d.discount)}:{})}));
    const amount=Number(paid)||0;
    const c=await api('checkout',{patientId:patientId||null,items,bills:billsSent,charges:chargesSent,dental:dentalSent,amount,...(amount>0?{method}:{}),...(suggestion&&items.length?{suggestionId:suggestion.id}:{})});
    if(suggestion&&c.sale)onSuggestionDone?.();
@@ -368,6 +369,7 @@ function SellTab({medicines,markup,organization,patients,doctors=[],treatments=[
      <tbody>{dentalLines.map((d,i)=><tr key={d.key}>
       <td><select aria-label={t('Treatment {n}',{n:i+1})} required value={d.treatmentId} onChange={e=>updateDental(d.key,{treatmentId:e.target.value,optionId:'',price:'',quantity:'1'})}><option value="" disabled>{t('Choose treatment')}</option>{[['treatment','Treatments'],['package','Packages']].map(([k,l])=><optgroup key={k} label={t(l)}>{activeTreatments.filter(x=>x.kind===k).map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</optgroup>)}</select>
        {d.tr?.options?.length>0&&<select aria-label={t('Option for treatment {n}',{n:i+1})} required value={d.optionId} onChange={e=>updateDental(d.key,{optionId:e.target.value})}><option value="" disabled>{t('Choose')}</option>{d.tr.options.map(o=><option key={o.id} value={o.id}>{o.name} — {money(o.price)}</option>)}</select>}
+       <input aria-label={t('Teeth for treatment {n}',{n:i+1})} className="teeth-input" placeholder={t('Teeth, e.g. 36, 37')} value={d.teeth} onChange={e=>updateDental(d.key,{teeth:e.target.value})}/>{d.tr&&d.teethList===null&&<span className="field-error">{t('Teeth must be FDI numbers such as 36, 37.')}</span>}
        {d.saving>0&&<span className="sub save-text">{t('Saves {amount}',{amount:money(d.saving/100)})}</span>}</td>
       <td className="num">{d.tr?.minPrice!=null?<input aria-label={t('Price for treatment {n}',{n:i+1})} className="qty" type="number" min={d.tr.minPrice} max={d.tr.maxPrice} step="1" required placeholder={`${d.tr.minPrice}–${d.tr.maxPrice}`} value={d.price} onChange={e=>updateDental(d.key,{price:e.target.value})}/>:d.unit!==null&&d.unit!==undefined?<>{d.orig?<s className="muted small">{money(d.orig)}</s>:null} {d.unit===0?t('Free'):money(d.unit)}</>:'—'}</td>
       <td className="num">{d.tr?.perUnit||!d.tr?<input aria-label={t('Quantity for treatment {n}',{n:i+1})} className="qty" type="number" min="1" max={d.tr?.perUnit?32:10} step="1" required value={d.quantity} onChange={e=>updateDental(d.key,{quantity:e.target.value})}/>:'1'}</td>
@@ -417,7 +419,7 @@ function SellTab({medicines,markup,organization,patients,doctors=[],treatments=[
     <p><strong>{receipt.number}</strong> · {date(receipt.createdAt)}</p>
     <p className="muted">{receipt.patientName||t('Walk-in customer')}</p>
     <ul>{receipt.bills.map(b=><li key={b.id}><span>{t(b.label)} · {b.number}{b.discount>0?` (−${money(b.discount)})`:''}</span><span>{money(b.due)}</span></li>)}
-     {receipt.dental?.items.map((x,i)=><li key={'d'+i}><span>{[x.name,x.option].filter(Boolean).join(' · ')}{x.quantity>1?` × ${x.quantity}`:''}{x.discount?x.discountType==='amount'?` (−${money(x.discount)})`:` (−${x.discount}%)`:''}</span><span>{money(x.lineTotal)}</span></li>)}
+     {receipt.dental?.items.map((x,i)=><li key={'d'+i}><span>{[x.name,x.option].filter(Boolean).join(' · ')}{x.teeth?.length?` (${t('Teeth {list}',{list:x.teeth.join(', ')})})`:''}{x.quantity>1?` × ${x.quantity}`:''}{x.discount?x.discountType==='amount'?` (−${money(x.discount)})`:` (−${x.discount}%)`:''}</span><span>{money(x.lineTotal)}</span></li>)}
      {receipt.charges?.items.map((c,i)=><li key={'c'+i}><span>{c.description}{c.discount?c.discountType==='amount'?` (−${money(c.discount)})`:` (−${c.discount}%)`:''}</span><span>{money(c.lineTotal)}</span></li>)}
      {receipt.sale?.items.map(i=><li key={i.medicineId}><span>{i.quantity} × {i.name}{i.strength?' '+i.strength:''}{i.discount?i.discountType==='amount'?` (−${money(i.discount)})`:` (−${i.discount}%)`:''}</span><span>{money(i.lineTotal)}</span></li>)}</ul>
     <p className="receipt-total"><span>{t('Total')}</span><strong>{money(receipt.total)}</strong></p>

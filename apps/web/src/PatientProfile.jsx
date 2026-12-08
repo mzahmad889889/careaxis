@@ -1,6 +1,8 @@
 import React,{useEffect,useState} from 'react';
 import {api,Icon,Dialog,Empty,Badge,PageHeader,Tabs,money,date,ageText,useCan} from './ui.jsx';
 import {t,plural} from './i18n.js';
+import DentalChart from './DentalChart.jsx';
+import {isDentist} from './doctorCategories.jsx';
 
 const medLabel=m=>[m.name,m.strength,m.form].filter(Boolean).join(' · ');
 const sexLabel=s=>s?t(s):'';
@@ -97,8 +99,8 @@ export default function PatientProfile({patientId,doctors,catalog,medicines,go,n
  if(!record)return <p className="muted" role="status">{t('Loading…')}</p>;
  const p=record.patient,doctor=doctors.find(d=>d.id===p.doctorId);
  const pending=(record.suggestions||[]).filter(s=>s.status==='Pending').length;
- const tabs=[record.orders&&['lab',t('Lab tests'),record.orders.length],['pharmacy',t('Medicines dispensed'),record.sales.length],record.suggestions&&['suggestions',t('Suggestions'),pending||undefined]].filter(Boolean);
- const current=tabs.some(([k])=>k===tab)?tab:(pending&&record.suggestions?'suggestions':tabs[0][0]);
+ const tabs=[record.orders&&['lab',t('Lab tests'),record.orders.length],['pharmacy',t('Medicines dispensed'),record.sales.length],record.suggestions&&['suggestions',t('Suggestions'),pending||undefined],isDentist(doctor)&&['dental',t('Dental')]].filter(Boolean);
+ const current=tabs.some(([k])=>k===tab)?tab:(pending&&record.suggestions?'suggestions':isDentist(doctor)?'dental':tabs[0][0]);
  const details=[[t('Guardian / relative'),p.guardianName],[t('Phone'),p.phone],[t('WhatsApp'),p.whatsapp],[t('Email'),p.email],[t('Address'),p.address],[t('CNIC'),p.cnic],[t('Passport'),p.passport],[t('Date of birth'),p.dob],[t('Registered'),date(p.createdAt)]].filter(([,v])=>v);
  return <>
   <PageHeader title={p.name} description={`${p.mrn} · ${ageText(p)} · ${sexLabel(p.sex)}${p.archived?' · '+t('Archived'):''}`}>
@@ -126,6 +128,7 @@ export default function PatientProfile({patientId,doctors,catalog,medicines,go,n
    </section>)}</div>)}
   {current==='suggestions'&&(!record.suggestions.length?<section className="card"><Empty icon="report" title={t('No suggestions yet')} detail={can('suggestions.create')?t('Suggest tests and medicines for the laboratory and pharmacy.'):t('Tests and medicines suggested by the doctor appear here.')} action={can('suggestions.create')&&!p.archived?t('Suggest tests / medicines'):undefined} onAction={()=>setSuggesting(true)}/></section>
    :<div className="history-list">{record.suggestions.map(s=><SuggestionCard key={s.id} s={s} onOrder={x=>onNewOrder({presetPatient:p.id,presetTests:x.tests.map(y=>y.id),suggestion:x,onDone:reload})} onDispense={x=>onSell({patientId:p.id,suggestion:x})} onCancel={setCancelling}/>)}</div>)}
+  {current==='dental'&&<DentalChart key={p.id} patient={p} notify={notify}/>}
   {suggesting&&<SuggestDialog patient={p} catalog={catalog} medicines={medicines} onClose={()=>setSuggesting(false)} onSaved={()=>{setSuggesting(false);setTab('suggestions');reload();notify(t('Suggestion sent.'));}}/>}
   {cancelling&&<CancelSuggestionDialog suggestion={cancelling} onClose={()=>setCancelling(null)} onSaved={()=>{setCancelling(null);reload();notify(t('Suggestion cancelled.'));}}/>}
  </>;

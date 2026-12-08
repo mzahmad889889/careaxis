@@ -4,6 +4,7 @@ import type { Store, Data } from './store.js';
 import { currentTenant } from './access.js';
 import { builtInStarterOn } from './platform.js';
 import { toPaisa, toRupees, afterDiscount, discountTypeOf, parseAmountOff } from './pharmacy.js';
+import { parseTeeth } from './dental-chart.js';
 
 // Dental treatments and their prices, editable by each clinic. Every clinic starts once from the
 // treatment price list below (promo price charged, earlier price kept to show the saving). A treatment
@@ -84,11 +85,11 @@ export async function dentalLines(store:Store,tenant:string,lines:unknown){
  if(!Array.isArray(lines)||lines.length>20)fail('Send up to 20 dental treatments.');
  const list=await store.list('dentalTreatments',tenant);
  return lines.map((l:any)=>{
-  if(!l||typeof l!=='object'||Object.keys(l).some(k=>!['treatmentId','optionId','price','quantity','discountType','discount'].includes(k)))fail('Each dental line has a treatment, a quantity and an optional price, option and discount.');
+  if(!l||typeof l!=='object'||Object.keys(l).some(k=>!['treatmentId','optionId','price','quantity','discountType','discount','teeth'].includes(k)))fail('Each dental line has a treatment, a quantity and an optional price, option, discount and teeth.');
   const tr=list.find(x=>x.id===l.treatmentId);
   if(!tr)fail('Choose dental treatments from the list.');
   if(!tr.active)fail(`${tr.name} is switched off. Turn it on under Dental first.`);
-  const quantity=l.quantity===undefined?1:l.quantity;
+  const quantity=l.quantity===undefined?1:l.quantity,teeth=parseTeeth(l.teeth,`${tr.name}: teeth`);
   if(!Number.isInteger(quantity)||quantity<1||quantity>(tr.perUnit?32:10))fail(`${tr.name}: quantity must be 1–${tr.perUnit?32:10}.`);
   let unitPrice:number,originalPrice:number|null=null,option='';
   if(tr.options?.length){
@@ -101,7 +102,7 @@ export async function dentalLines(store:Store,tenant:string,lines:unknown){
   const value=!given?0:type==='amount'?parseAmountOff(l.discount,'Treatment discount'):l.discount;
   if(type==='percent'&&given&&(typeof value!=='number'||!Number.isFinite(value)||value<0||value>100||Math.abs(value*100-Math.round(value*100))>1e-6))fail('Treatment discount must be a percent from 0 to 100 with at most 2 decimals.');
   const gross=toPaisa(unitPrice)*quantity,net=afterDiscount(gross,type,value,tr.name);
-  return {treatmentId:tr.id,name:tr.name,option,unit:tr.perUnit?tr.unit:'',unitPrice,originalPrice,quantity,...(value?{discountType:type,discount:value}:{}),lineTotal:toRupees(net),
+  return {treatmentId:tr.id,name:tr.name,option,unit:tr.perUnit?tr.unit:'',unitPrice,originalPrice,quantity,...(teeth.length?{teeth}:{}),...(value?{discountType:type,discount:value}:{}),lineTotal:toRupees(net),
    saving:toRupees((originalPrice!==null?(toPaisa(originalPrice)-toPaisa(unitPrice))*quantity:0)+gross-net)};
  });
 }
