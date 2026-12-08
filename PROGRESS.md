@@ -216,3 +216,10 @@ The workspace and report header now use ORGANIZATION_NAME from deployment config
 - `GET /api/dashboard` accepts `from`/`to` (YYYY-MM-DD, validated, at most 366 days; default the last 14 days). Results come in `buckets` by day (up to 31 days), week (up to 186) or month; all sections, including lab order stages and top medicines, are limited to the range. Role checks are unchanged.
 - The Overview has a range bar (Last 7/14/30/90 days, This month, Custom). The preset is remembered in this browser; custom dates are not. Invalid ranges show a message and dim the charts.
 - Dental: Add treatment and Add package buttons in each list header (admins only); the form preselects the type.
+
+## Accounting charts and Dental sidebar link (8 December 2026)
+
+- Accounting → Summary has charts that follow its date range: billed vs received (line), income by source, expenses (columns), received by method and expenses by category (bars; these replace the two text lists). Presets: Today, Last 7/30/90 days, This month, Custom (still the default, from the 1st of the month). Charts are built in the browser from the summary's daily totals and grouped by day, week or month with the same rules as the Overview. No API change.
+- Fixed: the line chart broke for a one-day range (Today, or the same From and To).
+- Sidebar: Dental → Add treatment (admins only) opens the treatment form; closing it returns to the list.
+- Known gap (unchanged): the header Refresh button does not reload the Accounting summary; changing the range does.

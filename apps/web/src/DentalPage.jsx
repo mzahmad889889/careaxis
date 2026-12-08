@@ -1,4 +1,4 @@
-import React,{useState} from 'react';
+import React,{useEffect,useState} from 'react';
 import {api,Icon,IconButton,Dialog,Empty,PageHeader,money,useCan} from './ui.jsx';
 import {t} from './i18n.js';
 
@@ -34,11 +34,14 @@ function TreatmentForm({treatment,onClose,onSaved}){
  </Dialog>;
 }
 
-export default function DentalPage({treatments,onSaved,onSell}){
+export default function DentalPage({treatments,onSaved,onSell,startAdding=false,onAddClosed}){
  const manage=useCan()('users.manage');
  const [editing,setEditing]=useState(null),[busyId,setBusyId]=useState(''),[error,setError]=useState(''),[query,setQuery]=useState('');
  const q=query.trim().toLowerCase(),shown=treatments.filter(x=>(x.name+' '+x.description).toLowerCase().includes(q));
- const saved=(x,m)=>{setEditing(null);setError('');onSaved(x,m);};
+ // Opened from the sidebar's Add treatment link; closing returns to the list address.
+ useEffect(()=>{if(startAdding&&manage)setEditing({kind:'treatment'});},[startAdding,manage]);
+ const close=()=>{setEditing(null);if(startAdding)onAddClosed?.();};
+ const saved=(x,m)=>{close();setError('');onSaved(x,m);};
  const toggle=async x=>{setBusyId(x.id);setError('');try{saved(await api('dental/treatments/'+x.id,{active:!x.active},'PATCH'),x.active?t('{name} switched off.',{name:x.name}):t('{name} switched on.',{name:x.name}));}catch(e){setError(e.message);}finally{setBusyId('');}};
  const group=(kind,title)=>{const rows=shown.filter(x=>x.kind===kind);return rows.length>0&&<section className="card"><div className="card-head"><h2 className="card-title">{title}</h2>{manage&&<button className="secondary small" onClick={()=>setEditing({kind})}><Icon name="plus" size={14}/>{kind==='package'?t('Add package'):t('Add treatment')}</button>}</div>
   <div className="tablewrap"><table className="table"><thead><tr><th>{t('Treatment')}</th><th className="num">{t('Price')}</th><th className="num">{t('Earlier price')}</th><th>{t('Status')}</th>{manage&&<th><span className="sr-only">{t('Actions')}</span></th>}</tr></thead>
@@ -55,6 +58,6 @@ export default function DentalPage({treatments,onSaved,onSell}){
   {!treatments.length?<Empty icon="doctor" title={t('No treatments yet')} detail={t('Add the treatments your dental clinic offers, with prices.')} action={manage?t('Add treatment'):undefined} onAction={()=>setEditing({})}/>
   :<>{group('treatment',t('Treatments'))}{group('package',t('Packages'))}{!shown.length&&<p className="table-empty">{t('No treatments match “{query}”.',{query})}</p>}</>}
   <p className="hint">{t('Offers such as 10% off bridges of 3+ units are given as a discount on the bill.')}</p>
-  {editing&&<TreatmentForm treatment={editing.id?editing:editing.kind?{kind:editing.kind,options:[]}:null} onClose={()=>setEditing(null)} onSaved={saved}/>}
+  {editing&&<TreatmentForm treatment={editing.id?editing:editing.kind?{kind:editing.kind,options:[]}:null} onClose={close} onSaved={saved}/>}
  </>;
 }

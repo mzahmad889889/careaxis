@@ -1,10 +1,13 @@
 import React,{useCallback,useEffect,useState} from 'react';
 import {IconButton,api,Icon,Dialog,Empty,PageHeader,Tabs,money,date,todayISO,useCan} from './ui.jsx';
 import {t} from './i18n.js';
+import {AccountingCharts} from './DashboardCharts.jsx';
 
 const PAYMENT_METHODS=['Cash','Card','Bank transfer','Mobile wallet','Other'];
 const EXPENSE_CATEGORIES=['Rent','Salaries','Supplies','Utilities','Maintenance','Marketing','Other'];
 const monthStart=()=>todayISO().slice(0,8)+'01';
+const daysAgo=n=>new Date(Date.parse(todayISO()+'T00:00:00Z')-n*86400000).toISOString().slice(0,10);
+const RANGES=[['today','Today'],['7','Last 7 days'],['30','Last 30 days'],['90','Last 90 days'],['month','This month'],['custom','Custom']];
 const sourceLabel=tx=>tx==='order'?t('Lab order'):tx==='visit'?t('Doctor fee'):tx==='charge'?t('Other charges'):tx==='dental'?t('Dental treatment'):t('Pharmacy sale');
 
 function PaymentDialog({bill,onClose,onSaved}){
@@ -65,25 +68,23 @@ function ExpenseDialog({onClose,onSaved}){
  </Dialog>;
 }
 
-function Breakdown({title,values,empty}){
- const entries=Object.entries(values).sort((a,b)=>b[1]-a[1]);
- return <section className="card pad"><h2 className="card-title">{title}</h2>{!entries.length?<p className="muted">{empty}</p>:<dl className="breakdown">{entries.map(([k,v])=><div key={k}><dt>{k}</dt><dd>{money(v)}</dd></div>)}</dl>}</section>;
-}
-
 function SummaryTab({onPay,onVoidBill,refreshKey}){
- const [preset,setPreset]=useState('custom'),[from,setFrom]=useState(monthStart()),[to,setTo]=useState(todayISO()),[data,setData]=useState(null),[error,setError]=useState('');
- const choose=p=>{setPreset(p);if(p==='today'){setFrom(todayISO());setTo(todayISO());}if(p==='month'){setFrom(monthStart());setTo(todayISO());}};
+ const [preset,setPreset]=useState('custom'),[from,setFrom]=useState(monthStart()),[to,setTo]=useState(todayISO()),[data,setData]=useState(null),[error,setError]=useState(''),[loading,setLoading]=useState(false);
+ const choose=p=>{setPreset(p);if(p==='today'){setFrom(todayISO());setTo(todayISO());}else if(p==='month'){setFrom(monthStart());setTo(todayISO());}else if(p!=='custom'){setFrom(daysAgo(Number(p)-1));setTo(todayISO());}};
+ const valid=!!from&&!!to&&from<=to&&(Date.parse(to)-Date.parse(from))/86400000<=366;
  useEffect(()=>{
-  if(!from||!to)return;setError('');
-  api(`accounting/summary?from=${from}&to=${to}&tzOffset=${new Date().getTimezoneOffset()}`).then(setData).catch(e=>{setError(e.message);setData(null);});
- },[from,to,refreshKey]);
+  if(!valid)return;let alive=true;setError('');setLoading(true);
+  api(`accounting/summary?from=${from}&to=${to}&tzOffset=${new Date().getTimezoneOffset()}`).then(x=>{if(alive)setData(x);}).catch(e=>{if(alive){setError(e.message);setData(null);}}).finally(()=>{if(alive)setLoading(false);});
+  return()=>{alive=false;};
+ },[from,to,valid,refreshKey]);
  return <>
-  <div className="toolbar card range-bar">
-   <div className="segmented" role="group" aria-label={t('Date range')}>{[['today',t('Today')],['month',t('This month')],['custom',t('Custom')]].map(([k,tx])=><button key={k} aria-pressed={preset===k} className={preset===k?'active':''} onClick={()=>choose(k)}>{tx}</button>)}</div>
+  <div className="toolbar card range-bar viz-filter">
+   <div className="segmented scroll" role="group" aria-label={t('Date range')}>{RANGES.map(([k,tx])=><button key={k} type="button" aria-pressed={preset===k} className={preset===k?'active':''} onClick={()=>choose(k)}>{t(tx)}</button>)}</div>
    {preset==='custom'&&<div className="range-inputs"><label>{t('From')}<input type="date" value={from} max={to} onChange={e=>setFrom(e.target.value)}/></label><label>{t('To')}<input type="date" value={to} min={from} max={todayISO()} onChange={e=>setTo(e.target.value)}/></label></div>}
+   {!valid&&<span className="field-error" role="alert">{t('Choose a range of up to one year, with the start before the end.')}</span>}
   </div>
   {error&&<div className="error" role="alert">{error}</div>}
-  {!data?!error&&<p className="muted" role="status">{t('Loading…')}</p>:<>
+  {!data?!error&&<p className="muted" role="status">{t('Loading…')}</p>:<div className={loading||!valid?'viz-loading':''}>
    <div className="kpis">
     <div className="kpi"><span>{t('Billed')}</span><strong>{money(data.income.total)}</strong><small>{t('Lab {lab} · Pharmacy {pharmacy} · Doctor fees {doctor} · Dental {dental} · Other {services}',{lab:money(data.income.lab),pharmacy:money(data.income.pharmacy),doctor:money(data.income.doctor||0),dental:money(data.income.dental||0),services:money(data.income.services||0)})}</small></div>
     <div className="kpi"><span>{t('Received')}</span><strong>{money(data.received.total)}</strong><small>{t('Payments recorded in range')}</small></div>
@@ -103,10 +104,7 @@ function SummaryTab({onPay,onVoidBill,refreshKey}){
      <div className={'kpi'+(data.stock.profit<0?' warn':'')}><span>{t('Total stock income (profit)')}</span><strong className={data.stock.profit<0?'neg':''}>{money(data.stock.profit)}</strong><small>{t('Stock in hand: sell price − retail price')}</small></div>
     </div>
    </section>
-   <div className="grid-2">
-    <Breakdown title={t('Received by method')} values={data.received.byMethod} empty={t('No payments in this range.')}/>
-    <Breakdown title={t('Expenses by category')} values={data.expenses.byCategory} empty={t('No expenses in this range.')}/>
-   </div>
+   <AccountingCharts data={data}/>
    <section className="card">
     <div className="card-head"><h2 className="card-title">{t('Amounts due')}</h2><span className="toolbar-note">{t('Oldest first')}{data.outstanding.items.length===50?' · '+t('first 50 shown'):''}</span></div>
     {!data.outstanding.items.length?<p className="table-empty">{t('Nothing is due. All bills are fully paid.')}</p>
@@ -119,7 +117,7 @@ function SummaryTab({onPay,onVoidBill,refreshKey}){
     :<div className="tablewrap"><table className="table compact"><thead><tr><th>{t('Date')}</th><th className="num">{t('Billed')}</th><th className="num">{t('Received')}</th><th className="num">{t('Expenses')}</th><th className="num">{t('Net cash')}</th></tr></thead>
      <tbody>{data.daily.map(d=><tr key={d.date}><td className="nowrap">{d.date}</td><td className="num">{money(d.income)}</td><td className="num">{money(d.received)}</td><td className="num">{money(d.expenses)}</td><td className={'num '+(d.received-d.expenses<0?'neg':'')}>{money(d.received-d.expenses)}</td></tr>)}</tbody></table></div>}
    </section>
-  </>}
+  </div>}
  </>;
 }
 

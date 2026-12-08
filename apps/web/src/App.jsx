@@ -29,7 +29,7 @@ const NAV=[
  {label:'Patients',icon:'users',items:[['patients','All patients','patients.view'],['patients/new','Register patient','patients.edit'],['patients/analytics','Patient analytics','patients.view'],['patients/suggestions','My suggestions','suggestions.create']]},
  {label:'Clinic',icon:'doctor',items:[['clinic/doctors','All doctors','doctors.view'],['clinic/doctors/new','Add doctor','doctors.manage']]},
  {label:'Laboratory',icon:'lab',items:[['lab/orders','Lab orders','orders.view'],['lab/report','Test report','results.enter|results.review'],['lab/new','New lab order','orders.create'],['lab/suggested','Suggested tests',['suggestions.view','orders.create']],['lab/reports','Reports','orders.view'],['lab/tests','Manage tests','catalog.manage'],['lab/packages','Test packages','catalog.manage']]},
- {label:'Dental',icon:'tooth',items:[['dental/treatments','Treatments & prices','patients.view']]},
+ {label:'Dental',icon:'tooth',items:[['dental/treatments','Treatments & prices','patients.view'],['dental/treatments/new','Add treatment','users.manage']]},
  {label:'Pharmacy',icon:'pill',items:[['pharmacy/stock','Medicine stock','medicines.view'],['pharmacy/sell','Sell medicines','sales.create'],['pharmacy/suggested','Suggested medicines',['suggestions.view','sales.create']],['pharmacy/sales','Sales history','sales.view'],['pharmacy/import','Import medicines','medicines.manage']]},
  {label:'Accounting',icon:'wallet',items:[['accounting/summary','Summary','accounting.view'],['accounting/payments','Payments','payments.view'],['accounting/expenses','Expenses','expenses.manage']]},
  {label:'Administration',icon:'shield',items:[['admin/users','Users','users.manage'],['admin/users/new','Add user','users.manage']]},
@@ -366,7 +366,7 @@ export default function App(){
       <OrderTable orders={filteredOrders} onOpen={openOrder} empty={orderEmpty(!!query||filter!=='All')}/>
      </section>
     </>}
-    {allowed&&route==='dental/treatments'&&<DentalPage treatments={treatments} onSell={can('sales.create')?()=>go('pharmacy/sell'):undefined} onSaved={(x,m)=>{setTreatments(l=>l.some(y=>y.id===x.id)?l.map(y=>y.id===x.id?x:y):[...l,x]);notify(m);}}/>}
+    {allowed&&(route==='dental/treatments'||route==='dental/treatments/new')&&<DentalPage treatments={treatments} startAdding={!blocked&&route==='dental/treatments/new'} onAddClosed={()=>go('dental/treatments',true)} onSell={can('sales.create')?()=>go('pharmacy/sell'):undefined} onSaved={(x,m)=>{setTreatments(l=>l.some(y=>y.id===x.id)?l.map(y=>y.id===x.id?x:y):[...l,x]);notify(m);}}/>}
     {allowed&&route==='lab/report'&&<LabReportPage key={reportPreset?.key||'report'} preset={reportPreset} patients={activePatients} doctors={doctors} catalog={catalog} packages={packages} organizationName={workspaceName} demo={demo} notify={notify} onSaved={o=>setOrders(list=>list.some(x=>x.id===o.id)?list:[...list,o])} onOpenOrder={openOrder}/>}
     {allowed&&route==='lab/tests'&&<>
      <PageHeader title={t('Manage tests')} description={t('Investigations, sample types, turnaround and prices for new lab orders.')}/>

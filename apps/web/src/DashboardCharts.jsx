@@ -26,8 +26,8 @@ function MoneyLines({data,caption}){
  const [at,setAt]=useState(null),ref=useRef(null),H=220,[box,W]=useWidth();
  const series=[['billed',t('Billed'),'var(--series-1)'],['received',t('Received'),'var(--series-2)']];
  const max=Math.max(...data.flatMap(d=>[d.billed,d.received])),ys=ticks(max),top=ys[ys.length-1];
- const x=i=>PAD.l+i*(W-PAD.l-PAD.r-64)/(data.length-1),y=v=>PAD.t+(H-PAD.t-PAD.b)*(1-v/top);
- const move=e=>{const r=ref.current.getBoundingClientRect(),px=(e.clientX-r.left)/r.width*W;setAt(Math.max(0,Math.min(data.length-1,Math.round((px-PAD.l)/((W-PAD.l-PAD.r-64)/(data.length-1))))));};
+ const span=W-PAD.l-PAD.r-64,gap=span/Math.max(1,data.length-1),x=i=>data.length===1?PAD.l+span/2:PAD.l+i*gap,y=v=>PAD.t+(H-PAD.t-PAD.b)*(1-v/top);
+ const move=e=>{const r=ref.current.getBoundingClientRect(),px=(e.clientX-r.left)/r.width*W;setAt(Math.max(0,Math.min(data.length-1,Math.round((px-PAD.l)/gap))));};
  const key=e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();setAt(a=>Math.max(0,Math.min(data.length-1,(a??data.length-1)+(e.key==='ArrowRight'?1:-1))));}};
  const last=data[data.length-1],ends=series.map(([k])=>({k,v:last[k],y:y(last[k])})).sort((a,b)=>a.y-b.y);
  if(ends.length===2&&ends[1].y-ends[0].y<14){const mid=(ends[0].y+ends[1].y)/2;ends[0].y=mid-7;ends[1].y=mid+7;}
@@ -51,24 +51,24 @@ function MoneyLines({data,caption}){
 }
 
 /** One count per day: columns with a hover tooltip; the busiest day is labelled. */
-function DayColumns({data,label,unit}){
- const [at,setAt]=useState(null),[box,W]=useWidth(),H=180,max=Math.max(...data.map(d=>d.count)),ys=ticks(Math.max(max,4),true),top=ys[ys.length-1];
+function DayColumns({data,label,unit,format}){
+ const [at,setAt]=useState(null),[box,W]=useWidth(),H=180,max=Math.max(...data.map(d=>d.count)),ys=format?ticks(max):ticks(Math.max(max,4),true),top=ys[ys.length-1],f=format||(v=>v),tick=format?compact:(v=>v);
  const slot=(W-PAD.l-PAD.r)/data.length,bw=Math.min(24,slot-6),y=v=>PAD.t+(H-PAD.t-PAD.b)*(1-v/top);
  const peak=data.reduce((b,d,i)=>d.count>data[b].count?i:b,0);
  return <div className="viz" ref={box}>
   <div className="viz-plot" onPointerLeave={()=>setAt(null)}>
    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label}>
-    {ys.map(v=><g key={v}><line x1={PAD.l} x2={W-PAD.r} y1={y(v)} y2={y(v)} className={v?'viz-grid':'viz-base'}/><text x={PAD.l-8} y={y(v)+4} className="viz-tick" textAnchor="end">{v}</text></g>)}
-    {data.map((d,i)=>{const cx=PAD.l+slot*i+slot/2;return <g key={d.key} className={'viz-hit'+(at===i?' on':'')} tabIndex={0} onPointerEnter={()=>setAt(i)} onFocus={()=>setAt(i)} onBlur={()=>setAt(null)} aria-label={`${d.label}: ${d.count} ${unit}`}>
+    {ys.map(v=><g key={v}><line x1={PAD.l} x2={W-PAD.r} y1={y(v)} y2={y(v)} className={v?'viz-grid':'viz-base'}/><text x={PAD.l-8} y={y(v)+4} className="viz-tick" textAnchor="end">{tick(v)}</text></g>)}
+    {data.map((d,i)=>{const cx=PAD.l+slot*i+slot/2;return <g key={d.key} className={'viz-hit'+(at===i?' on':'')} tabIndex={0} onPointerEnter={()=>setAt(i)} onFocus={()=>setAt(i)} onBlur={()=>setAt(null)} aria-label={`${d.label}: ${f(d.count)} ${unit}`}>
      <rect x={cx-slot/2} y={PAD.t} width={slot} height={H-PAD.t-PAD.b} fill="transparent"/>
      <path d={roundTop(cx-bw/2,y(d.count),bw,y(0)-y(d.count))} fill="var(--series-1)"/>
-     {i===peak&&d.count>0&&<text x={cx} y={y(d.count)-6} className="viz-label" textAnchor="middle">{d.count}</text>}
+     {i===peak&&d.count>0&&<text x={cx} y={y(d.count)-6} className="viz-label" textAnchor="middle">{format?compact(d.count):d.count}</text>}
      {showDate(i,data.length,W)&&<text x={cx} y={H-6} className="viz-tick" textAnchor="middle">{d.tick||d.label}</text>}
     </g>;})}
    </svg>
-   {at!==null&&<Tip W={W} x={PAD.l+slot*at+slot/2}><small>{data[at].label}</small><div><strong>{data[at].count}</strong> <span>{unit}</span></div></Tip>}
+   {at!==null&&<Tip W={W} x={PAD.l+slot*at+slot/2}><small>{data[at].label}</small><div><strong>{f(data[at].count)}</strong> <span>{unit}</span></div></Tip>}
   </div>
-  <Table caption={label} head={[t('Date'),unit]} rows={data.map(d=>[d.label,d.count])}/>
+  <Table caption={label} head={[t('Date'),unit]} rows={data.map(d=>[d.label,f(d.count)])}/>
  </div>;
 }
 
@@ -97,6 +97,32 @@ function Bars({rows,label,format=v=>v,sorted=true}){
 /** Bucket labels: a day (8 Dec), a week (1 Dec–7 Dec) or a month (Dec 2026). */
 const labelOf=(b,unit)=>unit==='day'?short(b.from):unit==='week'?(b.from===b.to?short(b.from):`${short(b.from)}–${short(b.to)}`):new Date(b.from+'T00:00:00Z').toLocaleDateString('en-GB',{month:'short',year:'numeric',timeZone:'UTC'});
 const shift=(iso,days)=>new Date(Date.parse(iso+'T00:00:00Z')+days*86400000).toISOString().slice(0,10);
+/** Buckets for a range, matching GET /api/dashboard. */
+export function bucketsFor(from,to){
+ const DAY=86400000,a=Date.parse(from+'T00:00:00Z'),b=Date.parse(to+'T00:00:00Z'),span=(b-a)/DAY+1,unit=span<=31?'day':span<=186?'week':'month',out=[];
+ for(let start=a;start<=b;){const s0=new Date(start),end=unit==='day'?start:unit==='week'?start+6*DAY:Date.UTC(s0.getUTCFullYear(),s0.getUTCMonth()+1,1)-DAY,last=Math.min(end,b);
+  out.push({key:new Date(start).toISOString().slice(0,10),from:new Date(start).toISOString().slice(0,10),to:new Date(last).toISOString().slice(0,10)});start=last+DAY;}
+ return {unit,buckets:out};
+}
+export const rangeText=(from,to)=>from===to?short(from)+' '+to.slice(0,4):`${short(from)}${from.slice(0,4)===to.slice(0,4)?'':' '+from.slice(0,4)} – ${short(to)} ${to.slice(0,4)}`;
+
+/** Accounting summary charts for its own date range: money over time, income by source, payments and expenses. */
+export function AccountingCharts({data}){
+ const {unit,buckets}=bucketsFor(data.from,data.to);
+ const sum=buckets.map(()=>({billed:0,received:0,expenses:0}));
+ for(const d of data.daily){const i=buckets.findIndex(b=>d.date>=b.from&&d.date<=b.to);if(i>=0){sum[i].billed+=d.income;sum[i].received+=d.received;sum[i].expenses+=d.expenses;}}
+ const rows=buckets.map((b,i)=>({key:b.key,label:labelOf(b,unit),tick:unit==='week'?short(b.from):unit==='month'?labelOf(b,unit).slice(0,3):short(b.from),billed:Math.round(sum[i].billed*100)/100,received:Math.round(sum[i].received*100)/100,count:Math.round(sum[i].expenses*100)/100}));
+ const span=rangeText(data.from,data.to),per=unit==='day'?t('by day'):unit==='week'?t('by week'):t('by month');
+ const sources=[['Lab',data.income.lab],['Pharmacy',data.income.pharmacy],['Doctor fees',data.income.doctor||0],['Dental',data.income.dental||0],['Other charges',data.income.services||0]].map(([l,v])=>({label:t(l),value:v}));
+ const methods=Object.entries(data.received.byMethod).map(([k,v])=>({label:t(k),value:v})),cats=Object.entries(data.expenses.byCategory).map(([k,v])=>({label:t(k),value:v}));
+ return <div className="viz-grid-cards">
+  <section className="card pad viz-card wide" aria-labelledby="acct-money"><h2 id="acct-money" className="card-title">{t('Billed and received')}</h2><p className="muted">{span} · {per} · {t('after discounts')}</p><MoneyLines data={rows} caption={t('Billed and received')+', '+span}/></section>
+  <section className="card pad viz-card" aria-labelledby="acct-src"><h2 id="acct-src" className="card-title">{t('Income by source')}</h2><p className="muted">{span}</p>{sources.some(x=>x.value>0)?<Bars rows={sources} label={t('Income by source')+', '+span} format={money}/>:<p className="table-empty">{t('No income in this range.')}</p>}</section>
+  <section className="card pad viz-card" aria-labelledby="acct-exp"><h2 id="acct-exp" className="card-title">{t('Expenses')}</h2><p className="muted">{span} · {per}</p>{data.expenses.total>0?<DayColumns data={rows} label={t('Expenses')+', '+span} unit={t('Expenses')} format={money}/>:<p className="table-empty">{t('No expenses in this range.')}</p>}</section>
+  <section className="card pad viz-card" aria-labelledby="acct-method"><h2 id="acct-method" className="card-title">{t('Received by method')}</h2><p className="muted">{span}</p>{methods.length?<Bars rows={methods} label={t('Received by method')+', '+span} format={money}/>:<p className="table-empty">{t('No payments in this range.')}</p>}</section>
+  <section className="card pad viz-card" aria-labelledby="acct-cat"><h2 id="acct-cat" className="card-title">{t('Expenses by category')}</h2><p className="muted">{span}</p>{cats.length?<Bars rows={cats} label={t('Expenses by category')+', '+span} format={money}/>:<p className="table-empty">{t('No expenses in this range.')}</p>}</section>
+ </div>;
+}
 const PRESETS=[['7','Last 7 days'],['14','Last 14 days'],['30','Last 30 days'],['90','Last 90 days'],['month','This month'],['custom','Custom']];
 const rangeOf=(preset,custom)=>{const today=todayISO();if(preset==='month')return {from:today.slice(0,8)+'01',to:today};if(preset==='custom')return custom;return {from:shift(today,1-Number(preset)),to:today};};
 const PREF='careaxis:overview-range';
