@@ -210,3 +210,9 @@ Do not market the roadmap items above as implemented functionality.
 
 The workspace and report header now use ORGANIZATION_NAME from deployment configuration, with a CareAxis Laboratory default. The public config response contains only demo mode and the display name. Historical issuer snapshots and editable organization settings remain future work.
 
+
+## Overview date range and dental add buttons (8 December 2026)
+
+- `GET /api/dashboard` accepts `from`/`to` (YYYY-MM-DD, validated, at most 366 days; default the last 14 days). Results come in `buckets` by day (up to 31 days), week (up to 186) or month; all sections, including lab order stages and top medicines, are limited to the range. Role checks are unchanged.
+- The Overview has a range bar (Last 7/14/30/90 days, This month, Custom). The preset is remembered in this browser; custom dates are not. Invalid ranges show a message and dim the charts.
+- Dental: Add treatment and Add package buttons in each list header (admins only); the form preselects the type.

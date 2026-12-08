@@ -15,9 +15,9 @@ function TreatmentForm({treatment,onClose,onSaved}){
   e.preventDefault();setBusy(true);setError('');
   const body={name:f.name,kind:f.kind,perUnit:f.perUnit,unit:f.perUnit?f.unit:'',description:f.description,
    ...(f.mode==='fixed'?{price:num(f.price),originalPrice:num(f.originalPrice),minPrice:null,maxPrice:null,options:[]}:f.mode==='range'?{price:null,originalPrice:null,minPrice:num(f.minPrice),maxPrice:num(f.maxPrice),options:[]}:{price:null,originalPrice:null,minPrice:null,maxPrice:null,options:f.options.map(o=>({...(o.id?{id:o.id}:{}),name:o.name,price:num(o.price),originalPrice:num(o.originalPrice)}))})};
-  try{onSaved(editing?await api('dental/treatments/'+treatment.id,body,'PATCH'):await api('dental/treatments',body),editing?t('Treatment updated.'):t('Treatment added.'));}catch(err){setError(err.message);}finally{setBusy(false);}
+  try{onSaved(editing?await api('dental/treatments/'+treatment.id,body,'PATCH'):await api('dental/treatments',body),editing?t('Treatment updated.'):f.kind==='package'?t('Package added.'):t('Treatment added.'));}catch(err){setError(err.message);}finally{setBusy(false);}
  };
- return <Dialog title={editing?t('Edit {name}',{name:treatment.name}):t('Add treatment')} onClose={onClose} dirty={dirty} busy={busy} wide>
+ return <Dialog title={editing?t('Edit {name}',{name:treatment.name}):f.kind==='package'?t('Add package'):t('Add treatment')} onClose={onClose} dirty={dirty} busy={busy} wide>
   <form className="form" onSubmit={submit}>
    <div className="form-row"><label>{t('Treatment name')}<input required minLength={2} maxLength={80} value={f.name} onChange={e=>set('name',e.target.value)}/></label>
     <label>{t('Type')}<select value={f.kind} onChange={e=>set('kind',e.target.value)}><option value="treatment">{t('Treatment')}</option><option value="package">{t('Package')}</option></select></label></div>
@@ -29,7 +29,7 @@ function TreatmentForm({treatment,onClose,onSaved}){
     <button type="button" className="secondary small" disabled={f.options.length>=6} onClick={()=>set('options',[...f.options,{name:'',price:'',originalPrice:''}])}><Icon name="plus" size={14}/>{t('Add option')}</button></>}
    <div className="form-row align-end"><label className="check-label"><input type="checkbox" checked={f.perUnit} onChange={e=>set('perUnit',e.target.checked)}/>{t('Priced per tooth or unit')}</label>{f.perUnit&&<label>{t('Unit name')}<input maxLength={20} value={f.unit} onChange={e=>set('unit',e.target.value)} placeholder={t('e.g. tooth')}/></label>}</div>
    {error&&<div className="error" role="alert">{error}</div>}
-   <div className="form-actions"><button type="button" className="secondary" onClick={onClose} disabled={busy}>{t('Cancel')}</button><button className="primary" disabled={busy}>{busy?t('Saving…'):editing?t('Save changes'):t('Add treatment')}</button></div>
+   <div className="form-actions"><button type="button" className="secondary" onClick={onClose} disabled={busy}>{t('Cancel')}</button><button className="primary" disabled={busy}>{busy?t('Saving…'):editing?t('Save changes'):f.kind==='package'?t('Add package'):t('Add treatment')}</button></div>
   </form>
  </Dialog>;
 }
@@ -40,7 +40,7 @@ export default function DentalPage({treatments,onSaved,onSell}){
  const q=query.trim().toLowerCase(),shown=treatments.filter(x=>(x.name+' '+x.description).toLowerCase().includes(q));
  const saved=(x,m)=>{setEditing(null);setError('');onSaved(x,m);};
  const toggle=async x=>{setBusyId(x.id);setError('');try{saved(await api('dental/treatments/'+x.id,{active:!x.active},'PATCH'),x.active?t('{name} switched off.',{name:x.name}):t('{name} switched on.',{name:x.name}));}catch(e){setError(e.message);}finally{setBusyId('');}};
- const group=(kind,title)=>{const rows=shown.filter(x=>x.kind===kind);return rows.length>0&&<section className="card"><div className="card-head"><h2 className="card-title">{title}</h2></div>
+ const group=(kind,title)=>{const rows=shown.filter(x=>x.kind===kind);return rows.length>0&&<section className="card"><div className="card-head"><h2 className="card-title">{title}</h2>{manage&&<button className="secondary small" onClick={()=>setEditing({kind})}><Icon name="plus" size={14}/>{kind==='package'?t('Add package'):t('Add treatment')}</button>}</div>
   <div className="tablewrap"><table className="table"><thead><tr><th>{t('Treatment')}</th><th className="num">{t('Price')}</th><th className="num">{t('Earlier price')}</th><th>{t('Status')}</th>{manage&&<th><span className="sr-only">{t('Actions')}</span></th>}</tr></thead>
    <tbody>{rows.map(x=><tr key={x.id} className={x.active?'':'inactive'}><td><strong>{x.name}</strong>{(x.description||x.perUnit)&&<span className="sub">{[x.description,x.perUnit&&t('per {unit}',{unit:x.unit||t('unit')})].filter(Boolean).join(' · ')}</span>}</td>
     <td className="num"><strong>{priceText(x)}</strong>{x.minPrice!=null&&<span className="sub">{t('Staff enter the price')}</span>}</td>
@@ -55,6 +55,6 @@ export default function DentalPage({treatments,onSaved,onSell}){
   {!treatments.length?<Empty icon="doctor" title={t('No treatments yet')} detail={t('Add the treatments your dental clinic offers, with prices.')} action={manage?t('Add treatment'):undefined} onAction={()=>setEditing({})}/>
   :<>{group('treatment',t('Treatments'))}{group('package',t('Packages'))}{!shown.length&&<p className="table-empty">{t('No treatments match “{query}”.',{query})}</p>}</>}
   <p className="hint">{t('Offers such as 10% off bridges of 3+ units are given as a discount on the bill.')}</p>
-  {editing&&<TreatmentForm treatment={editing.id?editing:null} onClose={()=>setEditing(null)} onSaved={saved}/>}
+  {editing&&<TreatmentForm treatment={editing.id?editing:editing.kind?{kind:editing.kind,options:[]}:null} onClose={()=>setEditing(null)} onSaved={saved}/>}
  </>;
 }
