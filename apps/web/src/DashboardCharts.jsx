@@ -74,9 +74,9 @@ function DayColumns({data,label,unit,format}){
 }
 
 /** Horizontal bars, one series, value at each bar's tip. */
-function Bars({rows,label,format=v=>v,sorted=true}){
+function Bars({rows,label,format=v=>v}){
  const [box,W]=useWidth();
- const list=sorted?[...rows].sort((a,b)=>b.value-a.value):rows,max=Math.max(...list.map(r=>r.value),1),[at,setAt]=useState(null);
+ const list=[...rows].sort((a,b)=>b.value-a.value),max=Math.max(...list.map(r=>r.value),1),[at,setAt]=useState(null);
  const L=Math.min(150,Math.round(W*0.34)),R=86,bh=18,gap=12,H=list.length*(bh+gap)+4,w=v=>(W-L-R)*v/max;
  return <div className="viz" ref={box}>
   <div className="viz-plot" onPointerLeave={()=>setAt(null)}>
@@ -92,6 +92,27 @@ function Bars({rows,label,format=v=>v,sorted=true}){
    {at!==null&&<Tip W={W} x={L+w(list[at].value)}><small>{list[at].label}</small><div><strong>{format(list[at].value)}</strong>{list[at].sub&&<span> {list[at].sub}</span>}</div></Tip>}
   </div>
   <Table caption={label} head={[t('Name'),t('Value')]} rows={list.map(r=>[r.label,format(r.value)])}/>
+ </div>;
+}
+
+/** Parts of a whole as a ring, with the total in the middle and every part named, counted and in percent beside it. */
+function Pie({rows,label,total,format=v=>v,empty}){
+ const [at,setAt]=useState(null),sum=rows.reduce((n,r)=>n+r.value,0),R=92,r=58,C=95;
+ const point=(rad,a)=>`${C+rad*Math.sin(a)},${C-rad*Math.cos(a)}`;
+ let from=0;
+ const parts=rows.map((x,i)=>{const a=from,b=from+(sum?x.value/sum:0)*2*Math.PI;from=b;return {...x,i,a,b,color:`var(--series-${i+1})`,share:sum?x.value/sum*100:0};});
+ const arc=({a,b})=>{if(b-a>=2*Math.PI-1e-6){const m=a+Math.PI;return `M${point(R,a)}A${R},${R} 0 1 1 ${point(R,m)}A${R},${R} 0 1 1 ${point(R,a)}ZM${point(r,a)}A${r},${r} 0 1 0 ${point(r,m)}A${r},${r} 0 1 0 ${point(r,a)}Z`;}
+  const big=b-a>Math.PI?1:0;return `M${point(R,a)}A${R},${R} 0 ${big} 1 ${point(R,b)}L${point(r,b)}A${r},${r} 0 ${big} 0 ${point(r,a)}Z`;};
+ const percent=x=>x.value>0&&x.share<1?'<1%':x.share>99&&x.value<sum?'>99%':Math.round(x.share)+'%';
+ return <div className="viz viz-pie">
+  <div className="viz-plot" onPointerLeave={()=>setAt(null)}>
+   <svg viewBox="0 0 190 190" role="group" aria-label={label}>
+    {!sum&&<circle cx={C} cy={C} r={(R+r)/2} fill="none" stroke="var(--border)" strokeWidth={R-r}/>}
+    {parts.filter(x=>x.value>0).map(x=><g key={x.label} className={'viz-hit'+(at===x.i?' on':'')} role="img" tabIndex={0} aria-label={`${x.label}: ${format(x.value)}, ${percent(x)}`} onPointerEnter={()=>setAt(x.i)} onFocus={()=>setAt(x.i)} onBlur={()=>setAt(null)}><path d={arc(x)} fill={x.color}/></g>)}
+    <text x={C} y={C-2} className="viz-hole" textAnchor="middle">{total(at===null?sum:parts[at].value)}</text><text x={C} y={C+16} className="viz-tick" textAnchor="middle">{at===null?t('Total'):percent(parts[at])}</text>
+   </svg>
+  </div>
+  {sum?<ul>{parts.map(x=><li key={x.label} className={at===x.i?'on':''} onPointerEnter={()=>setAt(x.value>0?x.i:null)} onPointerLeave={()=>setAt(null)}><i style={{background:x.color}}/><span>{x.label}</span><strong>{format(x.value)}</strong><small>{percent(x)}</small></li>)}</ul>:<p className="table-empty">{empty}</p>}
  </div>;
 }
 
@@ -147,9 +168,9 @@ export default function DashboardCharts({refreshKey}){
  const per=unit==='day'?t('by day'):unit==='week'?t('by week'):t('by month');
  const cards=[];
  if(d.money)cards.push(<section key="money" className="card pad viz-card wide"><h2 className="card-title">{t('Billed and received')}</h2><p className="muted">{span} · {per} · {t('after discounts')}</p><MoneyLines data={withLabels(d.money)} caption={t('Billed and received')+', '+span}/></section>);
- if(d.incomeBySource)cards.push(<section key="src" className="card pad viz-card"><h2 className="card-title">{t('Income by source')}</h2><p className="muted">{span}</p>{d.incomeBySource.some(r=>r.amount>0)?<Bars label={t('Income by source')+', '+span} rows={d.incomeBySource.map(r=>({label:t(r.source),value:r.amount}))} format={money}/>:<p className="table-empty">{t('No income in this range.')}</p>}</section>);
+ if(d.incomeBySource)cards.push(<section key="src" className="card pad viz-card"><h2 className="card-title">{t('Income by source')}</h2><p className="muted">{span}</p><Pie label={t('Income by source')+', '+span} rows={d.incomeBySource.map(r=>({label:t(r.source),value:r.amount}))} format={money} total={compact} empty={t('No income in this range.')}/></section>);
  if(d.registrations)cards.push(<section key="reg" className="card pad viz-card"><h2 className="card-title">{t('Patients registered')}</h2><p className="muted">{span} · {per}</p><DayColumns data={withLabels(d.registrations)} label={t('Patients registered')+', '+span} unit={t('patients')}/></section>);
- if(d.orderStages)cards.push(<section key="stage" className="card pad viz-card"><h2 className="card-title">{t('Lab orders by stage')}</h2><p className="muted">{t('Orders created')} {span}</p>{d.orderStages.some(r=>r.count>0)?<Bars sorted={false} label={t('Lab orders by stage')} rows={d.orderStages.map(r=>({label:t(STAGE[r.stage]),value:r.count}))}/>:<p className="table-empty">{t('No lab orders in this range.')}</p>}</section>);
+ if(d.orderStages)cards.push(<section key="stage" className="card pad viz-card"><h2 className="card-title">{t('Lab orders by stage')}</h2><p className="muted">{t('Orders created')} {span}</p><Pie label={t('Lab orders by stage')} rows={d.orderStages.map(r=>({label:t(STAGE[r.stage]),value:r.count}))} total={compact} empty={t('No lab orders in this range.')}/></section>);
  if(d.topMedicines)cards.push(<section key="med" className="card pad viz-card"><h2 className="card-title">{t('Top medicines sold')}</h2><p className="muted">{span} · {t('by units')}</p>{d.topMedicines.length?<Bars label={t('Top medicines sold')+', '+span} rows={d.topMedicines.map(r=>({label:r.name,value:r.quantity,sub:money(r.amount)}))} format={v=>t('{n} units',{n:v})}/>:<p className="table-empty">{t('No medicines sold in this range.')}</p>}</section>);
  return cards.length?<>{filter}<div className={'viz-grid-cards'+(loading||!valid?' viz-loading':'')}>{cards}</div></>:null;
 }

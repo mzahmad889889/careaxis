@@ -86,6 +86,13 @@ test('accounting/empty, settings/empty, lab-results/empty, users/empty: a brand-
  ok(!errors.length,errors.join('; '));
 },{as:fresh});
 
+test('overview: the pie charts add up, can be read by keyboard, and say when there is nothing',async({page})=>{
+ await open(page,'overview');const pie=page.locator('.viz-card',{hasText:'Lab orders by stage'}),n=(await data.admin.call('orders')).length;await pie.locator('.viz-pie').waitFor();
+ const counts=(await pie.locator('li strong').allInnerTexts()).map(Number);ok(counts.length===5&&counts.reduce((a,b)=>a+b,0)===n,'counts '+counts);
+ const slice=pie.locator('.viz-hit').first();await slice.focus();ok(/\d+, (\d+|<1|>99)%/.test(await slice.getAttribute('aria-label')),'name of a part');ok(/%/.test(await pie.locator('svg').textContent()),'share not shown on focus');
+ await page.getByRole('button',{name:'Custom'}).click();await page.getByLabel('From',{exact:true}).fill('2020-01-01');await page.getByLabel('To',{exact:true}).fill('2020-01-31');await page.getByText('No income in this range.').waitFor();await page.getByText('No lab orders in this range.').waitFor();await plain(page,'empty pies');
+});
+
 // ---- Search without a match ----
 for(const [feature,route,after,sa,label] of [['lab-results','lab/reports'],['lab-packages','lab/packages'],['pharmacy-sale','pharmacy/sales'],['super-admin','superadmin',saTab(1),true,' clinics'],['super-admin','superadmin',saTab(2),true,' users']])test(`${feature}/no-results: ${route}${label||''}`,async({page})=>{
  if(route==='lab/reports')await page.route('**/api/orders',async r=>{const a=await r.fetch(),b=await a.json();await r.fulfill({response:a,json:b.map(x=>({...x,status:'Review',results:x.results||[]}))});});
@@ -285,6 +292,7 @@ test('public-site/loading+slow+error: the home page stays useful without its pla
 },PUBLIC);
 test('public-site/empty+offline: no plans yet, and no connection',async({page})=>{
  await page.route('**/api/signup/options',async r=>{const a=await r.fetch();await r.fulfill({response:a,json:{...await a.json(),plans:[]}});});await page.goto(BASE+'/#home');await page.waitForLoadState('networkidle');await plain(page,'no plans');ok(!(await text(page)).includes(PLAN),'plan shown');
+ const cards=await page.locator('.lp-plan').allInnerTexts();ok(cards.length===3&&['5,000','7,000','15,000'].every((p,i)=>cards[i].includes(p)&&cards[i].includes('20,000')),'price cards: '+cards);
  await page.context().setOffline(true);await page.waitForTimeout(200);ok((await text(page)).length>400,'page lost offline');await plain(page,'offline');
 },PUBLIC);
 const signup=async(page,n)=>{await open(page,'signup');for(const [l,v] of [['Business name','Synthetic Form Clinic '+n],['Your name','Sample Owner'],['Email',`form-clinic${n}@example.test`],['Phone','03001230000']])await field(page,l).fill(v);const pw=page.locator('input[type=password]');await pw.nth(0).fill(STAFF_PASSWORD);await pw.nth(1).fill(STAFF_PASSWORD);};

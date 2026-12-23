@@ -83,7 +83,7 @@ Result correction from review back to processing is supported, with a required r
 
 This is a development demo, not a production-ready clinical or financial system. See [PROGRESS.md](PROGRESS.md) for the current checkpoint and verification status.
 
-Run `npm test` for API tests and `npm run build` for API compilation and React production bundling. The UI currently uses JavaScript JSX; API uses TypeScript. The compiled web app requires an API reverse proxy to `/api` for deployment. Production deployment, backup/restore, MongoDB integration tests, accessibility review and security review remain outstanding.
+Run `npm test` for API tests and `npm run build` for API compilation and React production bundling. The UI currently uses JavaScript JSX; API uses TypeScript. The compiled web app requires an API reverse proxy to `/api` for deployment. The storage tests run against a real database only when `MONGO_TEST_URI` names a local MongoDB server without a database, such as `mongodb://127.0.0.1:27017`; they create and drop their own test database. Set `E2E_MONGO` the same way to run the browser tests on MongoDB (each run leaves a `careaxis-e2e-…` database behind). Production deployment, backup/restore, accessibility review and security review remain outstanding.
 
 ## Laboratory display name
 

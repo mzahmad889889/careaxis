@@ -1576,4 +1576,12 @@ export default {
  "e.g. Dr. name":"مثلاً ڈاکٹر کا نام",
  "Qualifications":"قابلیت",
  "One per line":"ہر سطر میں ایک",
+ "Basic":"بیسک",
+ "Standard":"اسٹینڈرڈ",
+ "Premium":"پریمیم",
+ "For a small clinic or laboratory.":"چھوٹے کلینک یا لیبارٹری کے لیے۔",
+ "For a growing clinic with more staff.":"زیادہ عملے والے بڑھتے ہوئے کلینک کے لیے۔",
+ "The most features, for larger clinics.":"سب سے زیادہ سہولیات، بڑے کلینکس کے لیے۔",
+ "one-time installation and setup":"انسٹالیشن اور سیٹ اپ، صرف ایک بار",
+ "The features of each plan will be listed here soon.":"ہر پلان کی سہولیات جلد یہاں درج کی جائیں گی۔",
 };

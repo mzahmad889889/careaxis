@@ -19,7 +19,7 @@ This is not a production clinical system and not the complete clinic SaaS in the
 - Rejection walkthrough in demo mode: a collected sample was rejected from the Samples tab (category and reason required); the record stayed visible with its reason and replacement link, the order returned to awaiting collection, the replacement label printed with a recollection marker while the rejected label was withdrawn, and collecting the replacement moved the order back to Collected. Checked at a true 375 px width with the reject form open (no horizontal scroll).
 - Phone width: checked at a true 375 px viewport (same-origin frame) — no horizontal page scroll. A pre-existing overflow from the hidden table header was fixed.
 - Print: label layout was checked by applying the print stylesheet on screen at A4 width (58 × 34 mm labels, no clipped content). The browser's native print dialog and output on a physical label printer were not tested.
-- Not verified: scanning printed labels with a hardware scanner; MongoDB persistence against a running database.
+- Not verified: scanning printed labels with a hardware scanner.
 
 ## Implemented
 
@@ -38,7 +38,7 @@ This is not a production clinical system and not the complete clinic SaaS in the
 - Rejection is not atomic across records. Guarded: a failure at any write leaves either nothing changed, a "rejection in progress" marker, or a rejected sample without its replacement; the repair action completes these, keeps the original reason/actor/time and creates at most one replacement. Remaining limits, stated precisely:
   - A status change (manual collection step, auto-advance after a collection, or results submission) whose completeness check finished *before* the marker was written can still commit afterwards. If it lands while the rejection is moving the order back, the rejection moves it back again (bounded retries) or, if the order reached review/verified, removes its own marker and returns 409. If such a results submission lands after the rejection finished, the order can be in review with a rejected sample; repair will not change it. Returning the results for correction and then using "Return order to collection" recovers it.
   - A "rejection in progress" marker blocks the order until the request finishes or a repair completes it after one minute. A request that takes longer than one minute can be completed by a repair in parallel; the steps are idempotent, so this does not create a second replacement.
-  - The guards rely on single-record conditional updates (status checks). The in-memory store is tested; MongoDB conditional updates are used the same way but are not integration-tested.
+  - The guards rely on single-record conditional updates (status checks). Both stores are tested; the MongoDB tests need a local server (`MONGO_TEST_URI`, see README).
   - Lease timing uses the server clock.
 - Rejection reasons are not yet reported or analysed (for example per collector or per category).
 - Labels are laid out for A4 cut-outs, not for a specific label printer or label stock.
@@ -190,7 +190,7 @@ Implemented as described in the README. Known limits:
 - Rejection reporting, label-printer templates, configurable organization/report identity and analyzer integrations.
 - Finer roles (for example separate collection, technician and pathologist roles), organization onboarding, branch controls and production-ready audit operations.
 - Clinic OPD/appointments/EMR, pharmacy stock and dispensing, unified billing/ledger/refunds/cash closing, and employee/attendance/payroll features from the supplied brief.
-- Deployment hardening, backup/restore, MongoDB integration coverage, accessibility review and a production security review.
+- Deployment hardening, backup/restore, accessibility review and a production security review.
 
 ## Known differences from the supplied brief
 

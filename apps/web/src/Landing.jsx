@@ -45,6 +45,14 @@ const FAQ=[
  ['Can we bring our medicine list?','Yes. Save your list from Excel as CSV and import it on the pharmacy stock page. Existing items are skipped, and rows with problems are listed.'],
 ];
 
+// Shown while no plans are published in Super Admin; published plans replace them. They are only prices on this page:
+// a plan does not switch any feature on or off, and what each one includes is still to be decided.
+const PRICES=[
+ {name:'Basic',price:5000,setup:20000,text:'For a small clinic or laboratory.'},
+ {name:'Standard',price:7000,setup:20000,text:'For a growing clinic with more staff.'},
+ {name:'Premium',price:15000,setup:20000,text:'The most features, for larger clinics.'},
+];
+
 /**
  * Fades sections in as they scroll into view. Content is hidden only once this runs (the can-reveal
  * class), content added later (plans from the server) is picked up, and everything already on screen
@@ -161,6 +169,11 @@ export default function Landing({lang,onLang,theme,onTheme,onSignIn,onSignUp,dem
        <h3>{p.name}</h3><p className="lp-price"><strong>{money(p.price)}</strong><span>{t('per month')}</span></p>{p.description&&<p>{p.description}</p>}
        {signupOpen&&<button className={i===Math.floor((options.plans.length-1)/2)&&options.plans.length>1?'primary block':'secondary block'} onClick={onSignUp}>{t('Start free trial')}</button>}
       </article>)}</div>
+     :options?<><div className="lp-plans">{PRICES.map((p,i)=><article key={p.name} className={'lp-plan'+(i===1?' featured':'')}>
+       <h3>{t(p.name)}</h3><p>{t(p.text)}</p><p className="lp-price"><strong>{money(p.price)}</strong><span>{t('per month')}</span></p>
+       <p className="lp-setup"><strong>{money(p.setup)}</strong> {t('one-time installation and setup')}</p>
+       {signupOpen&&<button className={i===1?'primary block':'secondary block'} onClick={onSignUp}>{t('Start free trial')}</button>}
+      </article>)}</div><p className="lp-plans-note">{t('The features of each plan will be listed here soon.')}</p></>
      :<div className="lp-plan-empty reveal"><p>{t('Plans and prices are announced when you create your account. Start with the free trial; you only pay when you choose a plan.')}</p>{signupOpen&&<button className="primary" onClick={onSignUp}>{t('Start free trial')}</button>}</div>}
     </div>
    </section>

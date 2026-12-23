@@ -70,9 +70,10 @@ Found and fixed by the state tests:
 
 ## Security review
 
-A focused review covered the changed code: the new request check, draft key, session handling and browser storage. The access rules, tenant separation and cross-site check still apply to the new route, and tests confirm that another user or clinic cannot read a stored answer. One flaw was found and fixed (above). Open items, both older than this work:
+A focused review covered the changed code: the new request check, draft key, session handling and browser storage. The access rules, tenant separation and cross-site check still apply to the new route, and tests confirm that another user or clinic cannot read a stored answer. One flaw was found and fixed (above). Items older than this work:
 
-- **Critical advisories in the MongoDB driver** (GHSA-qmhq-mh7j-xr7c, GHSA-77w5-j825-v4qm, GHSA-c5cf-gf4q-92vj). `npm audit` offers a fix. Production dependencies were left alone because that needs approval. Whether CareAxis's configuration is exposed: needs_validation.
+- **MongoDB driver advisories: fixed after the audit** (GHSA-qmhq-mh7j-xr7c, GHSA-77w5-j825-v4qm, GHSA-c5cf-gf4q-92vj). Mongoose went from 8.24.8 to 9.13.6 and the driver from 6.20.0 to 7.9.1; `npm audit --omit=dev` now reports 0. Records written by the old driver were read and updated by the new one on MongoDB 7.0 and 8.2. While testing, record lists on MongoDB turned out to come back in random order; they now come in the order they were added.
+- **Development only:** `npm audit` still lists one critical advisory in Vite (GHSA-p4f5-76q4-ffq7), for a development server open to the network. Here it listens on this computer only (`127.0.0.1`), and it is not part of the live site.
 - **Security headers are missing here.** The unmerged branch `claude/optimistic-bardeen-m6zgdg` has a commit titled "Add security headers and update outdated docs". It was not reviewed or merged.
 
 ## Limits of the design
@@ -86,7 +87,7 @@ A focused review covered the changed code: the new request check, draft key, ses
 - Firefox, Safari/WebKit and real phones or tablets; browser zoom (narrow widths were tested instead)
 - Screen readers; the Urdu wording by a fluent reader
 - Printed paper: labels, 80 mm slips, A4 reports
-- MongoDB: tests used the in-memory store
+- The version of the live MongoDB server (tested here: 7.0.24 and 8.2.6)
 - Many users at once, large data sets and long sessions
 - The live site
 
@@ -106,7 +107,7 @@ The Facebook reel given as a reference was not viewed; the ten states follow the
 
 ## Production readiness
 
-Ready for your review and a trial on a staging copy with MongoDB. Before going live: decide on the MongoDB driver update and security headers, print one of each document, and try one iPhone and one Android phone. Deploy outside working hours, since a restart signs everyone out and drops drafts.
+Ready for your review and a trial on a staging copy with MongoDB. Before going live: decide on the security headers, check that the live MongoDB server is a supported version, print one of each document, and try one iPhone and one Android phone. Deploy outside working hours, since a restart signs everyone out and drops drafts.
 
 ## Run the checks
 
