@@ -38,31 +38,67 @@ export async function emailInUse(raw:Store,defaultTenant:string,email:string){
 }
 export const releaseEmail=(store:Store,email:string)=>store.remove('accounts',PLATFORM,email).catch(()=>false);
 
-// --- Platform settings: set by the server owner. Nothing is preset: no prices or bank details. -----------
-export type Plan={id:string;name:string;price:number;description:string};
-export type PlatformSettings={trialDays:number;plans:Plan[];paymentInstructions:string;signupOpen:boolean};
-const DEFAULT_SETTINGS:PlatformSettings={trialDays:14,plans:[],paymentInstructions:'',signupOpen:true};
+// --- Platform settings: set by the server owner, starting from the plans below. Bank details are never preset. ---
+// A plan records what a clinic pays for. It does not switch any feature on or off: every clinic has all of them.
+export const MODULES=['clinic','lab','pharmacy','dental','accounting'];
+export type Plan={id:string;name:string;price:number;description:string;modules:string[];branches:boolean};
+export type PlatformSettings={trialDays:number;plans:Plan[];setupFee:number;modulePrices:Record<string,number>;paymentInstructions:string;signupOpen:boolean};
+const DEFAULT_PLANS:Plan[]=[
+ {id:'basic',name:'Basic',price:3000,description:'For a small clinic or laboratory.',modules:['clinic','lab'],branches:false},
+ {id:'pro',name:'Pro',price:5000,description:'Every module, for one clinic.',modules:MODULES,branches:false},
+ {id:'premium',name:'Premium',price:15000,description:'For more than one branch.',modules:MODULES,branches:true},
+];
+const PRO=DEFAULT_PLANS[1];
+const DEFAULT_SETTINGS:PlatformSettings={trialDays:14,plans:DEFAULT_PLANS,setupFee:20000,modulePrices:Object.fromEntries(MODULES.map(m=>[m,1500])),paymentInstructions:'',signupOpen:true};
 export async function platformSettings(store:Store):Promise<PlatformSettings>{
  const s=(await store.list('settings',PLATFORM)).find(x=>x.id==='platform');
- return s?{...DEFAULT_SETTINGS,...s.value}:DEFAULT_SETTINGS;
+ if(!s)return DEFAULT_SETTINGS;
+ // Settings saved before plans had modules: those plans include everything. With no plans saved, the built-in ones apply.
+ const plans=(s.value.plans||[]).map((p:Data)=>({...p,modules:p.modules||MODULES,branches:!!p.branches})) as Plan[];
+ return {...DEFAULT_SETTINGS,...s.value,plans:plans.length?plans:DEFAULT_PLANS};
 }
 export function parseSettings(b:any):PlatformSettings{
  if(!b||typeof b!=='object')fail('Send the platform settings.');
- const unknown=Object.keys(b).filter(k=>!['trialDays','plans','paymentInstructions','signupOpen'].includes(k));
+ const unknown=Object.keys(b).filter(k=>!['trialDays','plans','setupFee','modulePrices','paymentInstructions','signupOpen'].includes(k));
  if(unknown.length)fail(`Unknown fields: ${unknown.join(', ')}.`);
  if(!Number.isInteger(b.trialDays)||b.trialDays<1||b.trialDays>90)fail('Trial length must be 1–90 days.');
  if(typeof b.signupOpen!=='boolean')fail('Sign-up open must be true or false.');
  if(!Array.isArray(b.plans)||b.plans.length>6)fail('Add up to 6 plans.');
- const ids=new Set<string>();
+ const rupees=(v:unknown,label:string,min:number)=>{if(!Number.isInteger(v)||(v as number)<min||(v as number)>10_000_000)fail(`${label} must be a whole number of rupees from ${min} to 10,000,000.`);return v as number;};
+ const setupFee=b.setupFee===undefined?DEFAULT_SETTINGS.setupFee:rupees(b.setupFee,'Installation fee',0);
+ const given=b.modulePrices===undefined?DEFAULT_SETTINGS.modulePrices:b.modulePrices;
+ if(!given||typeof given!=='object'||Object.keys(given).some(k=>!MODULES.includes(k)))fail('Send a price for each module.');
+ const modulePrices=Object.fromEntries(MODULES.map(m=>[m,rupees(given[m],'Module price',1)]));
+ const ids=new Set<string>(['custom']);
  const plans=b.plans.map((p:any)=>{
   if(!p||typeof p!=='object')fail('Each plan needs a name and a monthly price.');
   const id=typeof p.id==='string'&&/^[a-z0-9-]{1,40}$/.test(p.id)?p.id:randomUUID().slice(0,8);
   if(ids.has(id))fail('Each plan needs its own id.');ids.add(id);
   if(!Number.isInteger(p.price)||p.price<1||p.price>10_000_000)fail('Plan price must be a whole number of rupees from 1 to 10,000,000.');
-  return {id,name:text(p.name,'Plan name',2,60),price:p.price,description:text(p.description,'Plan description',0,200)};
+  return {id,name:text(p.name,'Plan name',2,60),price:p.price,description:text(p.description,'Plan description',0,200),modules:p.modules===undefined?MODULES:parseModules(p.modules),branches:p.branches===true};
  });
- return {trialDays:b.trialDays,plans,paymentInstructions:text(b.paymentInstructions,'Payment instructions',0,1000),signupOpen:b.signupOpen};
+ return {trialDays:b.trialDays,plans,setupFee,modulePrices,paymentInstructions:text(b.paymentInstructions,'Payment instructions',0,1000),signupOpen:b.signupOpen};
 }
+
+/** Module ids, checked and in a fixed order. */
+function parseModules(v:unknown):string[]{
+ if(!Array.isArray(v)||!v.length||v.some(m=>!MODULES.includes(m))||new Set(v).size!==v.length)fail('Choose at least one module.');
+ return MODULES.filter(m=>(v as string[]).includes(m));
+}
+/** Price of a custom plan: the sum of its modules, but never more than a plan that has all of them. */
+export const customPrice=(modules:string[],s:PlatformSettings)=>Math.min(modules.reduce((n,m)=>n+s.modulePrices[m],0),...s.plans.filter(p=>modules.every(m=>p.modules.includes(m))).map(p=>p.price));
+/** The plan a clinic chose, with the price worked out here and never taken from the request. */
+export function choosePlan(b:any,s:PlatformSettings){
+ if(b?.planId==='custom'){const modules=parseModules(b.modules);return {planId:'custom',planName:'Custom',planPrice:customPrice(modules,s),modules,branches:false};}
+ const plan=s.plans.find(p=>p.id===b?.planId);
+ if(!plan)fail('Choose one of the available plans.');
+ return {planId:plan.id,planName:plan.name,planPrice:plan.price,modules:plan.modules,branches:plan.branches};
+}
+/** A workspace's plan. Those from before plans existed, and the main workspace, are on Pro. */
+export const planOf=(org:Data|null)=>org?.planId?{id:org.planId as string,name:org.planName as string,price:(org.planPrice??null) as number|null,modules:(org.modules||MODULES) as string[],branches:!!org.branches}
+ :{id:PRO.id,name:PRO.name,price:PRO.price,modules:PRO.modules,branches:PRO.branches};
+/** The installation fee is paid once: with the first payment. */
+export const setupDue=(org:Data)=>!(org.payments||[]).some((p:Data)=>p.status==='approved');
 
 // --- Subscription state -------------------------------------------------------------------------
 // A suspended clinic counts as expired: it can sign in and view its records, but cannot change anything
@@ -94,12 +130,11 @@ export function parseLogo(v:unknown){
 
 function parsePayment(b:any,settings:PlatformSettings){
  if(!b||typeof b!=='object')fail('Send the payment details.');
- const plan=settings.plans.find(p=>p.id===b.planId);
- if(!plan)fail('Choose one of the available plans.');
+ const plan=choosePlan(b,settings);
  if(!PAYMENT_METHODS.includes(b.method))fail(`Choose a payment method: ${PAYMENT_METHODS.join(', ')}.`);
  if(typeof b.amount!=='number'||!Number.isFinite(b.amount)||b.amount<=0||b.amount>10_000_000)fail('Enter the amount you paid in rupees.');
  const reference=text(b.reference,'Transaction ID',4,60);
- return {id:randomUUID(),planId:plan.id,planName:plan.name,planPrice:plan.price,method:b.method,amount:b.amount,reference,status:'pending'};
+ return {id:randomUUID(),...plan,method:b.method,amount:b.amount,reference,status:'pending'};
 }
 
 // --- Starter medicine list -------------------------------------------------------------------------
@@ -128,7 +163,7 @@ export function registerSignup(app:Express,raw:Store,startSession:SessionStarter
  const attempts=new Map<string,{count:number;until:number}>();
  app.get('/api/signup/options',async(_req,res)=>{
   const s=await platformSettings(raw);
-  res.json({open:s.signupOpen,trialDays:s.trialDays,plans:s.plans,paymentInstructions:s.paymentInstructions,paymentMethods:PAYMENT_METHODS});
+  res.json({open:s.signupOpen,trialDays:s.trialDays,plans:s.plans,setupFee:s.setupFee,modulePrices:s.modulePrices,paymentInstructions:s.paymentInstructions,paymentMethods:PAYMENT_METHODS});
  });
  app.post('/api/signup',async(req:Request,res:Response)=>{
   const now=Date.now(),ip=req.ip||'local';
@@ -137,19 +172,21 @@ export function registerSignup(app:Express,raw:Store,startSession:SessionStarter
   const settings=await platformSettings(raw);
   if(!settings.signupOpen)fail('New sign-ups are closed. Contact the CareAxis team.',403);
   const b=req.body&&typeof req.body==='object'?req.body:{};
-  const unknown=Object.keys(b).filter(k=>!['organizationName','ownerName','email','phone','password','address','city','logo','payment'].includes(k));
+  const unknown=Object.keys(b).filter(k=>!['organizationName','ownerName','email','phone','password','address','city','logo','plan','payment'].includes(k));
   if(unknown.length)fail(`Unknown fields: ${unknown.join(', ')}.`);
   const organizationName=text(b.organizationName,'Business name',2,100),ownerName=text(b.ownerName,'Your name',2,100);
   const email=normalEmail(b.email),password=validPassword(b.password);
   const phone=text(b.phone,'Phone',10,16);if(!PHONE.test(phone))fail('Phone must be 10–15 digits, optionally starting with +.');
   const address=text(b.address,'Address',0,200),city=text(b.city,'City',0,60),logo=parseLogo(b.logo);
   const payment=b.payment===undefined||b.payment===null?null:parsePayment(b.payment,settings);
+  // With a payment, its plan counts.
+  const plan=payment?{planId:payment.planId,planName:payment.planName,planPrice:payment.planPrice,modules:payment.modules,branches:payment.branches}:b.plan===undefined?{}:choosePlan(b.plan,settings);
   if(email===ownerEmail.toLowerCase()||await emailInUse(raw,defaultTenant,email))fail('Another account already uses this email.',409);
   bucket.count++;attempts.set(ip,bucket);
   const tenant='org_'+randomBytes(9).toString('hex'),userId=randomUUID(),at=new Date(now).toISOString();
   await claimEmail(raw,email,tenant,userId);
   try{
-   await raw.add('organizations',PLATFORM,{id:tenant,name:organizationName,email,phone,address,city,ownerUserId:userId,hasLogo:!!logo,
+   await raw.add('organizations',PLATFORM,{id:tenant,name:organizationName,email,phone,address,city,ownerUserId:userId,hasLogo:!!logo,...plan,
     trialEndsAt:new Date(now+settings.trialDays*DAY).toISOString(),paidUntil:null,
     payments:payment?[{...payment,submittedAt:at,submittedBy:email}]:[],createdAt:at});
    if(logo)await raw.add('logos',PLATFORM,{id:tenant,...logo});
@@ -165,8 +202,8 @@ export function registerSignup(app:Express,raw:Store,startSession:SessionStarter
 /** Signed-in routes: the user's own workspace and its subscription payments. */
 export function registerOrganization(app:Express,raw:Store,defaultTenant:string,defaultName:string){
  const orgOf=async(tenant:string)=>tenant===defaultTenant?null:(await raw.list('organizations',PLATFORM)).find(o=>o.id===tenant)||null;
- const summary=(org:Data|null)=>org?{name:org.name,hasLogo:!!org.hasLogo,email:org.email,phone:org.phone,address:org.address,city:org.city,payments:org.payments||[],...subscriptionState(org)}
-  :{name:defaultName,hasLogo:false,status:'active',until:null,daysLeft:null,blocked:false,payments:[]};
+ const summary=(org:Data|null)=>org?{name:org.name,hasLogo:!!org.hasLogo,email:org.email,phone:org.phone,address:org.address,city:org.city,payments:org.payments||[],plan:planOf(org),setupDue:setupDue(org),...subscriptionState(org)}
+  :{name:defaultName,hasLogo:false,status:'active',until:null,daysLeft:null,blocked:false,payments:[],plan:planOf(null)};
 
  app.get('/api/organization',async(_req,res)=>{
   const u=currentUser(),org=await orgOf(u.tenant);

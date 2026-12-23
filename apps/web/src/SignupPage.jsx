@@ -1,8 +1,9 @@
-import React,{useState} from 'react';
+import React,{useEffect,useState} from 'react';
 import {api,Icon,money} from './ui.jsx';
 import {t,plural} from './i18n.js';
 import {useLoad} from './resources.js';
 import {LoadGate,ConnectionBanner} from './states.jsx';
+import {PlanPicker,planPayload,planPrice,planReady,recommended} from './plans.jsx';
 
 const LOGO_TYPES=['image/png','image/jpeg','image/webp'],LOGO_MAX=300_000;
 const STEPS=['Business details','Logo and address','Plan and payment'];
@@ -19,29 +20,30 @@ export function readLogo(file){
 }
 
 /** Payment fields shared by sign-up and Settings → Subscription. Payments are made outside the app. */
-export function PaymentFields({options,value,onChange}){
+export function PaymentFields({options,value,onChange,setupDue}){
  const set=(k,v)=>onChange({...value,[k]:v});
- const plan=options.plans.find(p=>p.id===value.planId);
+ const monthly=planPrice(value,options),setup=setupDue?options.setupFee:0;
  return <>
-  <fieldset className="role-picker"><legend>{t('Plan')}</legend>
-   {options.plans.map(p=><label key={p.id} className={'role-option'+(value.planId===p.id?' chosen':'')}><input type="radio" name="plan" value={p.id} checked={value.planId===p.id} onChange={()=>onChange({...value,planId:p.id,amount:String(p.price)})}/><span><strong>{p.name} · {t('{amount} per month',{amount:money(p.price)})}</strong>{p.description&&<small>{p.description}</small>}</span></label>)}
-  </fieldset>
+  <PlanPicker options={options} value={value} onChange={c=>onChange({...value,...c,amount:planReady(c)?String(planPrice(c,options)+setup):''})}/>
+  {planReady(value)&&<p className="callout">{setup?t('First payment: {monthly} for one month + {setup} for installation = {total}.',{monthly:money(monthly),setup:money(setup),total:money(monthly+setup)}):t('{amount} per month',{amount:money(monthly)})}</p>}
   {options.paymentInstructions&&<div className="callout"><strong>{t('How to pay')}</strong><p className="pre-wrap">{options.paymentInstructions}</p></div>}
   <div className="form-row">
    <label>{t('Payment method')}<select required value={value.method} onChange={e=>set('method',e.target.value)}><option value="" disabled>{t('Choose')}</option>{options.paymentMethods.map(m=><option key={m} value={m}>{t(m)}</option>)}</select></label>
    <label>{t('Amount paid (Rs.)')}<input type="number" min="1" step="1" required value={value.amount} onChange={e=>set('amount',e.target.value)}/></label>
   </div>
   <label>{t('Transaction ID / reference')}<input required minLength={4} maxLength={60} value={value.reference} onChange={e=>set('reference',e.target.value)} placeholder={t('From your bank, JazzCash or EasyPaisa receipt')}/></label>
-  {plan&&<p className="hint">{t('Your payment is checked by the CareAxis team. You can use the workspace while it is reviewed.')}</p>}
+  {planReady(value)&&<p className="hint">{t('Your payment is checked by the CareAxis team. You can use the workspace while it is reviewed.')}</p>}
  </>;
 }
-export const paymentPayload=v=>({planId:v.planId,method:v.method,amount:Number(v.amount),reference:v.reference.trim()});
-export const paymentReady=v=>v.planId&&v.method&&Number(v.amount)>0&&v.reference.trim().length>=4;
+export const paymentPayload=v=>({...planPayload(v),method:v.method,amount:Number(v.amount),reference:v.reference.trim()});
+export const paymentReady=v=>planReady(v)&&v.method&&Number(v.amount)>0&&v.reference.trim().length>=4;
 
-export default function SignupPage({onDone,onCancel}){
+export default function SignupPage({onDone,onCancel,plan:chosen}){
  const [step,setStep]=useState(0),load=useLoad(()=>api('signup/options'),[]),options=load.data,[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const [f,setF]=useState({organizationName:'',ownerName:'',email:'',phone:'',password:'',confirm:'',address:'',city:'',logo:''});
- const [payNow,setPayNow]=useState(false),[pay,setPay]=useState({planId:'',method:'',amount:'',reference:''});
+ const [payNow,setPayNow]=useState(false),[pay,setPay]=useState({planId:chosen?.planId||'',modules:chosen?.modules||[],method:'',amount:'',reference:''});
+ // A plan is always chosen: the one picked on the home page, else the recommended one.
+ useEffect(()=>{if(!options)return;setPay(p=>{const c=p.planId==='custom'||options.plans.some(x=>x.id===p.planId)?p:{...p,planId:recommended(options.plans),modules:[]};return {...c,amount:c.amount||String(planPrice(c,options)+options.setupFee)};});},[options]);
  const set=(k,v)=>setF(p=>({...p,[k]:v}));
  const next=e=>{e.preventDefault();setError('');if(step===0&&f.password!==f.confirm){setError(t('Passwords do not match.'));return;}setStep(step+1);};
  const chooseLogo=async file=>{setError('');if(!file)return;try{set('logo',await readLogo(file));}catch(err){setError(err.message);}};
@@ -49,7 +51,7 @@ export default function SignupPage({onDone,onCancel}){
   e.preventDefault();setBusy(true);setError('');
   const {confirm,logo,address,city,...details}=f;
   try{
-   await api('signup',{...details,...(address.trim()?{address}:{}),...(city.trim()?{city}:{}),...(logo?{logo}:{}),...(payNow?{payment:paymentPayload(pay)}:{})});
+   await api('signup',{...details,...(address.trim()?{address}:{}),...(city.trim()?{city}:{}),...(logo?{logo}:{}),...(payNow?{payment:paymentPayload(pay)}:{plan:planPayload(pay)})});
    await onDone();
   }catch(err){setError(err.message);if(err.status===409)setStep(0);}finally{setBusy(false);}
  };
@@ -91,13 +93,11 @@ export default function SignupPage({onDone,onCancel}){
     <h1>{t('Plan and payment')}</h1>
     {!options?<LoadGate load={load} card={false} rows={3} title={t('Plans could not be loaded')}/>:<>
      <p className="hint">{plural(options.trialDays,'Your workspace starts with a {n}-day free trial.','Your workspace starts with a {n}-day free trial.')}</p>
-     {options.plans.length?<>
-      <div className="segmented scroll" role="group" aria-label={t('Payment')}><button type="button" aria-pressed={!payNow} className={!payNow?'active':''} onClick={()=>setPayNow(false)}>{t('Start free trial, pay later')}</button><button type="button" aria-pressed={payNow} className={payNow?'active':''} onClick={()=>setPayNow(true)}>{t('I have paid')}</button></div>
-      {payNow?<PaymentFields options={options} value={pay} onChange={setPay}/>:<p className="hint">{t('You can choose a plan and send your payment any time from Settings.')}</p>}
-     </>:<div className="callout">{t('Plans are not published yet. Start your free trial now; you can pay from Settings later.')}</div>}
+     <div className="segmented scroll" role="group" aria-label={t('Payment')}><button type="button" aria-pressed={!payNow} className={!payNow?'active':''} onClick={()=>setPayNow(false)}>{t('Start free trial, pay later')}</button><button type="button" aria-pressed={payNow} className={payNow?'active':''} onClick={()=>setPayNow(true)}>{t('I have paid')}</button></div>
+      {payNow?<PaymentFields options={options} value={pay} onChange={setPay} setupDue/>:<><PlanPicker options={options} value={pay} onChange={c=>setPay(p=>({...p,...c,amount:planReady(c)?String(planPrice(c,options)+options.setupFee):''}))}/><p className="hint">{t('You pay nothing now. You can change the plan and send your payment any time from Settings.')}</p></>}
     </>}
     {error&&<div className="error" role="alert">{error}</div>}
-    <div className="form-actions"><button type="button" className="secondary" disabled={busy} onClick={()=>{setError('');setStep(1);}}>{t('Back')}</button><button className="primary" disabled={busy||!options||(payNow&&!paymentReady(pay))}>{busy?t('Creating…'):t('Create account')}</button></div>
+    <div className="form-actions"><button type="button" className="secondary" disabled={busy} onClick={()=>{setError('');setStep(1);}}>{t('Back')}</button><button className="primary" disabled={busy||!options||!planReady(pay)||(payNow&&!paymentReady(pay))}>{busy?t('Creating…'):t('Create account')}</button></div>
    </form>}
   </div>
  </main>;

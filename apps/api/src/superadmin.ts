@@ -1,7 +1,7 @@
 import express, { type Express, type Request, type Response, type NextFunction } from 'express';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Store, Data } from './store.js';
-import { PLATFORM, platformSettings, parseSettings, subscriptionState, addMonths, BUILT_IN_COUNT, text } from './platform.js';
+import { PLATFORM, choosePlan, planOf, platformSettings, parseSettings, subscriptionState, addMonths, BUILT_IN_COUNT, text } from './platform.js';
 import { publicUser, hashPassword, validPassword } from './users.js';
 
 // Super admin console: one platform-wide account that manages every clinic workspace, its users,
@@ -106,9 +106,9 @@ export function registerSuperAdmin(app:Express,o:Options){
   const list=await orgs();
   const counts=await Promise.all([o.defaultTenant,...list.map(x=>x.id)].map(async id=>(await raw.list('users',id)).length));
   res.json([
-   {id:o.defaultTenant,name:o.defaultName,main:true,users:counts[0],status:'active'},
+   {id:o.defaultTenant,name:o.defaultName,main:true,users:counts[0],status:'active',plan:planOf(null)},
    ...list.map((x,i)=>({id:x.id,name:x.name,email:x.email,phone:x.phone,city:x.city,createdAt:x.createdAt,users:counts[i+1],suspended:!!x.suspended,
-    payments:x.payments||[],paidUntil:x.paidUntil,trialEndsAt:x.trialEndsAt,planName:x.planName||'',...subscriptionState(x)})),
+    payments:x.payments||[],paidUntil:x.paidUntil,trialEndsAt:x.trialEndsAt,planName:x.planName||'',plan:planOf(x),...subscriptionState(x)})),
   ]);
  });
  // The super admin sets a clinic's subscription by hand:
@@ -133,6 +133,12 @@ export function registerSuperAdmin(app:Express,o:Options){
   const updated=await raw.update('organizations',PLATFORM,org.id,changes);
   res.json({...updated,...subscriptionState(updated!)});
  });
+ // Moves a clinic to another plan. Its trial, paid period and records stay as they are.
+ r.post('/clinics/:id/plan',async(req,res)=>{
+  const org=await findOrg(String(req.params.id)),plan=choosePlan(req.body,await platformSettings(raw));
+  const updated=await raw.update('organizations',PLATFORM,org.id,{...plan,planHistory:[...(org.planHistory||[]),{...plan,at:new Date().toISOString(),by:'super admin'}]});
+  res.json({...updated,plan:planOf(updated!),...subscriptionState(updated!)});
+ });
  // Approving extends the paid period by the chosen number of months from today or the current end date.
  r.post('/clinics/:id/payments/:paymentId/:decision',async(req,res)=>{
   const decision=String(req.params.decision);
@@ -146,7 +152,7 @@ export function registerSuperAdmin(app:Express,o:Options){
   if(decision==='approve'){
    const months=req.body?.months;
    if(!Number.isInteger(months)||months<1||months>24)fail('Choose 1–24 months.');
-   changes.paidUntil=addMonths(Math.max(Date.now(),org.paidUntil?Date.parse(org.paidUntil):0),months);changes.planId=payment.planId;changes.planName=payment.planName;
+   changes.paidUntil=addMonths(Math.max(Date.now(),org.paidUntil?Date.parse(org.paidUntil):0),months);for(const k of ['planId','planName','planPrice','modules','branches'])if(payment[k]!==undefined)changes[k]=payment[k];
    if(org.suspended)Object.assign(changes,{suspended:false,suspendReason:'',unsuspendedAt:at});
    decided={...payment,status:'approved',months,decidedAt:at,decidedBy:by};
   }else decided={...payment,status:'rejected',note:text(req.body?.note,'Reason',2,200),decidedAt:at,decidedBy:by};

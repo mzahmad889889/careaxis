@@ -1,10 +1,11 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {api,Icon,money} from './ui.jsx';
 import {t,plural} from './i18n.js';
+import {CustomHint,ModuleChecks,PlanFeatures,customPrice,recommended} from './plans.jsx';
 
 // Public home page. Every statement here describes what the product actually does; there are no
 // testimonials, customer counts or clinical claims. Plans and the trial length come from the platform
-// owner's settings, never from this file.
+// owner's settings (built-in plans until they are changed), never from this file.
 
 const FEATURES=[
  ['lab','Lab orders with barcoded samples','Each test gets its own sample ID and Code 128 label. Scan or type the ID to find the sample, collect it, or reject it and issue a replacement.'],
@@ -45,13 +46,17 @@ const FAQ=[
  ['Can we bring our medicine list?','Yes. Save your list from Excel as CSV and import it on the pharmacy stock page. Existing items are skipped, and rows with problems are listed.'],
 ];
 
-// Shown while no plans are published in Super Admin; published plans replace them. They are only prices on this page:
-// a plan does not switch any feature on or off, and what each one includes is still to be decided.
-const PRICES=[
- {name:'Basic',price:5000,setup:20000,text:'For a small clinic or laboratory.'},
- {name:'Standard',price:7000,setup:20000,text:'For a growing clinic with more staff.'},
- {name:'Premium',price:15000,setup:20000,text:'The most features, for larger clinics.'},
-];
+/** Pick modules one by one; the price follows. */
+function CustomPlan({options,signupOpen,onSignUp}){
+ const [modules,setModules]=useState(['clinic']);
+ return <article className="lp-plan lp-custom"><div><h3>{t('Custom')}</h3><p>{t('Need only a clinic, a pharmacy or dental? Choose only the modules you need.')}</p></div>
+  <ModuleChecks options={options} value={modules} onChange={setModules}/>
+  <div className="lp-custom-total"><p className="lp-price" aria-live="polite"><strong>{money(modules.length?customPrice(modules,options):0)}</strong><span>{t('per month')}</span></p>
+   {options.setupFee>0&&<p className="lp-setup"><strong>{money(options.setupFee)}</strong> {t('one-time installation and setup')}</p>}
+   <CustomHint options={options} modules={modules}/>
+   {signupOpen&&<button className="secondary block" disabled={!modules.length} onClick={()=>onSignUp({planId:'custom',modules})}>{t('Start free trial')}</button>}</div>
+ </article>;
+}
 
 /**
  * Fades sections in as they scroll into view. Content is hidden only once this runs (the can-reveal
@@ -165,15 +170,12 @@ export default function Landing({lang,onLang,theme,onTheme,onSignIn,onSignUp,dem
     <div className="lp-wrap">
      <div className="lp-head reveal"><p className="lp-eyebrow">{t('Pricing')}</p><h2 id="pricing-h">{t('Start free, then choose a monthly plan')}</h2>
       {options&&<p className="lp-lead small">{plural(options.trialDays,'Every workspace starts with a {n}-day free trial. Pay by bank transfer, JazzCash or EasyPaisa.','Every workspace starts with a {n}-day free trial. Pay by bank transfer, JazzCash or EasyPaisa.')}</p>}</div>
-     {options?.plans?.length?<div className="lp-plans">{options.plans.map((p,i)=><article key={p.id} className={'lp-plan reveal'+(i===Math.floor((options.plans.length-1)/2)&&options.plans.length>1?' featured':'')}>
-       <h3>{p.name}</h3><p className="lp-price"><strong>{money(p.price)}</strong><span>{t('per month')}</span></p>{p.description&&<p>{p.description}</p>}
-       {signupOpen&&<button className={i===Math.floor((options.plans.length-1)/2)&&options.plans.length>1?'primary block':'secondary block'} onClick={onSignUp}>{t('Start free trial')}</button>}
-      </article>)}</div>
-     :options?<><div className="lp-plans">{PRICES.map((p,i)=><article key={p.name} className={'lp-plan'+(i===1?' featured':'')}>
-       <h3>{t(p.name)}</h3><p>{t(p.text)}</p><p className="lp-price"><strong>{money(p.price)}</strong><span>{t('per month')}</span></p>
-       <p className="lp-setup"><strong>{money(p.setup)}</strong> {t('one-time installation and setup')}</p>
-       {signupOpen&&<button className={i===1?'primary block':'secondary block'} onClick={onSignUp}>{t('Start free trial')}</button>}
-      </article>)}</div><p className="lp-plans-note">{t('The features of each plan will be listed here soon.')}</p></>
+     {options?.plans?.length?<><div className="lp-plans">{options.plans.map(p=>{const main=options.plans.length>1&&p.id===recommended(options.plans);return <article key={p.id} className={'lp-plan reveal'+(main?' featured':'')}>
+       <h3>{t(p.name)}</h3>{p.description&&<p>{t(p.description)}</p>}<p className="lp-price"><strong>{money(p.price)}</strong><span>{t('per month')}</span></p>
+       {options.setupFee>0&&<p className="lp-setup"><strong>{money(options.setupFee)}</strong> {t('one-time installation and setup')}</p>}
+       <PlanFeatures plan={p}/>
+       {signupOpen&&<button className={main?'primary block':'secondary block'} onClick={()=>onSignUp({planId:p.id})}>{t('Start free trial')}</button>}
+      </article>;})}</div><CustomPlan options={options} signupOpen={signupOpen} onSignUp={onSignUp}/></>
      :<div className="lp-plan-empty reveal"><p>{t('Plans and prices are announced when you create your account. Start with the free trial; you only pay when you choose a plan.')}</p>{signupOpen&&<button className="primary" onClick={onSignUp}>{t('Start free trial')}</button>}</div>}
     </div>
    </section>

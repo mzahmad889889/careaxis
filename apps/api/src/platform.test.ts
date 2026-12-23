@@ -130,6 +130,41 @@ describe('subscriptions',()=>{
   expect((await sa.post(`clinics/${org.id}/payments/${pay.id}/approve`,{months:1})).status).toBe(409);
  });
 
+ it('offers Basic, Pro, Premium and a custom plan until the owner changes them',async()=>{
+  const o=(await request(app).get('/api/signup/options')).body;
+  expect(o.plans.map((p:any)=>[p.name,p.price,p.modules.length,p.branches])).toEqual([['Basic',3000,2,false],['Pro',5000,5,false],['Premium',15000,5,true]]);
+  expect(o.setupFee).toBe(20000);
+  const priceOf=async(n:number,modules:string[])=>(await (await signup(n,{plan:{planId:'custom',modules}})).get('organization')).body.plan;
+  expect(await priceOf(1,['pharmacy'])).toEqual({id:'custom',name:'Custom',price:1500,modules:['pharmacy'],branches:false});
+  expect((await priceOf(2,['dental','pharmacy','clinic'])).price).toBe(4500);
+  // Never more than the plan that has the same modules.
+  expect((await priceOf(3,['clinic','lab','pharmacy','dental'])).price).toBe(5000);
+ });
+ it('refuses unknown plans, modules and prices sent by the browser',async()=>{
+  for(const plan of [{planId:'gold'},{planId:'custom'},{planId:'custom',modules:[]},{planId:'custom',modules:['clinic','clinic']},{planId:'custom',modules:['x']},{planId:'custom',modules:'clinic'},null])
+   expect((await request(app).post('/api/signup').send(signupBody(9,{plan}))).status).toBe(400);
+  const a=await signup(1,{plan:{planId:'custom',modules:['dental'],planPrice:1,price:1}});
+  expect((await a.get('organization')).body.plan.price).toBe(1500);
+  for(const bad of [{setupFee:-1},{setupFee:1.5},{modulePrices:{clinic:1}},{modulePrices:{clinic:0,lab:1,pharmacy:1,dental:1,accounting:1}},{modulePrices:{x:1}},{plans:[{id:'custom',name:'Taken',price:5}]},{plans:[{name:'Empty',price:5,modules:[]}]}])
+   expect((await sa.put('settings',{...PLAN_SETTINGS,...bad})).status).toBe(400);
+ });
+ it('puts workspaces from before plans on Pro, and lets only the super admin change a plan',async()=>{
+  const a=await signup(1);
+  expect((await a.get('me')).body.organization).toMatchObject({setupDue:true,plan:{id:'pro',price:5000}});
+  expect((await owner.get('me')).body.organization.plan).toMatchObject({id:'pro'});
+  const list=(await sa.get('clinics')).body;expect(list.map((o:any)=>o.plan.id)).toEqual(['pro','pro']);
+  const id=list[1].id,before=(await a.get('organization')).body;
+  expect((await a.post(`superadmin/clinics/${id}/plan`,{planId:'premium'})).status).toBe(401);
+  expect((await sa.post(`clinics/${id}/plan`,{planId:'nope'})).status).toBe(400);
+  expect((await sa.post(`clinics/${id}/plan`,{planId:'basic'})).body.plan).toMatchObject({id:'basic',price:3000});
+  const after=(await a.get('organization')).body;expect(after).toEqual({...before,plan:after.plan});
+  // A plan never closes a screen: pharmacy and accounting still work on Basic.
+  for(const p of ['medicines','accounting/summary?from=2026-01-01&to=2026-01-31','dental/treatments'])expect((await a.get(p)).status).toBe(200);
+  // An approved payment sets its plan, and the installation fee is no longer due.
+  await a.post('subscription/payment',{planId:'custom',modules:['clinic','dental'],method:'JazzCash',amount:23000,reference:'TXN-9001'});
+  const pay=(await sa.get('clinics')).body[1].payments[0];await sa.post(`clinics/${id}/payments/${pay.id}/approve`,{months:1});
+  expect((await a.get('organization')).body).toMatchObject({status:'active',setupDue:false,plan:{id:'custom',price:3000,modules:['clinic','dental']}});
+ });
  it('limits a workspace whose trial ended until a payment is submitted, and after a rejection',async()=>{
   await sa.put('settings',PLAN_SETTINGS);
   const a=await signup(1);

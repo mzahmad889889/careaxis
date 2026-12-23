@@ -285,14 +285,15 @@ test('sign-in/invalid+offline: a wrong password and no connection are explained'
  await page.locator('input[name=email]').fill('nobody@example.test');await page.locator('input[name=password]').fill('Wrong-pass-2026');await page.locator('form button.primary').click();const a=page.locator('.login [role=alert]');await a.waitFor();const s=await a.innerText();ok(!/no such|not found|unknown/i.test(s)&&!TECH.test(s),'message: '+s);
  await page.context().setOffline(true);await page.getByText('You are offline.').waitFor();await page.locator('form button.primary').click();await page.waitForTimeout(300);await plain(page,'offline');ok(await page.locator('input[name=email]').inputValue()==='nobody@example.test','entry lost');
 },PUBLIC);
-const PLAN='Basic plan';
+const PLAN='Basic plan',ALL=['clinic','lab','pharmacy','dental','accounting'];
 test('public-site/loading+slow+error: the home page stays useful without its plans',async({page})=>{
  const go=await hold(page,'**/api/signup/options');await page.goto(BASE+'/#home');await page.locator('h1').first().waitFor();await plain(page,'loading');ok(!/not published/i.test(await text(page)),'claims there are no plans while loading');go();await page.getByText(PLAN).first().waitFor();
  await page.unroute('**/api/signup/options');await page.route('**/api/signup/options',r=>r.abort());await page.reload();await page.locator('h1').first().waitFor();await page.waitForLoadState('networkidle');await plain(page,'error');ok(!/not published/i.test(await text(page)),'claims there are no plans after an error');
 },PUBLIC);
-test('public-site/empty+offline: no plans yet, and no connection',async({page})=>{
- await page.route('**/api/signup/options',async r=>{const a=await r.fetch();await r.fulfill({response:a,json:{...await a.json(),plans:[]}});});await page.goto(BASE+'/#home');await page.waitForLoadState('networkidle');await plain(page,'no plans');ok(!(await text(page)).includes(PLAN),'plan shown');
- const cards=await page.locator('.lp-plan').allInnerTexts();ok(cards.length===3&&['5,000','7,000','15,000'].every((p,i)=>cards[i].includes(p)&&cards[i].includes('20,000')),'price cards: '+cards);
+test('public-site/empty+offline: the built-in plans and the custom plan, and no connection',async({page})=>{
+ await page.route('**/api/signup/options',async r=>{const a=await r.fetch();await r.fulfill({response:a,json:{...await a.json(),plans:[['basic','Basic',3000,['clinic','lab']],['pro','Pro',5000,ALL],['premium','Premium',15000,ALL]].map(([id,name,price,modules])=>({id,name,price,modules,description:'',branches:id==='premium'}))}});});await page.goto(BASE+'/#home');await page.waitForLoadState('networkidle');await plain(page,'no plans');ok(!(await text(page)).includes(PLAN),'plan shown');
+ const cards=await page.locator('.lp-plan').allInnerTexts();ok(cards.length===4&&['3,000','5,000','15,000','1,500'].every((p,i)=>cards[i].includes(p)&&cards[i].includes('20,000')),'price cards: '+cards);ok(/Coming soon/.test(cards[2])&&!/Coming soon/.test(cards[1]),'branches must be marked as coming');
+ const custom=page.locator('.lp-custom'),total=custom.locator('.lp-price strong'),box=n=>custom.getByRole('checkbox',{name:n});await box(/^Pharmacy/).check();ok((await total.innerText()).includes('3,000'),'two modules');await box(/^Dental/).check();await box(/^Accounting/).check();ok((await total.innerText()).includes('5,000'),'costs more than Pro');await custom.getByText('The Pro plan has more modules').waitFor();for(const n of [/^Clinic/,/^Pharmacy/,/^Dental/,/^Accounting/])await box(n).uncheck();ok(await btn(custom,'Start free trial').isDisabled(),'no module chosen');
  await page.context().setOffline(true);await page.waitForTimeout(200);ok((await text(page)).length>400,'page lost offline');await plain(page,'offline');
 },PUBLIC);
 const signup=async(page,n)=>{await open(page,'signup');for(const [l,v] of [['Business name','Synthetic Form Clinic '+n],['Your name','Sample Owner'],['Email',`form-clinic${n}@example.test`],['Phone','03001230000']])await field(page,l).fill(v);const pw=page.locator('input[type=password]');await pw.nth(0).fill(STAFF_PASSWORD);await pw.nth(1).fill(STAFF_PASSWORD);};
@@ -304,6 +305,15 @@ test('public-site/success+error: plans can be retried, then a new clinic opens i
  let down=true;await page.route('**/api/signup/options',r=>down?r.abort():r.continue());await signup(page,'B');await btn(page,'Next').click();await btn(page,'Next').click();await page.getByText('Plans could not be loaded').waitFor();ok(await btn(page,'Create account').isDisabled(),'can continue without plans');await plain(page,'plans');down=false;await btn(page,'Try again').click();
  await btn(page,'Create account').click();await page.locator('.sidebar').waitFor();ok((await text(page)).includes('Synthetic Form Clinic B'),'other workspace');
 },PUBLIC);
+test('public-site/success: a custom plan chosen on the home page follows to sign-up and the workspace',async({page})=>{
+ await page.goto(BASE+'/#home');const c=page.locator('.lp-custom');await c.getByRole('checkbox',{name:/^Clinic/}).uncheck();await c.getByRole('checkbox',{name:/^Pharmacy/}).check();await btn(c,'Start free trial').click();
+ for(const [l,v] of [['Business name','Synthetic Only Pharmacy'],['Your name','Sample Owner'],['Email','only-pharmacy@example.test'],['Phone','03001230000']])await field(page,l).fill(v);const pw=page.locator('input[type=password]');await pw.nth(0).fill(STAFF_PASSWORD);await pw.nth(1).fill(STAFF_PASSWORD);await btn(page,'Next').click();await btn(page,'Next').click();
+ ok(await page.getByRole('radio',{name:/^Custom/}).isChecked()&&await page.getByRole('checkbox',{name:/^Pharmacy/}).isChecked(),'choice lost');await btn(page,'I have paid').click();ok(await field(page,'Amount paid (Rs.)').inputValue()==='21500','first payment');await btn(page,'Start free trial, pay later').click();
+ await btn(page,'Create account').click();await page.locator('.sidebar').waitFor();await page.goto(BASE+'/#settings');await page.getByText('Your plan: Custom').waitFor();await plain(page,'settings plan');
+},PUBLIC);
+test('super-admin/success: a clinic is moved to another plan',async({page})=>{
+ await enter(page,'superadmin',saTab(1));const card=page.locator('.org-card',{hasText:'Example Dental'});ok(/Plan: Pro/.test(await card.innerText()),'not on Pro');await btn(card,'Change plan').click();const d=page.getByRole('dialog');await d.getByRole('radio',{name:/^Custom/}).check();await d.getByRole('checkbox',{name:/^Clinic/}).uncheck();ok(await btn(d,'Save plan').isDisabled(),'no module chosen');await d.getByRole('checkbox',{name:/^Dental/}).check();await btn(d,'Save plan').click();await page.getByText(/Plan of .* changed\./).waitFor();await card.getByText('Plan: Custom').waitFor();
+},{sa:true});
 test('super-admin/invalid: a wrong sign-in is explained',async({page})=>{
  await open(page,'superadmin');await page.locator('input[name=email]').fill('nobody@example.test');await page.locator('input[name=password]').fill('Wrong-pass-2026');await page.locator('form button.primary').click();await page.locator('[role=alert]').waitFor();await plain(page,'super sign-in');
 },PUBLIC);

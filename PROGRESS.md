@@ -21,6 +21,10 @@ This is not a production clinical system and not the complete clinic SaaS in the
 - Print: label layout was checked by applying the print stylesheet on screen at A4 width (58 × 34 mm labels, no clipped content). The browser's native print dialog and output on a physical label printer were not tested.
 - Not verified: scanning printed labels with a hardware scanner.
 
+## Plans
+
+Basic (Rs. 3,000: clinic, laboratory), Pro (Rs. 5,000: every module), Premium (Rs. 15,000: every module; branches are announced as coming soon and are not built) and Custom (Rs. 1,500 per module, never more than a plan with the same modules), plus a one-time Rs. 20,000 installation fee. The super admin can change all prices. A plan is only a record: it does not switch any feature on or off. Workspaces without a chosen plan are on Pro.
+
 ## Implemented
 
 - Responsive workspace shell, overview, patient registration/search, lab orders.

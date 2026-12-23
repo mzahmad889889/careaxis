@@ -3,6 +3,7 @@ import {api,Icon,IconButton,Dialog,Empty,PageHeader,money,date} from './ui.jsx';
 import {t,plural} from './i18n.js';
 import {useLoad} from './resources.js';
 import {LoadGate,SearchField,NoMatch} from './states.jsx';
+import {MODULES,PlanPicker,moduleNames,planPayload,planReady} from './plans.jsx';
 
 const STATUS_TEXT={trial:'Free trial',pending:'Payment under review',active:'Active',expired:'Trial ended',suspended:'Suspended'};
 const STATUS_CLASS={trial:'badge-warning',pending:'badge-warning',active:'badge-success',expired:'badge-neutral',suspended:'badge-neutral'};
@@ -40,6 +41,21 @@ function StatusDialog({org,onClose,onSaved}){
    :<label>{t('Days')}<input type="number" min="1" max="366" step="1" required value={days} onChange={e=>setDays(e.target.value)}/><small className="hint">{validDays?t('Ends {date}',{date:date(new Date(Math.max(Date.now()+n*86_400_000,status==='active'&&org.paidUntil?Date.parse(org.paidUntil):0)).toISOString())}):t('1–366 days.')}</small></label>}
    {error&&<div className="error" role="alert">{error}</div>}
    <div className="form-actions"><button type="button" className="secondary" onClick={onClose} disabled={busy}>{t('Cancel')}</button><button className={suspend?'danger':'primary'} disabled={busy||(!suspend&&!validDays)}>{busy?t('Saving…'):suspend?t('Suspend clinic'):t('Save status')}</button></div>
+  </form>
+ </Dialog>;
+}
+
+/** Moves a clinic to another plan; its trial and paid period do not change. */
+function PlanDialog({org,onClose,onSaved}){
+ const load=useLoad(()=>api('superadmin/settings'),[]),options=load.data,[plan,setPlan]=useState({planId:org.plan.id,modules:org.plan.id==='custom'?org.plan.modules:[]}),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const known=options&&(plan.planId==='custom'||options.plans.some(p=>p.id===plan.planId));
+ const submit=async e=>{e.preventDefault();setBusy(true);setError('');try{await api(`superadmin/clinics/${org.id}/plan`,planPayload(plan));onSaved();}catch(err){setError(err.message);}finally{setBusy(false);}};
+ return <Dialog title={t('Change plan')} description={org.name} onClose={onClose} busy={busy}>
+  <form className="form" onSubmit={submit}>
+   {!options?<LoadGate load={load} card={false} rows={3} title={t('Plans could not be loaded')}/>:<PlanPicker options={options} value={plan} onChange={setPlan}/>}
+   <p className="hint">{t('The trial and paid dates stay the same. No screens are switched on or off.')}</p>
+   {error&&<div className="error" role="alert">{error}</div>}
+   <div className="form-actions"><button type="button" className="secondary" onClick={onClose} disabled={busy}>{t('Cancel')}</button><button className="primary" disabled={busy||!known||!planReady(plan)}>{busy?t('Saving…'):t('Save plan')}</button></div>
   </form>
  </Dialog>;
 }
@@ -83,7 +99,7 @@ function ResetDialog({user,onClose,onSaved}){
 export function SubscriptionsPage({notify}){
  const [query,setQuery]=useState(''),[error,setError]=useState(''),[deciding,setDeciding]=useState(null),[filter,setFilter]=useState('all');
  const list=useLoad(()=>api('superadmin/clinics'),[]),orgs=list.data,load=list.retry;
- const [changing,setChanging]=useState(null);
+ const [changing,setChanging]=useState(null),[planning,setPlanning]=useState(null);
  // "Payment under review" also lists suspended clinics that have sent a payment.
  const inFilter=(o,s)=>s==='all'||o.status===s||(s==='pending'&&(o.payments||[]).some(p=>p.status==='pending'));
  const q=query.trim().toLowerCase(),shown=(orgs||[]).filter(o=>inFilter(o,filter)&&[o.name,o.email,o.phone,o.city,...(o.payments||[]).map(p=>p.reference)].join(' ').toLowerCase().includes(q));
@@ -97,8 +113,9 @@ export function SubscriptionsPage({notify}){
    :<div className="history-list pad">{shown.map(o=><article key={o.id} className="card pad org-card">
     <header><div><strong>{o.name}</strong><span className="sub">{o.main?t('Main workspace (server owner)'):[o.email,o.phone,o.city].filter(Boolean).join(' · ')}</span></div><span className="org-badges">{!o.main&&<span className={'badge '+STATUS_CLASS[o.status]}>{t(STATUS_TEXT[o.status])}</span>}</span></header>
     <p className="muted">{plural(o.users,'{n} user','{n} users')}{!o.main&&<> · {t('Joined {date}',{date:date(o.createdAt)})} · {o.status==='suspended'?t('Subscription suspended'):o.status==='active'?t('Paid until {date}.',{date:date(o.paidUntil)}):t('Trial ends {date}',{date:date(o.trialEndsAt)})}</>}</p>
+    <p><strong>{t('Plan: {plan}',{plan:t(o.plan.name)})}</strong>{o.plan.price!=null&&<> · {t('{amount} per month',{amount:money(o.plan.price)})}</>}<span className="sub">{moduleNames(o.plan.modules)}</span></p>
     {o.status==='suspended'&&o.suspendReason&&<p className="hint">{t('Suspended: {reason}',{reason:o.suspendReason})}</p>}
-    {!o.main&&<div className="form-actions start"><button className="secondary small" onClick={()=>setChanging(o)}><Icon name="edit" size={15}/>{t('Change status')}</button></div>}
+    {!o.main&&<div className="form-actions start"><button className="secondary small" onClick={()=>setChanging(o)}><Icon name="edit" size={15}/>{t('Change status')}</button><button className="secondary small" onClick={()=>setPlanning(o)}><Icon name="edit" size={15}/>{t('Change plan')}</button></div>}
     {o.payments?.length>0&&<div className="tablewrap"><table className="table compact"><thead><tr><th>{t('Date')}</th><th>{t('Plan')}</th><th>{t('Method')}</th><th>{t('Reference')}</th><th className="num">{t('Amount')}</th><th>{t('Status')}</th><th><span className="sr-only">{t('Actions')}</span></th></tr></thead>
      <tbody>{[...o.payments].reverse().map(p=><tr key={p.id}><td className="nowrap">{date(p.submittedAt)}</td><td>{p.planName}</td><td>{t(p.method)}</td><td className="mono">{p.reference}</td><td className="num">{money(p.amount)}</td>
       <td><span className={'badge '+(p.status==='approved'?'badge-success':p.status==='rejected'?'badge-neutral':'badge-warning')}>{t(p.status==='approved'?'Approved':p.status==='rejected'?'Rejected':'Under review')}</span>{p.note&&<span className="sub">{p.note}</span>}</td>
@@ -106,6 +123,7 @@ export function SubscriptionsPage({notify}){
    </article>)}</div>}</LoadGate>
   </section>
   {changing&&<StatusDialog org={changing} onClose={()=>setChanging(null)} onSaved={s=>{const n=changing.name;setChanging(null);load();notify(t(s==='suspended'?'{name} is suspended.':s==='trial'?'{name} is on a free trial.':'{name} is active.',{name:n}));}}/>}
+  {planning&&<PlanDialog org={planning} onClose={()=>setPlanning(null)} onSaved={()=>{const n=planning.name;setPlanning(null);load();notify(t('Plan of {name} changed.',{name:n}));}}/>}
   {deciding&&<DecideDialog {...deciding} onClose={()=>setDeciding(null)} onSaved={()=>{const approved=deciding.decision==='approve';setDeciding(null);load();notify(approved?t('Payment approved.'):t('Payment rejected.'));}}/>}
  </>;
 }
@@ -124,12 +142,13 @@ function StarterMedicines({notify}){
  </section>;
 }
 
+const editable=v=>({...v,setupFee:String(v.setupFee),modulePrices:Object.fromEntries(Object.entries(v.modulePrices).map(([k,p])=>[k,String(p)])),plans:v.plans.map(p=>({...p,price:String(p.price)}))});
 export function PlatformSettingsPage({notify}){
  const load=useLoad(()=>api('superadmin/settings'),[]),[s,setS]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[dirty,setDirty]=useState(false);
- useEffect(()=>{const v=load.data;if(v&&!dirty)setS({...v,plans:v.plans.map(p=>({...p,price:String(p.price)}))});},[load.data]);
+ useEffect(()=>{const v=load.data;if(v&&!dirty)setS(editable(v));},[load.data]);
  const set=(k,v)=>{setDirty(true);setS(p=>({...p,[k]:v}));};
  const setPlan=(i,k,v)=>set('plans',s.plans.map((p,j)=>j===i?{...p,[k]:v}:p));
- const save=async e=>{e.preventDefault();setBusy(true);setError('');try{const v=await api('superadmin/settings',{trialDays:Number(s.trialDays),signupOpen:s.signupOpen,paymentInstructions:s.paymentInstructions,plans:s.plans.map(p=>({...(p.id?{id:p.id}:{}),name:p.name,price:Number(p.price),description:p.description}))},'PUT');setS({...v,plans:v.plans.map(p=>({...p,price:String(p.price)}))});setDirty(false);notify(t('Platform settings saved.'));}catch(err){setError(err.message);}finally{setBusy(false);}};
+ const save=async e=>{e.preventDefault();setBusy(true);setError('');try{const v=await api('superadmin/settings',{trialDays:Number(s.trialDays),signupOpen:s.signupOpen,paymentInstructions:s.paymentInstructions,plans:s.plans.map(p=>({...(p.id?{id:p.id}:{}),name:p.name,price:Number(p.price),description:p.description,modules:p.modules,branches:!!p.branches})),setupFee:Number(s.setupFee),modulePrices:Object.fromEntries(MODULES.map(([id])=>[id,Number(s.modulePrices[id])]))},'PUT');setS(editable(v));setDirty(false);notify(t('Platform settings saved.'));}catch(err){setError(err.message);}finally{setBusy(false);}};
  if(!s)return <LoadGate load={load} title={t('Platform settings could not be loaded')}/>;
  return <>
   <PageHeader title={t('Plans and sign-up')} description={t('What new clinics see when they create an account.')}/>
@@ -142,8 +161,12 @@ export function PlatformSettingsPage({notify}){
     <label>{t('Price per month (Rs.)')}<input type="number" min="1" step="1" required value={p.price} onChange={e=>setPlan(i,'price',e.target.value)}/></label>
     <label className="grow">{t('Description')} <span className="optional">{t('Optional')}</span><input maxLength={200} value={p.description} onChange={e=>setPlan(i,'description',e.target.value)}/></label>
     <button type="button" className="ghost icon" aria-label={t('Remove plan {n}',{n:i+1})} onClick={()=>set('plans',s.plans.filter((_,j)=>j!==i))}><Icon name="close" size={14}/></button>
+    <div className="plan-modules" role="group" aria-label={t('Modules')}>{MODULES.map(([id,name])=><label key={id} className="check-row"><input type="checkbox" checked={p.modules.includes(id)} onChange={e=>setPlan(i,'modules',e.target.checked?[...p.modules,id]:p.modules.filter(x=>x!==id))}/>{t(name)}</label>)}<label className="check-row"><input type="checkbox" checked={!!p.branches} onChange={e=>setPlan(i,'branches',e.target.checked)}/>{t('Multiple branches')} ({t('Coming soon')})</label></div>
    </div>)}
-   <button type="button" className="secondary small" disabled={s.plans.length>=6} onClick={()=>set('plans',[...s.plans,{name:'',price:'',description:''}])}><Icon name="plus" size={14}/>{t('Add plan')}</button>
+   <button type="button" className="secondary small" disabled={s.plans.length>=6} onClick={()=>set('plans',[...s.plans,{name:'',price:'',description:'',modules:MODULES.map(([id])=>id),branches:false}])}><Icon name="plus" size={14}/>{t('Add plan')}</button>
+   <label>{t('Installation fee, once per clinic (Rs.)')}<input type="number" min="0" step="1" required value={s.setupFee} onChange={e=>set('setupFee',e.target.value)}/></label>
+   <div className="picker-head"><strong>{t('Custom plan')}</strong><span className="muted">{t('Monthly price of each module. A clinic never pays more than a plan that has the same modules.')}</span></div>
+   <div className="module-prices">{MODULES.map(([id,name])=><label key={id}>{t('{module} (Rs.)',{module:t(name)})}<input type="number" min="1" step="1" required value={s.modulePrices[id]} onChange={e=>set('modulePrices',{...s.modulePrices,[id]:e.target.value})}/></label>)}</div>
    <label>{t('How to pay')} <span className="optional">{t('Shown to clinics with the payment form')}</span><textarea rows={4} maxLength={1000} value={s.paymentInstructions} onChange={e=>set('paymentInstructions',e.target.value)} placeholder={t('Account title, bank account / IBAN, JazzCash or EasyPaisa number')}/></label>
    {error&&<div className="error" role="alert">{error}</div>}
    <div className="form-actions"><button className="primary" disabled={busy||!dirty}>{busy?t('Saving…'):t('Save changes')}</button></div>

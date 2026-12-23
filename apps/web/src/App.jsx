@@ -201,7 +201,7 @@ export default function App(){
  // The super admin console has its own link (#superadmin) and sign-in, separate from clinic accounts.
  const [superView,setSuperView]=useState(()=>window.location.hash==='#superadmin');
  useEffect(()=>{const fn=()=>setSuperView(window.location.hash==='#superadmin');window.addEventListener('hashchange',fn);window.addEventListener('popstate',fn);return()=>{window.removeEventListener('hashchange',fn);window.removeEventListener('popstate',fn);};},[]);
- const [publicView,setPublicView]=useState(readPublicView);
+ const [publicView,setPublicView]=useState(readPublicView),[chosenPlan,setChosenPlan]=useState(null);
  // Signed-out navigation keeps browser history, so Back returns to the home page.
  const showPublic=view=>{setPublicView(view);if(window.location.hash!=='#'+view)history.pushState(null,'','#'+view);window.scrollTo(0,0);};
  useEffect(()=>{const fn=()=>setPublicView(readPublicView());window.addEventListener('popstate',fn);return()=>window.removeEventListener('popstate',fn);},[]);
@@ -253,8 +253,8 @@ export default function App(){
  const reloadMe=async()=>setMe(await loadMe());
  const askSignOut=()=>hasActiveDraft()?setConfirmOut(true):signOut();
  const enterApp=async()=>{history.replaceState(null,'','#overview');setRoute('overview');setError('');await reloadMe();};
- if(!me&&publicView==='home'&&error!==SESSION_ENDED)return <Landing lang={lang} onLang={changeLang} theme={theme} onTheme={cycleTheme} demo={demo} LangToggle={LangToggle} onSignIn={()=>showPublic('signin')} onSignUp={()=>showPublic('signup')}/>;
- if(!me&&publicView==='signup')return whole(<SignupPage onCancel={()=>showPublic('signin')} onDone={enterApp}/>);
+ if(!me&&publicView==='home'&&error!==SESSION_ENDED)return <Landing lang={lang} onLang={changeLang} theme={theme} onTheme={cycleTheme} demo={demo} LangToggle={LangToggle} onSignIn={()=>showPublic('signin')} onSignUp={choice=>{setChosenPlan(choice?.planId?choice:null);showPublic('signup');}}/>;
+ if(!me&&publicView==='signup')return whole(<SignupPage plan={chosenPlan} onCancel={()=>showPublic('signin')} onDone={enterApp}/>);
  if(!me)return <><ConnectionBanner/><Login onHome={()=>{setError('');showPublic('home');}} onSignup={()=>showPublic('signup')} demo={demo} lang={lang} onLang={changeLang} organizationName={organizationName} notice={error===SESSION_ENDED?t(SESSION_ENDED):''} onLogin={async()=>{if(/^#(signin|login|home)?$/.test(window.location.hash))history.replaceState(null,'','#overview');setRoute(readRoute());setError('');setMe(await loadMe());}}/>{error&&error!==SESSION_ENDED&&<div role="alert" className="connection-error">{error}<button className="secondary" onClick={()=>window.location.reload()}>{t('Retry')}</button></div>}</>;
 
  const counts=Object.fromEntries(stages.map(s=>[s,orders.filter(o=>o.status===s).length]));

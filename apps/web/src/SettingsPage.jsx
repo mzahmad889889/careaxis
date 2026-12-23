@@ -5,26 +5,33 @@ import {useLoad} from './resources.js';
 import {LoadGate,useDraft,DraftNote,DraftStatus} from './states.jsx';
 import {ChangePasswordDialog} from './UsersPage.jsx';
 import {PaymentFields,paymentPayload,paymentReady} from './SignupPage.jsx';
+import {moduleNames,planPrice} from './plans.jsx';
+
+/** The workspace's plan and its modules. */
+function CurrentPlan({plan}){return <p><strong>{t('Your plan: {plan}',{plan:t(plan.name)})}</strong>{plan.price!=null&&<> · {t('{amount} per month',{amount:money(plan.price)})}</>}<span className="sub">{moduleNames(plan.modules)}</span></p>;}
 
 const STATUS_TEXT={trial:'Free trial',pending:'Payment under review',active:'Active',expired:'Trial ended',suspended:'Suspended'};
 const STATUS_CLASS={trial:'badge-warning',pending:'badge-warning',active:'badge-success',expired:'badge-neutral',suspended:'badge-neutral'};
 
 function Subscription({organization,onChanged,notify}){
- const load=useLoad(()=>api('signup/options'),[]),options=load.data,[pay,setPay]=useState({planId:'',method:'',amount:'',reference:''}),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const load=useLoad(()=>api('signup/options'),[]),options=load.data,[pay,setPay]=useState({planId:'',modules:[],method:'',amount:'',reference:''}),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const mine=organization.plan;
+ // Starts on the clinic's own plan; after a payment is sent it starts again.
+ useEffect(()=>{if(options&&!pay.planId&&(mine.id==='custom'||options.plans.some(p=>p.id===mine.id))){const c={planId:mine.id,modules:mine.id==='custom'?mine.modules:[]};setPay(p=>({...p,...c,amount:String(planPrice(c,options)+(organization.setupDue?options.setupFee:0))}));}},[options,pay.planId]);
  const pending=organization.payments?.some(p=>p.status==='pending');
- const submit=async e=>{e.preventDefault();setBusy(true);setError('');try{await api('subscription/payment',paymentPayload(pay));setPay({planId:'',method:'',amount:'',reference:''});await onChanged();notify(t('Payment sent for review.'));}catch(err){setError(err.message);}finally{setBusy(false);}};
+ const submit=async e=>{e.preventDefault();setBusy(true);setError('');try{await api('subscription/payment',paymentPayload(pay));setPay({planId:'',modules:[],method:'',amount:'',reference:''});await onChanged();notify(t('Payment sent for review.'));}catch(err){setError(err.message);}finally{setBusy(false);}};
  return <section className="card pad settings-section" aria-labelledby="sub-head">
   <div className="card-head-inline"><h2 id="sub-head" className="card-title">{t('Subscription')}</h2><span className={'badge '+STATUS_CLASS[organization.status]}>{t(STATUS_TEXT[organization.status])}</span></div>
   <p className="muted">{organization.status==='active'?t('Paid until {date}.',{date:date(organization.until)}):organization.status==='suspended'?t('Your subscription is suspended. Send your payment for the dues; the workspace opens again once it is approved.'):organization.status==='expired'?t('Your free trial has ended. Send your payment to continue using the workspace.'):t('{n} days left in your free trial.',{n:organization.daysLeft})}</p>
+  <CurrentPlan plan={mine}/>
   {organization.payments?.length>0&&<div className="tablewrap"><table className="table compact"><thead><tr><th>{t('Date')}</th><th>{t('Plan')}</th><th>{t('Method')}</th><th>{t('Reference')}</th><th className="num">{t('Amount')}</th><th>{t('Status')}</th></tr></thead>
    <tbody>{[...organization.payments].reverse().map(p=><tr key={p.id}><td className="nowrap">{date(p.submittedAt)}</td><td>{p.planName}</td><td>{t(p.method)}</td><td className="mono">{p.reference}</td><td className="num">{money(p.amount)}</td>
     <td><span className={'badge '+(p.status==='approved'?'badge-success':p.status==='rejected'?'badge-neutral':'badge-warning')}>{t(p.status==='approved'?'Approved':p.status==='rejected'?'Rejected':'Under review')}</span>{p.note&&<span className="sub">{p.note}</span>}</td></tr>)}</tbody></table></div>}
   {pending?<p className="hint">{t('Your latest payment is being reviewed by the CareAxis team.')}</p>
   :!options?<LoadGate load={load} card={false} rows={2} title={t('Payment options could not be loaded')}/>
-  :!options.plans.length?<p className="hint">{t('Plans are not published yet. The CareAxis team will contact you.')}</p>
   :<form className="form" onSubmit={submit}>
    <h3>{organization.status==='active'?t('Renew or change plan'):t('Send payment')}</h3>
-   <PaymentFields options={options} value={pay} onChange={setPay}/>
+   <PaymentFields options={options} value={pay} onChange={setPay} setupDue={organization.setupDue}/>
    {error&&<div className="error" role="alert">{error}</div>}
    <div className="form-actions"><button className="primary" disabled={busy||!paymentReady(pay)}>{busy?t('Sending…'):t('Send for review')}</button></div>
   </form>}
@@ -88,6 +95,7 @@ export default function SettingsPage({me,onMeChanged,notify}){
     :<><p className="muted">{t('Changing your password signs you out on your other devices.')}</p><div className="form-actions start"><button className="secondary" onClick={()=>setChanging(true)}>{t('Change password')}</button></div></>}
    </section>
    {me.role==='admin'&&!org?.blocked&&<ReportSettings notify={notify}/>}
+   {!hasSubscription&&org?.plan&&me.role==='admin'&&<section className="card pad settings-section" aria-labelledby="plan-head"><h2 id="plan-head" className="card-title">{t('Plan')}</h2><CurrentPlan plan={org.plan}/></section>}
    {hasSubscription&&me.role==='admin'&&<Subscription organization={org} onChanged={onMeChanged} notify={notify}/>}
   </div>
   {changing&&<ChangePasswordDialog onClose={()=>setChanging(false)} onSaved={()=>{setChanging(false);notify(t('Password changed.'));}}/>}
