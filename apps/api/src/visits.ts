@@ -1,6 +1,7 @@
 import type { Express } from 'express';
 import { randomUUID } from 'node:crypto';
 import type { Store, Data } from './store.js';
+import { currentBranch, MAIN_BRANCH } from './access.js';
 import { toPaisa, toRupees } from './pharmacy.js';
 
 // Doctor fee bills. One is created when a patient is registered with a doctor who has a fee, and for
@@ -15,7 +16,7 @@ export async function createVisit(store:Store,tenant:string,patient:Data,actor:s
  if(!doctor?.active||!(doctor.fee>0))return null;
  const id=randomUUID(),at=new Date().toISOString();
  // The same patient and doctor within one minute is a double click, not a second visit.
- const dedupe=`${patient.id}:${doctor.id}:${Math.floor(Date.now()/60_000)}`;
+ const dedupe=`${patient.id}:${doctor.id}:${Math.floor(Date.now()/60_000)}${currentBranch()===MAIN_BRANCH?'':':'+currentBranch()}`;
  try{return publicVisit(await store.add('visits',tenant,{id,number:'VIS-'+id.slice(0,8).toUpperCase(),patientId:patient.id,patientName:patient.name,mrn:patient.mrn,doctorId:doctor.id,doctorName:doctor.name,doctorSpecialty:doctor.specialty||'',total:doctor.fee,status:'Recorded',createdAt:at,actor,dedupe}));}
  catch(e:any){
   if(e.status!==409)throw e;

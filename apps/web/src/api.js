@@ -1,4 +1,5 @@
 import {t} from './i18n.js';
+import {activeBranch} from './branch.js';
 
 // Every request to the server goes through api(). It adds a time limit, turns technical failures into
 // messages staff can act on, and stops a record being saved twice when the answer to a save was lost.
@@ -7,7 +8,7 @@ const READ_TIMEOUT=20_000,WRITE_TIMEOUT=45_000,SLOW_AFTER=5_000;
 // 401 here means "not signed in yet", not "your session ended".
 const OPEN_PATHS=['login','me','superadmin/login','superadmin/verify','superadmin/me'];
 // Requests that create something. The same list is enforced by the server (apps/api/src/idempotency.ts).
-const PROTECTED=/^(patients|patients\/[^/]+\/(suggestions|visits|dental\/notes)|orders|doctors|catalog|lab-packages|medicines(\/import)?|dental\/treatments|checkout|pharmacy\/sales|payments|expenses|users|lab-reports)$/;
+const PROTECTED=/^(patients|patients\/[^/]+\/(suggestions|visits|dental\/notes)|orders|doctors|catalog|lab-packages|medicines(\/import|\/[^/]+\/transfer)?|branches|dental\/treatments|checkout|pharmacy\/sales|payments|expenses|users|lab-reports)$/;
 
 // --- Connection state, shown by the connection banner ------------------------------------------
 let net={online:typeof navigator==='undefined'||navigator.onLine!==false,slow:false};
@@ -32,7 +33,8 @@ async function send(path,body,method,{key,timeout}={}){
   let r,data=null,contentType='';
   try{
    // GET when there is no body unless a method is given (DELETE has no body).
-   r=await fetch('/api/'+path,{credentials:'same-origin',signal:control.signal,...(body!==undefined?{method,headers:{'Content-Type':'application/json',...(key?{'X-Idempotency-Key':key}:{})},body:JSON.stringify(body)}:method!=='POST'?{method}:{})});
+   const branch=activeBranch(),headers={...(branch?{'X-Branch':branch}:{}),...(body!==undefined?{'Content-Type':'application/json'}:{}),...(key?{'X-Idempotency-Key':key}:{})};
+   r=await fetch('/api/'+path,{credentials:'same-origin',signal:control.signal,headers,...(body!==undefined?{method,body:JSON.stringify(body)}:method!=='POST'?{method}:{})});
    contentType=r.headers.get('content-type')||'';
    if(contentType.includes('application/json')){const text=await r.text();try{data=JSON.parse(text);}catch{data=null;}}
    else await r.text();
@@ -64,7 +66,7 @@ const remember=(path,entry)=>{entry?unconfirmed.set(path,entry):unconfirmed.dele
 const ask=(entry,timeout)=>send(`requests/${entry.key}/resolve`,{ago:Math.max(0,Date.now()-(entry.at||0))},'POST',{timeout});
 
 async function create(path,body){
- const text=JSON.stringify(body),earlier=unconfirmed.get(path);
+ const text=activeBranch()+JSON.stringify(body),earlier=unconfirmed.get(path);
  if(earlier){
   const outcome=await ask(earlier);
   if(outcome.state==='running')throw problem(t('CareAxis is still saving your last attempt. Wait a few seconds, then try again.'),{network:true,unconfirmed:true});

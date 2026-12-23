@@ -36,14 +36,14 @@ export function PlanFeatures({plan}){
  const [open]=useState(()=>!window.matchMedia?.('(max-width: 760px)').matches);
  return <div className="plan-features">
   {MODULES.map(([id,name])=>{const [icon,list]=MODULE_FEATURES[id],on=plan.modules.includes(id);return <details key={id} open={open} className={on?'':'off'}><summary><Icon name={icon} size={17}/><strong>{t(name)}</strong>{!on&&<small>{t('Not included')}</small>}<Icon name="chevron" size={14}/></summary><ul>{list.map(f=><li key={f}><Icon name={on?'check':'close'} size={14}/><span>{t(f)}</span></li>)}</ul></details>;})}
-  {plan.branches&&<p className="plan-soon"><Icon name="boxes" size={17}/><strong>{t('Multiple branches')}</strong><em>{t('Coming soon')}</em></p>}
+  {plan.branches&&<p className="plan-branches"><Icon name="boxes" size={17}/><span><strong>{t('Multiple branches')}</strong><small>{t('Own stock, bills, accounts and staff for each branch, and combined accounts for the owner.')}</small></span></p>}
  </div>;
 }
 export function PlanPicker({options,value,onChange}){
  const choose=planId=>onChange({planId,modules:planId==='custom'?value.modules?.length?value.modules:['clinic']:[]});
  const custom=value.planId==='custom';
  return <><fieldset className="role-picker"><legend>{t('Plan')}</legend>
-  {options.plans.map(p=><label key={p.id} className={'role-option'+(value.planId===p.id?' chosen':'')}><input type="radio" name="plan" value={p.id} checked={value.planId===p.id} onChange={()=>choose(p.id)}/><span><strong>{t(p.name)} · {t('{amount} per month',{amount:money(p.price)})}</strong><small>{moduleNames(p.modules)}{p.branches&&<> · {t('Multiple branches')} ({t('Coming soon')})</>}</small>{p.description&&<small>{t(p.description)}</small>}</span></label>)}
+  {options.plans.map(p=><label key={p.id} className={'role-option'+(value.planId===p.id?' chosen':'')}><input type="radio" name="plan" value={p.id} checked={value.planId===p.id} onChange={()=>choose(p.id)}/><span><strong>{t(p.name)} · {t('{amount} per month',{amount:money(p.price)})}</strong><small>{moduleNames(p.modules)}{p.branches&&<> · {t('Multiple branches')}</>}</small>{p.description&&<small>{t(p.description)}</small>}</span></label>)}
   <label className={'role-option'+(custom?' chosen':'')}><input type="radio" name="plan" value="custom" checked={custom} onChange={()=>choose('custom')}/><span><strong>{t('Custom')}{custom&&value.modules?.length>0&&<> · {t('{amount} per month',{amount:money(customPrice(value.modules,options))})}</>}</strong><small>{t('Choose only the modules you need.')}</small></span></label>
  </fieldset>
  {custom&&<><ModuleChecks options={options} value={value.modules} onChange={modules=>onChange({planId:'custom',modules})}/>{value.modules?.length?<CustomHint options={options} modules={value.modules}/>:<p className="field-error" role="alert">{t('Choose at least one module.')}</p>}</>}</>;

@@ -653,6 +653,20 @@ textarea{width:100%;resize:vertical}
 }
 @media(max-width:600px){.topbar-right .badge{display:none}.topbar-right{gap:4px}}
 
+/* Branches */
+.branch-totals{margin-block:16px}
+@media(max-width:1360px){.branch-switch~.topbar-date{display:none}}
+.branch-switch{display:flex;flex-direction:row;align-items:center;gap:6px;min-width:0;color:var(--text-2);font-size:13px;font-weight:600}
+.branch-switch svg{flex:none;color:var(--primary)}
+.branch-switch select{margin-top:0;width:auto;max-width:180px;min-height:34px;padding-block:4px;text-overflow:ellipsis}
+.branch-switch.only span{max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.choose-branch{display:grid;justify-items:center;gap:10px;text-align:center;padding-block:40px}
+.choose-branch>svg{color:var(--primary)}
+.choose-branch h2,.choose-branch p{margin:0}
+.choose-list{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:6px}
+.choose-list button,.branch-list strong,.branch-list .sub,.branch-tag{overflow-wrap:anywhere}
+@media(max-width:600px){.branch-switch{order:-1;flex:1 1 100%}.branch-switch select{max-width:none;flex:1;width:0;min-width:0}.topbar-right:has(.branch-switch){flex-wrap:wrap;flex:1 1 0;min-width:0;justify-content:flex-end}}
+
 /* ===== Public landing page ===== */
 .landing{background:var(--bg);color:var(--text);min-height:100vh;font-size:16px;overflow-x:clip;
  --glass:rgba(255,255,255,.66);--glass-line:rgba(255,255,255,.9);--glass-edge:rgba(15,60,80,.12);--glass-shadow:0 18px 48px rgba(12,54,70,.12),inset 0 1px 0 rgba(255,255,255,.8);
@@ -795,11 +809,11 @@ textarea{width:100%;resize:vertical}
 .lp-pricing .secondary:hover:not(:disabled){background:rgba(255,255,255,.20);border-color:#fff}
 .lp-pricing .block{min-height:46px;font-size:15.5px;border-radius:12px}
 .plan-features{display:grid;gap:0}
-.plan-features details,.plan-soon{border-top:1px solid var(--border)}
-.plan-features summary,.plan-soon{display:flex;align-items:center;gap:10px;min-height:46px;color:var(--text);font-size:15.5px}
+.plan-features details,.plan-branches{border-top:1px solid var(--border)}
+.plan-features summary,.plan-branches{display:flex;align-items:center;gap:10px;min-height:46px;color:var(--text);font-size:15.5px}
 .plan-features summary{cursor:pointer;list-style:none;border-radius:8px}
 .plan-features summary::-webkit-details-marker{display:none}
-.plan-features summary svg,.plan-soon svg{flex:none;color:var(--primary)}
+.plan-features summary svg,.plan-branches svg{flex:none;color:var(--primary)}
 .plan-features summary svg:last-child{margin-inline-start:auto;color:var(--muted);transition:transform .2s;transform:rotate(90deg)}
 .plan-features details:not([open]) summary svg:last-child{transform:none}
 [dir=rtl] .plan-features details:not([open]) summary svg:last-child{transform:scaleX(-1)}
@@ -809,7 +823,6 @@ textarea{width:100%;resize:vertical}
 .plan-features .off :is(summary,li,svg,summary svg,li svg){color:#b4ccd4}
 .plan-features .off strong{font-weight:600}
 .plan-features summary small{font-size:13px;color:inherit}
-.plan-soon em{font-style:normal;font-size:13px;padding:3px 10px;border-radius:99px;border:1px solid var(--border-strong);margin-inline-start:auto;white-space:nowrap}
 .module-checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px}
 .lp-custom{display:grid;grid-template-columns:1fr 300px;gap:36px;align-items:center;margin-top:22px}
 .lp-custom-pick{display:grid;gap:8px}

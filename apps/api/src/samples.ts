@@ -1,6 +1,7 @@
 import type { Express } from 'express';
 import { randomBytes } from 'node:crypto';
 import type { Store, Data } from './store.js';
+import { branchOf } from './branches.js';
 
 // One sample record per ordered investigation. Identifiers are random and carry no
 // patient, order or test information; they are never changed after creation.
@@ -81,7 +82,7 @@ export async function ensureReplacement(store:Store,tenant:string,rejected:Data,
  const conflict=()=>fail('The replacement ID for this sample is already used by another record. The replacement cannot be issued automatically.',500);
  const existing=await findExisting();
  if(existing){if(isReplacementOf(existing,rejected))return {replacement:existing,created:false};conflict();}
- const replacement={id:rejected.replacedBy,orderId:rejected.orderId,testId:rejected.testId,testName:rejected.testName,sampleType:rejected.sampleType,status:'Pending',attempt:(rejected.attempt||1)+1,replaces:rejected.id,createdAt:rejected.rejectedAt,requestedBy:rejected.rejectedBy,collectedAt:null,collectedBy:null,...(restoredBy?{restoredAt:new Date().toISOString(),restoredBy}:{})};
+ const replacement={id:rejected.replacedBy,orderId:rejected.orderId,branchId:branchOf(rejected),testId:rejected.testId,testName:rejected.testName,sampleType:rejected.sampleType,status:'Pending',attempt:(rejected.attempt||1)+1,replaces:rejected.id,createdAt:rejected.rejectedAt,requestedBy:rejected.rejectedBy,collectedAt:null,collectedBy:null,...(restoredBy?{restoredAt:new Date().toISOString(),restoredBy}:{})};
  try{await store.add('samples',tenant,replacement);return {replacement,created:true};}
  catch(e:any){
   if(e.status!==409)throw e;

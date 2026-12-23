@@ -17,9 +17,9 @@ process.on('exit',stopServer);
 // A stuck browser or a sleeping computer must not leave the run hanging.
 setTimeout(()=>{console.error('Run stopped after 110 seconds.');process.exit(2);},110_000).unref();
 export class Client{
- constructor(){this.cookies={};}
+ constructor(){this.cookies={};this.branch='';}
  async call(path,body,method='POST'){
-  const r=await fetch(BASE+'/api/'+path,{method:body!==undefined?method:method==='POST'?'GET':method,headers:{'Content-Type':'application/json',cookie:Object.entries(this.cookies).map(([k,v])=>k+'='+v).join('; ')},body:body===undefined?undefined:JSON.stringify(body)});
+  const r=await fetch(BASE+'/api/'+path,{method:body!==undefined?method:method==='POST'?'GET':method,headers:{'Content-Type':'application/json',...(this.branch?{'X-Branch':this.branch}:{}),cookie:Object.entries(this.cookies).map(([k,v])=>k+'='+v).join('; ')},body:body===undefined?undefined:JSON.stringify(body)});
   for(const c of r.headers.getSetCookie()){const [k,v]=c.split(';')[0].split('=');this.cookies[k]=v;}
   const data=await r.json().catch(()=>null);
   if(!r.ok)throw Object.assign(new Error(`${path}: ${r.status} ${data?.error}`),{status:r.status});
@@ -55,7 +55,13 @@ export async function seed(){
  const s=new Client();const l=await s.call('superadmin/login',OWNER);await s.call('superadmin/verify',{token:l.token,code:totp(l.secret)});
  await s.call('superadmin/settings',{trialDays:14,signupOpen:true,paymentInstructions:'Synthetic instructions',plans:[{id:'basic',name:'Basic plan',price:5000,description:'Synthetic plan'},{id:'plus',name:'Plus plan',price:9000,description:'Synthetic plan'}]},'PUT');
  for(const [i,n] of ['Northside Example Diagnostic Laboratory','Example Dental'].entries())await new Client().call('signup',{organizationName:n,ownerName:'Sample Owner',email:`clinic${i}@example.test`,phone:'03000000099',password:STAFF_PASSWORD,city:'Example City',...(i===0?{payment:{planId:'basic',method:'Bank transfer',amount:5000,reference:'SYNTHETIC-REFERENCE-0001'}}:{})});
- return {admin:a,superadmin:s,people,orders,dentist,gp,meds,priced,users};
+ // E2E_BRANCHES=1 repeats a run for a clinic with several branches (long names on purpose).
+ let branch=null;
+ if(process.env.E2E_BRANCHES){
+  branch=await a.call('branches',{name:'Synthetic Second Branch, University Road',address:'Synthetic Road 12, Example City',phone:'0300-0000012'});
+  a.branch=branch.id;await a.call(`medicines/${meds[0].id}/stock`,{quantity:15,reason:'e2e stock'},'PUT');await a.call('orders',{patientId:people[0].id,testIds:[priced[2].id],packageIds:[]});a.branch='';
+ }
+ return {branch,admin:a,superadmin:s,people,orders,dentist,gp,meds,priced,users};
 }
 export const SCREENS=['overview','patients','patients/new','patients/analytics','patients/suggestions','clinic/doctors','clinic/doctors/new','lab/orders','lab/report','lab/new','lab/suggested','lab/reports','lab/tests','lab/packages','dental/treatments','dental/treatments/new','pharmacy/stock','pharmacy/sell','pharmacy/suggested','pharmacy/sales','pharmacy/import','accounting/summary','accounting/payments','accounting/expenses','admin/users','admin/users/new','settings'];
 export const WIDTHS=[320,360,375,390,414,768,820,1024,1280,1366,1440,1920];

@@ -3,6 +3,7 @@ import {Icon,Dialog,Badge,Tabs,TabPanel,date,money,stages,stageLabel,api,ageText
 import SampleSection from './SampleSection.jsx';
 import {printSlip} from './receipt.js';
 import {templateOf,templatePayload,TemplateFields,printOrderReport} from './labEntry.jsx';
+import {printBranch} from './branch.js';
 import {t,plural} from './i18n.js';
 import {useDraft,DraftNote,DraftStatus} from './states.jsx';
 
@@ -44,7 +45,7 @@ export default function OrderDetail({order,patient,doctors=[],catalog=[],demo,or
   let paid;
   if(can('payments.view')){try{paid=Math.round((await api('payments')).filter(p=>p.status==='Recorded'&&p.sourceType==='order'&&p.sourceId===order.id).reduce((s,p)=>s+p.amount,0)*100)/100;}catch{paid=undefined;}}
   const lines=[...(order.packages||[]).map(p=>({name:p.name,amount:p.price,sub:order.tests.filter(x=>x.packageId===p.id).map(x=>x.name).join(', ')})),...order.tests.filter(x=>!x.packageId).map(x=>({name:x.name,amount:x.price})),...(order.discount>0?[{name:'Discount',amount:-order.discount}]:[])];
-  printSlip({organization:organizationName,title:'Lab order slip',number:order.number,createdAt:order.createdAt,patient:{name:order.patientName,mrn:patient?.mrn,details:patient?`${ageText(patient)} / ${patient.sex}`:''},doctor:doctors.find(d=>d.id===patient?.doctorId)?.name,lines,total:order.total-(order.discount||0),paid,actor:order.history?.[0]?.actor});
+  printSlip({branch:printBranch({branchId:order.branchId}),organization:organizationName,title:'Lab order slip',number:order.number,createdAt:order.createdAt,patient:{name:order.patientName,mrn:patient?.mrn,details:patient?`${ageText(patient)} / ${patient.sex}`:''},doctor:doctors.find(d=>d.id===patient?.doctorId)?.name,lines,total:order.total-(order.discount||0),paid,actor:order.history?.[0]?.actor});
  };
  // Typed results are kept until submitted. The history length ties them to this round of the order.
  const draft=useDraft(`results:${order.id}:${order.history?.length||0}`,{rows,notes},dirty&&order.status==='Processing'&&can('results.enter'),d=>{if(order.status==='Processing'){setRows(d.rows);setNotes(d.notes);setDirty(true);setTab('Results');}});
@@ -66,7 +67,7 @@ export default function OrderDetail({order,patient,doctors=[],catalog=[],demo,or
   <div className="order-detail">
    <section className="patient-strip"><div className="patient-avatar">{order.patientName.slice(0,2).toUpperCase()}</div><div><h3>{order.patientName}</h3><p>{patient?.mrn||t('Patient record')} · {patient?`${ageText(patient)} / ${patient.sex}`:'—'}</p></div><Badge status={order.status}/></section>
    <ol className="stage-line">{stages.map((s,i)=><li key={s} className={i<=stageIndex?'reached':''}><span>{i<stageIndex?<Icon name="check" size={13}/>:i+1}</span>{s}</li>)}</ol>
-   <div className="detail-meta"><div><span>{t('Registered')}</span><strong>{date(order.createdAt)}</strong></div><div><span>{t('Investigations')}</span><strong>{plural(order.tests.length,'{n} test','{n} tests')}</strong></div><div><span>{t('Order value')}</span><strong>{money(order.total)}</strong></div>{order.packages?.length>0&&<div><span>{t('Packages')}</span><strong>{order.packages.map(p=>p.name).join(', ')}</strong></div>}<div><button type="button" className="secondary small" onClick={printLabSlip}><Icon name="print" size={15}/>{t('Print slip')}</button></div></div>
+   <div className="detail-meta"><div><span>{t('Registered')}</span><strong>{date(order.createdAt)}</strong></div><div><span>{t('Investigations')}</span><strong>{plural(order.tests.length,'{n} test','{n} tests')}</strong></div><div><span>{t('Order value')}</span><strong>{order.total===undefined?'—':money(order.total)}</strong></div>{order.packages?.length>0&&<div><span>{t('Packages')}</span><strong>{order.packages.map(p=>p.name).join(', ')}</strong></div>}<div><button type="button" className="secondary small" onClick={printLabSlip}><Icon name="print" size={15}/>{t('Print slip')}</button></div></div>
    <Tabs id="order" className="detail-tabs" label={t('Order details')} value={tab} onChange={setTab} tabs={[['Samples',t('Samples'),undefined,'lab'],['Results',t('Results'),undefined,'report'],['Activity',t('Activity'),undefined,'clock']]}/>
    {error&&<div className="error" role="alert">{error}</div>}
    <TabPanel id="order" value={tab}>{tab==='Samples'?<SampleSection order={order} patient={patient} demo={demo} onOrderChanged={onChanged}/>:tab==='Activity'?<ol className="activity-list">{order.history.map((event,i)=><li key={i}><span className="event-dot"/><div><strong>{event.action||stageLabel[event.status]||event.status}</strong>{event.reason&&<p>{t('Reason:')} {event.reason}</p>}{event.sampleId&&<p>{t('Sample {id}. Rejection details are on the Samples tab.',{id:event.sampleId})}</p>}{event.clearedResults&&<p>{t('{n} previously entered result value(s) cleared.',{n:event.clearedResults.length})}</p>}<p>{event.actor||t('Workspace administrator')}</p><small>{date(event.at)}</small></div></li>)}</ol>:<>

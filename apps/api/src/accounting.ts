@@ -1,6 +1,8 @@
 import type { Express } from 'express';
 import { randomUUID } from 'node:crypto';
 import type { Store, Data } from './store.js';
+import { ALL_BRANCHES, currentBranch } from './access.js';
+import { branchList, branchOf, stockLines } from './branches.js';
 import { toPaisa, toRupees, sellPriceOf, DEFAULT_MARKUP } from './pharmacy.js';
 
 // Basic accounting: income from lab orders and pharmacy sales, payments received against them,
@@ -44,7 +46,7 @@ export function registerAccounting(app:Express,store:Store,tenant:string,actorOf
   if(!source)fail('Bill not found.',404);
   const due=net(source)-paidPaisa(await payments(),sourceType,source.id);
   if(toPaisa(amount)>due)fail(due>0?`Amount is more than the ${toRupees(due).toLocaleString('en-US')} still due.`:'This bill is already fully paid.');
-  res.status(201).json(await store.add('payments',tenant,{id:randomUUID(),sourceType,sourceId:source.id,sourceNumber:source.number,patientName:source.patientName??null,amount,method,note:memo,status:'Recorded',at:new Date().toISOString(),actor}));
+  res.status(201).json(await store.add('payments',tenant,{id:randomUUID(),branchId:branchOf(source),sourceType,sourceId:source.id,sourceNumber:source.number,patientName:source.patientName??null,amount,method,note:memo,status:'Recorded',at:new Date().toISOString(),actor}));
  });
 
  const voidRoute=(kind:string,label:string)=>app.post(`/api/${kind}/:id/void`,async(req,res)=>{const actor=actorOf();
@@ -79,17 +81,20 @@ export function registerAccounting(app:Express,store:Store,tenant:string,actorOf
   const daily=new Map<string,{income:number;received:number;expenses:number}>();
   const bump=(day:string,field:'income'|'received'|'expenses',paisa:number)=>{const d=daily.get(day)||{income:0,received:0,expenses:0};d[field]+=paisa;daily.set(day,d);};
   let lab=0,pharmacy=0,doctor=0,services=0,dentalIncome=0,received=0,spent=0;const byMethod:Record<string,number>={},byCategory:Record<string,number>={};
-  for(const o of orders){const day=localDay(o.createdAt);if(inRange(day)){lab+=net(o);bump(day,'income',net(o));}}
-  for(const s of sales){const day=localDay(s.createdAt);if(inRange(day)){pharmacy+=toPaisa(s.total);bump(day,'income',toPaisa(s.total));}}
-  for(const v of visits){const day=localDay(v.createdAt);if(inRange(day)){doctor+=net(v);bump(day,'income',net(v));}}
-  for(const d of dental){const day=localDay(d.createdAt);if(inRange(day)){dentalIncome+=net(d);bump(day,'income',net(d));}}
-  for(const c of charges){const day=localDay(c.createdAt);if(inRange(day)){services+=net(c);bump(day,'income',net(c));}}
-  for(const p of pays){const day=localDay(p.at);if(p.status==='Recorded'&&inRange(day)){received+=toPaisa(p.amount);byMethod[p.method]=(byMethod[p.method]||0)+toPaisa(p.amount);bump(day,'received',toPaisa(p.amount));}}
-  for(const e of expenses){if(e.status==='Recorded'&&inRange(e.date)){spent+=toPaisa(e.amount);byCategory[e.category]=(byCategory[e.category]||0)+toPaisa(e.amount);bump(e.date,'expenses',toPaisa(e.amount));}}
+  // Totals of each branch, for an administrator looking at all of them together.
+  const perBranch=new Map<string,{income:number;received:number;expenses:number}>();
+  const share=(record:Data,field:'income'|'received'|'expenses',paisa:number)=>{const id=branchOf(record),d=perBranch.get(id)||{income:0,received:0,expenses:0};d[field]+=paisa;perBranch.set(id,d);};
+  for(const o of orders){const day=localDay(o.createdAt);if(inRange(day)){lab+=net(o);bump(day,'income',net(o));share(o,'income',net(o));}}
+  for(const s of sales){const day=localDay(s.createdAt);if(inRange(day)){pharmacy+=toPaisa(s.total);bump(day,'income',toPaisa(s.total));share(s,'income',toPaisa(s.total));}}
+  for(const v of visits){const day=localDay(v.createdAt);if(inRange(day)){doctor+=net(v);bump(day,'income',net(v));share(v,'income',net(v));}}
+  for(const d of dental){const day=localDay(d.createdAt);if(inRange(day)){dentalIncome+=net(d);bump(day,'income',net(d));share(d,'income',net(d));}}
+  for(const c of charges){const day=localDay(c.createdAt);if(inRange(day)){services+=net(c);bump(day,'income',net(c));share(c,'income',net(c));}}
+  for(const p of pays){const day=localDay(p.at);if(p.status==='Recorded'&&inRange(day)){received+=toPaisa(p.amount);byMethod[p.method]=(byMethod[p.method]||0)+toPaisa(p.amount);bump(day,'received',toPaisa(p.amount));share(p,'received',toPaisa(p.amount));}}
+  for(const e of expenses){if(e.status==='Recorded'&&inRange(e.date)){spent+=toPaisa(e.amount);byCategory[e.category]=(byCategory[e.category]||0)+toPaisa(e.amount);bump(e.date,'expenses',toPaisa(e.amount));share(e,'expenses',toPaisa(e.amount));}}
 
   // Amounts due are shown for all time, not only the selected range.
   const dueItems=[...orders.map(o=>({sourceType:'order',source:o})),...sales.map(s=>({sourceType:'sale',source:s})),...visits.map(v=>({sourceType:'visit',source:v})),...charges.map(c=>({sourceType:'charge',source:c})),...dental.map(d=>({sourceType:'dental',source:d}))]
-   .map(({sourceType,source})=>({sourceType,id:source.id,number:source.number,patientName:source.patientName??null,createdAt:source.createdAt,total:net(source),due:net(source)-paidPaisa(pays,sourceType,source.id)}))
+   .map(({sourceType,source})=>({sourceType,id:source.id,...(source.branchId?{branchId:source.branchId}:{}),number:source.number,patientName:source.patientName??null,createdAt:source.createdAt,total:net(source),due:net(source)-paidPaisa(pays,sourceType,source.id)}))
    .filter(x=>x.due>0).sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt)));
   const rupees=(m:Record<string,number>)=>Object.fromEntries(Object.entries(m).map(([k,v])=>[k,toRupees(v)]));
   // Stock sold is the pharmacy income of the range; stock in hand is valued now, before discounts. Expired and
@@ -97,17 +102,18 @@ export function registerAccounting(app:Express,store:Store,tenant:string,actorOf
   const thisMonth=localDay(new Date().toISOString()).slice(0,7);
   const markup=(await store.list('pharmacySettings',tenant)).find(s=>s.id==='settings')?.value?.markup??DEFAULT_MARKUP;
   // Retail is the purchase price recorded on each sale line (sales made before sell prices existed were at retail).
-  let soldRetail=0,soldUnits=0,retail=0,sell=0,units=0,medicines=0,expired=0;
+  let soldRetail=0,soldUnits=0,retail=0,sell=0,units=0;const medicines=new Set<string>(),expired=new Set<string>();
   for(const s of sales)if(inRange(localDay(s.createdAt)))for(const i of s.items||[]){soldUnits+=i.quantity;soldRetail+=toPaisa(i.retailPrice??i.unitPrice)*i.quantity;}
-  for(const m of await store.list('medicines',tenant)){
+  for(const m of await stockLines(store,tenant)){
    if(!m.active||!(m.stock>0))continue;
-   if(m.expiry&&m.expiry<thisMonth){expired++;continue;}
-   medicines++;units+=m.stock;retail+=toPaisa(m.price)*m.stock;sell+=toPaisa(sellPriceOf(m as any,markup))*m.stock;
+   if(m.expiry&&m.expiry<thisMonth){expired.add(m.id);continue;}
+   medicines.add(m.id);units+=m.stock;retail+=toPaisa(m.price)*m.stock;sell+=toPaisa(sellPriceOf(m as any,markup))*m.stock;
   }
   res.json({
    from,to,
+   ...(currentBranch()===ALL_BRANCHES?{byBranch:(await branchList(store,tenant)).map(b=>{const d=perBranch.get(b.id)||{income:0,received:0,expenses:0};return {id:b.id,name:b.name,income:toRupees(d.income),received:toRupees(d.received),expenses:toRupees(d.expenses)};})}:{}),
    medicineSales:{retail:toRupees(soldRetail),sell:toRupees(pharmacy),profit:toRupees(pharmacy-soldRetail)},
-   stock:{sold:toRupees(pharmacy),soldUnits,sellValue:toRupees(sell),retailValue:toRupees(retail),profit:toRupees(sell-retail),units,medicines,expired},
+   stock:{sold:toRupees(pharmacy),soldUnits,sellValue:toRupees(sell),retailValue:toRupees(retail),profit:toRupees(sell-retail),units,medicines:medicines.size,expired:expired.size},
    income:{lab:toRupees(lab),pharmacy:toRupees(pharmacy),doctor:toRupees(doctor),services:toRupees(services),dental:toRupees(dentalIncome),total:toRupees(lab+pharmacy+doctor+services+dentalIncome)},
    received:{total:toRupees(received),byMethod:rupees(byMethod)},
    expenses:{total:toRupees(spent),byCategory:rupees(byCategory)},

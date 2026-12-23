@@ -1,6 +1,7 @@
 import type { Express } from 'express';
 import { randomUUID } from 'node:crypto';
 import type { Store, Data } from './store.js';
+import { acrossBranches } from './branches.js';
 import { currentUser } from './access.js';
 import { dentalDoctorOf } from './dental.js';
 
@@ -53,7 +54,7 @@ export function registerDentalChart(app:Express,store:Store,tenant:string,actorO
   const c=await context(String(req.params.id)),chart=await chartOf(c.patient.id);
   const notes=(await store.list('dentalNotes',tenant)).filter(n=>n.patientId===c.patient.id).sort((a,b)=>String(b.at).localeCompare(String(a.at)));
   // Treatments billed with tooth numbers; no prices here.
-  const treatments=(await store.list('dentalBills',tenant)).filter(b=>b.patientId===c.patient.id).flatMap(b=>(b.items||[]).map((x:Data)=>({at:b.createdAt,number:b.number,name:x.name,option:x.option||'',quantity:x.quantity,teeth:x.teeth||[],doctorName:b.doctorName}))).sort((a,b)=>String(b.at).localeCompare(String(a.at)));
+  const treatments=(await acrossBranches(()=>store.list('dentalBills',tenant))).filter(b=>b.patientId===c.patient.id).flatMap(b=>(b.items||[]).map((x:Data)=>({at:b.createdAt,number:b.number,name:x.name,option:x.option||'',quantity:x.quantity,teeth:x.teeth||[],doctorName:b.doctorName}))).sort((a,b)=>String(b.at).localeCompare(String(a.at)));
   res.json({surfaces:SURFACES,surfaceConditions:SURFACE_CONDITIONS,dentist:c.dentist?{id:c.dentist.id,name:c.dentist.name}:null,canEdit:c.canEdit,statuses:TOOTH_STATUSES,teeth:chart?.teeth||{},updatedAt:chart?.updatedAt||null,updatedBy:chart?.updatedBy||null,history:(chart?.history||[]).slice(-100).reverse(),notes,treatments});
  });
 

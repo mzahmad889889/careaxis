@@ -79,7 +79,7 @@ Result correction from review back to processing is supported, with a required r
 | Pharmacy | Stock, CSV import, quantity adjustments with history, low-stock flags and multi-item sales are implemented; suppliers and purchase orders, batch/lot tracking, returns and controlled-drug records are roadmap. |
 | Billing and finance | Payments against lab and pharmacy bills, amounts due, expenses and range summaries are implemented; refunds, discounts, double-entry ledger, shift/cash closing and invoices are roadmap. |
 | Employees | Staff profiles, roles, rosters, attendance, leave and payroll are roadmap. |
-| SaaS organization management | Clinic sign-up, trials, manual subscription payments, staff users with roles and the Super Admin console are implemented; branches are roadmap. |
+| SaaS organization management | Clinic sign-up, trials, manual subscription payments, staff users with roles and the Super Admin console are implemented; clinics on a plan with branches can add branches with their own stock, bills, accounts and staff. |
 
 This is a development demo, not a production-ready clinical or financial system. See [PROGRESS.md](PROGRESS.md) for the current checkpoint and verification status.
 

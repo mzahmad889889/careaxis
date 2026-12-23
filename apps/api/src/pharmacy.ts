@@ -4,7 +4,8 @@ import type { Store, Data } from './store.js';
 import type { Notifier } from './notifications.js';
 import { pendingSuggestion,completeSuggestion } from './clinical.js';
 import { starterList,loadStarter } from './platform.js';
-import { currentTenant } from './access.js';
+import { currentBranch,currentTenant,MAIN_BRANCH } from './access.js';
+import { branchList,inBranch,medicineList,saveStock } from './branches.js';
 
 // Pharmacy stock. No medicine list is built in: medicines are added by staff or imported from the
 // laboratory's own list. Money is handled in whole paisa internally to avoid rounding drift.
@@ -83,13 +84,16 @@ export function registerPharmacy(app:Express,store:Store,tenant:string,actorOf:(
   const level=before.reorderLevel||0;
   if(notifier&&before.active&&level>0&&before.stock>level&&after<=level)await notifier.toRole('pharmacy',{type:'stock.low',params:{medicine:[before.name,before.strength].filter(Boolean).join(' '),stock:after},medicineId:before.id});
  };
- const medicines=()=>store.list('medicines',tenant);
+ // Names and prices are shared; quantity, expiry, reorder level and revision are those of the current branch.
+ const medicines=()=>medicineList(store,tenant);
  const findMedicine=async(id:string)=>{const m=(await medicines()).find(x=>x.id===id);if(!m)fail('Medicine not found.',404);return m;};
  const move=(medicine:Data,type:string,from:number,to:number,reason:string,extra:object={})=>
   store.add('stockMovements',tenant,{id:randomUUID(),medicineId:medicine.id,type,from,to,change:to-from,reason,at:new Date().toISOString(),actor:actorOf(),...extra});
  const create=async(m:ReturnType<typeof parseMedicine>)=>{
   const at=new Date().toISOString();
-  const record=await store.add('medicines',tenant,{id:randomUUID(),...m,active:true,rev:0,createdAt:at,updatedAt:at,updatedBy:actorOf()});
+  const elsewhere=currentBranch()!==MAIN_BRANCH;
+  let record=await store.add('medicines',tenant,{id:randomUUID(),...m,...(elsewhere?{stock:0,expiry:''}:{}),active:true,rev:0,createdAt:at,updatedAt:at,updatedBy:actorOf()});
+  if(elsewhere)record=(await saveStock(store,tenant,record,{stock:m.stock,expiry:m.expiry},0))!;
   await move(record,'Opening stock',0,m.stock,'Added to catalog');
   return record;
  };
@@ -177,7 +181,13 @@ export function registerPharmacy(app:Express,store:Store,tenant:string,actorOf:(
   const next={...m,...values} as any;
   if((await medicines()).some(x=>x.id!==m.id&&key(x as any)===key(next)))fail('Another medicine already has this name, strength and form.',409);
   if('barcode' in values&&await barcodeTaken(values.barcode as string,m.id))fail('Another medicine already has this barcode.',409);
-  res.json(await store.update('medicines',tenant,m.id,{...values,updatedAt:new Date().toISOString(),updatedBy:actor}));
+  const stamp={updatedAt:new Date().toISOString(),updatedBy:actor};
+  if(currentBranch()===MAIN_BRANCH){res.json(await store.update('medicines',tenant,m.id,{...values,...stamp}));return;}
+  // In another branch, expiry and reorder level are that branch's own; the rest is shared.
+  const {expiry,reorderLevel,...shared}=values as any,own={...(expiry!==undefined&&expiry!==m.expiry?{expiry}:{}),...(reorderLevel!==undefined&&reorderLevel!==m.reorderLevel?{reorderLevel}:{})};
+  if(Object.keys(shared).length)await store.update('medicines',tenant,m.id,{...shared,...stamp});
+  if(Object.keys(own).length)await retry(async()=>saveStock(store,tenant,m,own,(await findMedicine(m.id)).rev||0));
+  res.json(await findMedicine(m.id));
  });
 
  // Sets the counted quantity. With expectedRev (the revision the user saw), a concurrent change is refused.
@@ -188,7 +198,7 @@ export function registerPharmacy(app:Express,store:Store,tenant:string,actorOf:(
   if(seen!==undefined&&(!Number.isInteger(seen)||seen<0))fail('expectedRev must be a whole number.');
   const m=await findMedicine(String(req.params.id));
   const rev=seen??(m.rev||0);
-  const updated=await store.update('medicines',tenant,m.id,{stock:quantity,rev:rev+1,updatedAt:new Date().toISOString(),updatedBy:actor},undefined,rev);
+  const updated=await saveStock(store,tenant,m,{stock:quantity},rev,{updatedAt:new Date().toISOString(),updatedBy:actor});
   if(!updated)fail('This medicine was changed by someone else. Refresh and check the quantity before saving.',409);
   await move(m,'Adjustment',m.stock,quantity,reason);
   await checkLow(m,quantity);
@@ -200,6 +210,9 @@ export function registerPharmacy(app:Express,store:Store,tenant:string,actorOf:(
   res.json((await store.list('stockMovements',tenant)).filter(x=>x.medicineId===m.id).sort((a,b)=>String(a.at).localeCompare(String(b.at))));
  });
 
+ /** Repeats a guarded save while others are changing the same stock. */
+ const retry=async(save:()=>Promise<Data|null>)=>{for(let i=0;i<8;i++)if(await save())return;fail('Stock is changing quickly. Please try again.',409);};
+
  /** Takes quantity off stock with a revision guard, retrying on concurrent changes. */
  const takeStock=async(medicineId:string,quantity:number)=>{
   for(let attempt=0;attempt<8;attempt++){
@@ -207,7 +220,7 @@ export function registerPharmacy(app:Express,store:Store,tenant:string,actorOf:(
    if(!m)fail('A selected medicine no longer exists.',409);
    if(!m.active)fail(`${m.name} is inactive and cannot be sold.`,409);
    if(m.stock<quantity)fail(`Not enough stock of ${m.name}${m.strength?' '+m.strength:''}: ${m.stock} available.`,409);
-   const updated=await store.update('medicines',tenant,m.id,{stock:m.stock-quantity,rev:(m.rev||0)+1},undefined,m.rev||0);
+   const updated=await saveStock(store,tenant,m,{stock:m.stock-quantity},m.rev||0);
    if(updated)return {before:m,after:updated};
   }
   fail('Stock is changing quickly. Please try again.',409);
@@ -215,19 +228,49 @@ export function registerPharmacy(app:Express,store:Store,tenant:string,actorOf:(
  const putBack=async(medicineId:string,quantity:number)=>{
   for(let attempt=0;attempt<8;attempt++){
    const m=(await medicines()).find(x=>x.id===medicineId);if(!m)return;
-   if(await store.update('medicines',tenant,m.id,{stock:m.stock+quantity,rev:(m.rev||0)+1},undefined,m.rev||0))return;
+   if(await saveStock(store,tenant,m,{stock:m.stock+quantity},m.rev||0))return;
   }
  };
 
- /** Adds received quantity (and optionally new price/discount) with a revision guard, recording the movement. */
- const addStock=async(medicineId:string,quantity:number,changes:Record<string,unknown>,reason:string)=>{
+ /** Adds received quantity (and optionally new price/discount) with a revision guard. */
+ const receive=async(medicineId:string,quantity:number,changes:Record<string,unknown>,expiryOf?:(m:Data)=>string)=>{
   for(let attempt=0;attempt<8;attempt++){
    const m=(await medicines()).find(x=>x.id===medicineId);if(!m)fail('Medicine not found.',404);
-   const updated=await store.update('medicines',tenant,m.id,{...changes,stock:m.stock+quantity,rev:(m.rev||0)+1,updatedAt:new Date().toISOString(),updatedBy:actorOf()},undefined,m.rev||0);
-   if(updated){if(quantity)await move(m,'New stock received',m.stock,m.stock+quantity,reason);return updated;}
+   const own=expiryOf?{expiry:expiryOf(m)}:{};
+   const stamp={updatedAt:new Date().toISOString(),updatedBy:actorOf()},main=currentBranch()===MAIN_BRANCH;
+   let updated=await saveStock(store,tenant,m,{stock:m.stock+quantity,...own},m.rev||0,{...changes,...stamp});
+   if(updated&&!main&&Object.keys(changes).length)updated={...updated,...await store.update('medicines',tenant,m.id,{...changes,...stamp}),stock:updated.stock,expiry:updated.expiry,reorderLevel:updated.reorderLevel,rev:updated.rev} as Data;
+   if(updated)return {before:m,after:updated};
   }
   return fail('Stock is changing quickly. Please try again.',409);
  };
+ const addStock=async(medicineId:string,quantity:number,changes:Record<string,unknown>,reason:string)=>{
+  const {before,after}=await receive(medicineId,quantity,changes);
+  if(quantity)await move(before,'New stock received',before.stock,before.stock+quantity,reason);
+  return after;
+ };
+
+ // Sends stock to another branch of the clinic. It is taken from this branch first and put back if the other
+ // branch could not be updated; both branches keep a movement with the same transfer id.
+ app.post('/api/medicines/:id/transfer',async(req,res)=>{
+  const b=req.body&&typeof req.body==='object'?req.body:{},unknown=Object.keys(b).filter(k=>!['toBranchId','quantity','note'].includes(k));
+  if(unknown.length)fail(`Unknown fields: ${unknown.join(', ')}.`);
+  const quantity=b.quantity,note=text('Note',0,200,true)(b.note),from=currentBranch(),branches=await branchList(store,tenant);
+  if(!Number.isInteger(quantity)||quantity<1||quantity>MAX_STOCK)fail('Quantity must be a whole number of at least 1.');
+  const to=branches.find(x=>x.id===b.toBranchId),source=branches.find(x=>x.id===from)!;
+  if(!to||to.id===from)fail('Choose another branch of this clinic.');
+  const m=await findMedicine(String(req.params.id));
+  if(!m.active)fail(`${m.name} is inactive. Reactivate it first.`,409);
+  const taken=(await takeStock(m.id,quantity))!,transfer={transferId:randomUUID()},say=(s:string)=>[s,note].filter(Boolean).join(' · ');
+  // One expiry is kept per medicine and branch: the earliest of the stock already there and the stock received.
+  const expiryOf=(there:Data)=>(there.stock>0?[there.expiry,taken.before.expiry].filter(Boolean).sort()[0]:taken.before.expiry)||'';
+  let there:Data;
+  try{there=(await inBranch(to.id,()=>receive(m.id,quantity,{},expiryOf))).before;}catch(e){await putBack(m.id,quantity);throw e;}
+  await move(taken.before,'Transfer out',taken.before.stock,taken.before.stock-quantity,say('To '+to.name),transfer);
+  await inBranch(to.id,()=>move(there,'Transfer in',there.stock,there.stock+quantity,say('From '+source.name),transfer));
+  await checkLow(taken.before,taken.before.stock-quantity);
+  res.status(201).json(await findMedicine(m.id));
+ });
 
  app.get('/api/pharmacy/sales',async(_req,res)=>{const actor=actorOf();res.json((await store.list('pharmacySales',tenant)).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))));});
 

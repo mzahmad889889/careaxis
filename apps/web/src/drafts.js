@@ -61,6 +61,11 @@ export function createDrafts({storage,crypto=globalThis.crypto,now=()=>Date.now(
    }catch{drop(id);return null;}
   },
   remove(name){bump(name);if(scope){memory.delete(nameOf(scope,name));drop(nameOf(scope,name));}},
+  /** Deletes the unfinished forms of this user, for example when another branch is chosen. */
+  dropForms(keep=[]){
+   if(!scope)return;const start=nameOf(scope,'');
+   for(const k of [...stored(),...memory.keys()])if(k.startsWith(start)&&!keep.includes(k.slice(start.length)))this.remove(k.slice(start.length));
+  },
   /** Names (never contents) of the forms that were open when the session ended, so they can be reopened. */
   setResume(names){try{names.length&&scope?storage?.setItem(RESUME,JSON.stringify({scope,names})):storage?.removeItem(RESUME);}catch{/* storage unavailable */}},
   listResume(){try{const v=JSON.parse(storage?.getItem(RESUME)||'null');return scope&&v?.scope===scope&&Array.isArray(v.names)?v.names.filter(n=>typeof n==='string'):[];}catch{return [];}},
@@ -89,4 +94,6 @@ export async function openDrafts(info){
 }
 // Several requests can report the ended session at once: only the first one still knows the open forms.
 export function sessionEnded(){if(active.size)drafts.setResume([...active]);active.clear();drafts.lock();}
+/** Another branch: a form started in one branch is never saved in another. */
+export function branchChanged(){active.clear();drafts.dropForms([UNCONFIRMED]);drafts.setResume([]);}
 export function signedOut(){active.clear();clearUnconfirmed();drafts.forget();}

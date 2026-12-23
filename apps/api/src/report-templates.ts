@@ -1,4 +1,6 @@
 import type { Express } from 'express';
+import { MAIN_BRANCH } from './access.js';
+import { branchList } from './branches.js';
 import type { Store } from './store.js';
 
 // Report templates: the rows a test's printed report shows (section, parameter, reference value, unit).
@@ -107,9 +109,14 @@ export function parseReportSettings(b:any):ReportSettings{
 
 export function registerReportSettings(app:Express,store:Store,tenant:string,defaults:()=>Promise<Partial<ReportSettings>>){
  const stored=async()=>(await store.list('reportSettings',tenant)).find(x=>x.id==='settings');
- app.get('/api/report-settings',async(_req,res)=>{
-  const s=await stored();
-  res.json(s?s.value:{heading:'',address:'',phone:'',email:'',collectedAt:'',signatures:[{title:'Medical Lab Technician',lines:''},{title:'',lines:''}],...await defaults(),saved:false});
+ // With ?branch= the header is the one printed for that branch: its own address and phone.
+ app.get('/api/report-settings',async(req,res)=>{
+  const s=await stored(),base=(s?s.value:{heading:'',address:'',phone:'',email:'',collectedAt:'',signatures:[{title:'Medical Lab Technician',lines:''},{title:'',lines:''}],...await defaults(),saved:false}) as ReportSettings;
+  if(req.query.branch===undefined){res.json(base);return;}
+  const branch=(await branchList(store,tenant)).find(b=>b.id===req.query.branch);
+  if(!branch)fail('Branch not found.',404);
+  const main=branch.id===MAIN_BRANCH;
+  res.json({...base,address:branch.address||(main?base.address:''),phone:branch.phone||(main?base.phone:''),collectedAt:main?base.collectedAt:branch.name});
  });
  app.put('/api/report-settings',async(req,res)=>{
   const value=parseReportSettings(req.body),at=new Date().toISOString(),existing=await stored();

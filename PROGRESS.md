@@ -23,7 +23,17 @@ This is not a production clinical system and not the complete clinic SaaS in the
 
 ## Plans
 
-Basic (Rs. 3,000: clinic, laboratory), Pro (Rs. 5,000: every module), Premium (Rs. 15,000: every module; branches are announced as coming soon and are not built) and Custom (Rs. 1,500 per module, never more than a plan with the same modules), plus a one-time Rs. 20,000 installation fee. The super admin can change all prices. A plan is only a record: it does not switch any feature on or off. Workspaces without a chosen plan are on Pro.
+Basic (Rs. 3,000: clinic, laboratory), Pro (Rs. 5,000: every module), Premium (Rs. 15,000: every module and multiple branches) and Custom (Rs. 1,500 per module, never more than a plan with the same modules), plus a one-time Rs. 20,000 installation fee. The super admin can change all prices. Apart from adding branches, a plan is only a record: it does not switch any feature on or off. Workspaces without a chosen plan are on Pro.
+
+## Branches
+
+- Shared by the clinic: patients and their medical history, medicine names and prices, tests, packages, treatments, doctors, logo and plan. Separate per branch: stock, sales, lab orders, samples, visits, bills, payments, expenses, suggestions and stock movements.
+- A record without `branchId` belongs to the main branch, so existing data needed no conversion. The main branch's stock stays on the medicine; other branches keep theirs in `branchStock`.
+- The browser names the branch of each request in `X-Branch`; the server checks it against the user (`branches.ts`). Administrators can also view all branches together, but must choose one to add records.
+- Staff have one or more branches (none saved: the main branch). Another branch's prices are never sent to them; the medical history is. A doctor follows their own patients' tests in every branch.
+- Stock is transferred from the open branch, with a movement in both. One expiry date is kept per medicine and branch: the earliest.
+- A clinic that leaves the Premium plan keeps its branches and cannot add new ones. Branches cannot be deleted.
+- Tests: `apps/api/src/branches.test.ts`, `node e2e/branches.mjs`, and `E2E_BRANCHES=1` (or `all`) with `responsive.mjs` and `quality.mjs`.
 
 ## Implemented
 

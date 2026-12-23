@@ -6,6 +6,8 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const rs=n=>{const v=Number(n||0);return 'Rs. '+v.toLocaleString('en-PK',{minimumFractionDigits:2,maximumFractionDigits:2});};
 const when=v=>new Date(v).toLocaleString('en-GB',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
 
+/** Name, address and phone of the branch, for clinics with more than one. */
+export const placeOf=b=>b?`<div class="center small">${[b.name,b.address,b.phone].filter(Boolean).map(esc).join('<br>')}</div>`:'';
 const offText=(type,value)=>!value?'':type==='amount'?` −${rs(value)}`:` −${value}%`;
 const itemRows=items=>items.map(i=>{
  const gross=i.unitPrice*i.quantity,off=gross-i.lineTotal;
@@ -14,7 +16,7 @@ const itemRows=items=>items.map(i=>{
 }).join('');
 
 /** One receipt for a counter checkout: doctor fee and lab bills, then medicines. All values are escaped. */
-export function checkoutHtml({organization,checkout:c}){
+export function checkoutHtml({organization,branch,checkout:c}){
  const billRows=c.bills.map(b=>`<tr><td colspan="2" class="name">${esc(b.label)}</td></tr>
 ${b.detail?`<tr><td colspan="2" class="small">${esc(b.detail)}</td></tr>`:''}<tr><td class="muted">${esc(b.number)}</td><td class="num">${esc(rs(b.total))}</td></tr>
 ${b.discount>0.004?`<tr><td class="small">Discount${esc(offText(b.discountType,b.discountValue).replace(' −',' '))}</td><td class="num small">−${esc(rs(b.discount))}</td></tr>`:''}${b.previouslyPaid>0.004?`<tr><td class="small">Paid earlier</td><td class="num small">−${esc(rs(b.previouslyPaid))}</td></tr>`:''}`).join('');
@@ -30,7 +32,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:top}.n
 .name{font-weight:700;padding-top:4px}
 .total td{font-size:14px;font-weight:700;padding-top:4px}
 </style></head><body>
-<h1>${esc(organization)}</h1>
+<h1>${esc(organization)}</h1>${placeOf(branch)}
 <div class="center small">Receipt</div>
 <hr>
 <table>
@@ -54,7 +56,7 @@ ${due>0.004?`<tr><td>Balance due</td><td class="num">${esc(rs(due))}</td></tr>`:
 }
 
 /** Builds the receipt HTML. All values are escaped. */
-export function receiptHtml({organization,sale,payment}){
+export function receiptHtml({organization,branch,sale,payment}){
  const lines=itemRows(sale.items);
  const gross=sale.items.reduce((s,i)=>s+i.unitPrice*i.quantity,0),saved=gross-sale.total;
  const paid=payment?.amount||0;
@@ -69,7 +71,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:top}.n
 .name{font-weight:700;padding-top:4px}
 .total td{font-size:14px;font-weight:700;padding-top:4px}
 </style></head><body>
-<h1>${esc(organization)}</h1>
+<h1>${esc(organization)}</h1>${placeOf(branch)}
 <div class="center small">Pharmacy receipt</div>
 <hr>
 <table>
@@ -97,7 +99,7 @@ ${sale.total-paid>0.004?`<tr><td>Balance due</td><td class="num">${esc(rs(sale.t
  * 80 mm patient slip for a doctor fee bill or a lab order. lines: [{name, amount, sub}]; amount null
  * means "included" (a test inside a package). All values are escaped.
  */
-export function slipHtml({organization,title,number,createdAt,patient,doctor,lines,total,paid,actor}){
+export function slipHtml({organization,branch,title,number,createdAt,patient,doctor,lines,total,paid,actor}){
  const rows=lines.map(l=>`<tr><td class="name">${esc(l.name)}</td><td class="num">${l.amount===null||l.amount===undefined?'incl.':esc(rs(l.amount))}</td></tr>${l.sub?`<tr><td colspan="2" class="small">${esc(l.sub)}</td></tr>`:''}`).join('');
  const due=Math.max(0,(total||0)-(paid||0));
  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(number)}</title><style>
@@ -111,7 +113,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:top}.n
 .name{font-weight:700;padding-top:3px}
 .total td{font-size:14px;font-weight:700;padding-top:4px}
 </style></head><body>
-<h1>${esc(organization)}</h1>
+<h1>${esc(organization)}</h1>${placeOf(branch)}
 <div class="center small">${esc(title)}</div>
 <hr>
 <table>

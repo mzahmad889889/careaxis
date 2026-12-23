@@ -4,6 +4,8 @@ import {t} from './i18n.js';
 import {useLoad} from './resources.js';
 import {LoadGate,ErrorState,Skeleton,useDraft,useFormDraft,useResume,DraftNote,DraftStatus} from './states.jsx';
 import {drafts} from './drafts.js';
+import {inAllBranches} from './branch.js';
+import {BranchTag} from './branches.jsx';
 import {AccountingCharts} from './DashboardCharts.jsx';
 
 const PAYMENT_METHODS=['Cash','Card','Bank transfer','Mobile wallet','Other'];
@@ -112,12 +114,17 @@ function SummaryTab({onPay,onVoidBill,refreshKey}){
      <div className={'kpi'+(data.stock.profit<0?' warn':'')}><span>{t('Total stock income (profit)')}</span><strong className={data.stock.profit<0?'neg':''}>{money(data.stock.profit)}</strong><small>{t('Stock in hand: sell price − retail price')}</small></div>
     </div>
    </section>
+   {data.byBranch?.length>1&&<section className="card branch-totals">
+    <div className="card-head"><h2 className="card-title">{t('By branch')}</h2></div>
+    <div className="tablewrap"><table className="table compact"><thead><tr><th>{t('Branch')}</th><th className="num">{t('Billed')}</th><th className="num">{t('Received')}</th><th className="num">{t('Expenses')}</th><th className="num">{t('Net cash')}</th></tr></thead>
+     <tbody>{data.byBranch.map(b=><tr key={b.id}><td><strong>{b.name}</strong></td><td className="num">{money(b.income)}</td><td className="num">{money(b.received)}</td><td className="num">{money(b.expenses)}</td><td className={'num '+(b.received-b.expenses<0?'neg':'')}>{money(b.received-b.expenses)}</td></tr>)}</tbody></table></div>
+   </section>}
    <AccountingCharts data={data}/>
    <section className="card">
     <div className="card-head"><h2 className="card-title">{t('Amounts due')}</h2><span className="toolbar-note">{t('Oldest first')}{data.outstanding.items.length===50?' · '+t('first 50 shown'):''}</span></div>
     {!data.outstanding.items.length?<p className="table-empty">{t('Nothing is due. All bills are fully paid.')}</p>
     :<div className="tablewrap"><table className="table"><thead><tr><th>{t('Bill')}</th><th>{t('Type')}</th><th>{t('Patient')}</th><th>{t('Date')}</th><th className="num">{t('Total')}</th><th className="num">{t('Due')}</th><th><span className="sr-only">{t('Actions')}</span></th></tr></thead>
-     <tbody>{data.outstanding.items.map(b=><tr key={b.sourceType+b.id}><td><strong className="mono">{b.number}</strong></td><td>{sourceLabel(b.sourceType)}</td><td>{b.patientName||<span className="muted">{t('Walk-in')}</span>}</td><td className="nowrap">{date(b.createdAt)}</td><td className="num">{money(b.total)}</td><td className="num"><strong>{money(b.due)}</strong></td><td className="row-actions">{onPay&&<button className="ghost strong" onClick={()=>onPay(b)}>{t('Record payment')}</button>}{onVoidBill&&b.sourceType==='visit'&&b.due===b.total&&<IconButton icon="xcircle" tone="danger" label={t('Void fee bill {number}',{number:b.number})} onClick={()=>onVoidBill(b)}/>}</td></tr>)}</tbody></table></div>}
+     <tbody>{data.outstanding.items.map(b=><tr key={b.sourceType+b.id}><td><strong className="mono">{b.number}</strong><BranchTag record={b}/></td><td>{sourceLabel(b.sourceType)}</td><td>{b.patientName||<span className="muted">{t('Walk-in')}</span>}</td><td className="nowrap">{date(b.createdAt)}</td><td className="num">{money(b.total)}</td><td className="num"><strong>{money(b.due)}</strong></td><td className="row-actions">{onPay&&<button className="ghost strong" onClick={()=>onPay(b)}>{t('Record payment')}</button>}{onVoidBill&&b.sourceType==='visit'&&b.due===b.total&&<IconButton icon="xcircle" tone="danger" label={t('Void fee bill {number}',{number:b.number})} onClick={()=>onVoidBill(b)}/>}</td></tr>)}</tbody></table></div>}
    </section>
    <section className="card">
     <div className="card-head"><h2 className="card-title">{t('Daily totals')}</h2></div>
@@ -136,7 +143,7 @@ function RecordsTab({kind,refreshKey,onVoid,onAdd}){
   <LoadGate load={load} card={false} title={payments?t('Payments could not be loaded'):t('Expenses could not be loaded')}>{()=>!rows.length?<Empty icon="wallet" title={payments?t('No payments yet'):t('No expenses yet')} detail={payments?t('Payments recorded from Amounts due or at a pharmacy sale appear here.'):t('Record rent, salaries, supplies and other costs here.')} action={onAdd?t('Add expense'):undefined} onAction={onAdd}/>
   :<div className="tablewrap"><table className="table"><thead><tr><th>{t('Date')}</th>{payments?<><th>{t('Bill')}</th><th>{t('Patient')}</th></>:<><th>{t('Category')}</th><th>{t('Description')}</th></>}<th>{t('Method')}</th><th className="num">{t('Amount')}</th><th>{t('Status')}</th><th><span className="sr-only">{t('Actions')}</span></th></tr></thead>
    <tbody>{rows.map(r=><tr key={r.id} className={r.status==='Voided'?'inactive':''}>
-    <td className="nowrap">{payments?date(r.at):r.date}</td>
+    <td className="nowrap">{payments?date(r.at):r.date}<BranchTag record={r}/></td>
     {payments?<><td><span className="mono">{r.sourceNumber}</span><span className="sub">{sourceLabel(r.sourceType)}</span></td><td>{r.patientName||<span className="muted">{t('Walk-in')}</span>}</td></>:<><td>{t(r.category)}</td><td>{r.description}</td></>}
     <td>{t(r.method)}</td><td className="num">{money(r.amount)}</td>
     <td>{r.status==='Voided'?<span className="badge badge-neutral" title={r.voidReason}>{t('Voided')}</span>:<span className="badge badge-success">{t('Recorded')}</span>}{r.status==='Voided'&&<span className="sub">{r.voidReason}</span>}</td>
@@ -158,7 +165,7 @@ export default function AccountingPage({notify,tab='summary',onTab:setTab,refres
   <TabPanel id="accounting" value={shown}>
   {shown==='summary'&&<SummaryTab refreshKey={key} onPay={can('payments.record')?setPaying:undefined} onVoidBill={can('payments.void')?b=>setVoiding({kind:'visits',record:{id:b.id,amount:b.total,sourceNumber:b.number}}):undefined}/>}
   {shown==='payments'&&<RecordsTab kind="payments" refreshKey={key} onVoid={can('payments.void')?r=>setVoiding({kind:'payments',record:r}):undefined}/>}
-  {shown==='expenses'&&<RecordsTab kind="expenses" refreshKey={key} onVoid={r=>setVoiding({kind:'expenses',record:r})} onAdd={()=>setAddingExpense(true)}/>}
+  {shown==='expenses'&&<RecordsTab kind="expenses" refreshKey={key} onVoid={r=>setVoiding({kind:'expenses',record:r})} onAdd={inAllBranches()?undefined:()=>setAddingExpense(true)}/>}
   </TabPanel>
   {paying&&<PaymentDialog bill={paying} onClose={()=>setPaying(null)} onSaved={p=>{setPaying(null);changed(t('{amount} received for {number}.',{amount:money(p.amount),number:p.sourceNumber}));}}/>}
   {voiding&&<VoidDialog title={voiding.kind==='payments'?t('Void payment'):voiding.kind==='visits'?t('Void fee bill'):t('Void expense')} description={`${money(voiding.record.amount)} · ${voiding.kind==='expenses'?voiding.record.description:voiding.record.sourceNumber}`} path={`${voiding.kind}/${voiding.record.id}/void`} onClose={()=>setVoiding(null)} onSaved={()=>{setVoiding(null);changed(voiding.kind==='payments'?t('Payment voided. The amount is due again.'):voiding.kind==='visits'?t('Fee bill voided.'):t('Expense voided.'));}}/>}

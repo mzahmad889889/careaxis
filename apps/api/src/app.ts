@@ -11,8 +11,8 @@ import { registerAccounting } from './accounting.js';
 import { registerUsers,verifyPassword,hashPassword,validPassword,sessionUserOf } from './users.js';
 import { createNotifier,registerNotifications } from './notifications.js';
 import { registerClinical,pendingSuggestion,completeSuggestion } from './clinical.js';
-import { CAPABILITIES,ROLE_LABELS,can,currentActor,currentUser,currentTenant,requiredCapability,runAs,type SessionUser } from './access.js';
-import { PLATFORM,findAccount,emailInUse,registerSignup,registerOrganization,subscriptionState,setBuiltInStarter } from './platform.js';
+import { CAPABILITIES,ROLE_LABELS,can,currentActor,currentUser,currentTenant,requiredCapability,runAs,currentBranch,type SessionUser } from './access.js';
+import { PLATFORM,findAccount,emailInUse,registerSignup,registerOrganization,subscriptionState,setBuiltInStarter,planOf } from './platform.js';
 import { registerSuperAdmin } from './superadmin.js';
 import { registerLabPackages, orderSelection } from './lab-starter.js';
 import { registerVisits, createVisit } from './visits.js';
@@ -22,6 +22,7 @@ import { registerDashboard } from './dashboard.js';
 import { registerDentalChart } from './dental-chart.js';
 import { registerReportSettings } from './report-templates.js';
 import { registerIdempotency } from './idempotency.js';
+import { acrossBranches,branchList,branchStore,mayUse,registerBranches,requestBranch } from './branches.js';
 function fail(message:string,status=400):never{throw Object.assign(new Error(message),{status});}
 const fail409=(message:string):never=>fail(message,409);
 type Config={email:string;password:string;tenant:string;demo?:boolean;organizationName?:string;trustProxy?:number;resetSuperAdmin2fa?:boolean;builtInStarter?:boolean};
@@ -48,7 +49,7 @@ function workspaceStore(raw:Store,defaultTenant:string):Store{
 
 export function createApp(raw:Store=new MemoryStore(),config:Config={email:'',password:randomBytes(32).toString('hex'),tenant:'unconfigured'}){
  const app=express(),sessions=new Map<string,{expiry:number;user:SessionUser}>(),attempts=new Map<string,{count:number;until:number}>();
- const tenant=config.tenant,store=workspaceStore(raw,tenant);
+ const tenant=config.tenant,store=branchStore(workspaceStore(raw,tenant));
  setBuiltInStarter(!!config.builtInStarter);
  const organizationName=config.organizationName?.trim()||'CareAxis Laboratory';
  if(organizationName.length>100)throw new Error('Organization name must be up to 100 characters.');
@@ -114,6 +115,7 @@ export function createApp(raw:Store=new MemoryStore(),config:Config={email:'',pa
   const allowed=needed===null||(needed===undefined?session.user.role==='admin':can(session.user,needed));
   if(!allowed){res.status(403).json({error:'Your role does not allow this action. Ask an administrator if you need access.'});return;}
   const path=req.originalUrl.split('?')[0];
+  const proceed=async()=>{const branch=await requestBranch(raw,session.user,req,path);runAs({...session.user,branch},()=>next());};
   // A workspace whose trial ended without a paid or pending subscription, or that the super admin
   // suspended, is read-only: it can view its records, edit its own profile and submit a payment.
   if(session.user.tenant!==tenant&&!SUBSCRIPTION_OPEN.has(req.method+' '+path)){
@@ -123,11 +125,11 @@ export function createApp(raw:Store=new MemoryStore(),config:Config={email:'',pa
     if(!state||(state.blocked&&!['GET','HEAD'].includes(req.method))){
      res.status(402).json({error:state?.status==='suspended'?'Your subscription is suspended. Please pay your dues in Settings to continue.':'Your free trial has ended. Submit your subscription payment in Settings to continue.'});return;
     }
-    runAs(session.user,()=>next());
+    return proceed();
    }).catch(next);
    return;
   }
-  runAs(session.user,()=>next());
+  proceed().catch(next);
  });
  app.post('/api/logout',(req,res)=>{sessions.delete(tokenOf(req));res.clearCookie('careaxis',{path:'/'}).json({ok:true});});
  registerIdempotency(app);
@@ -135,12 +137,17 @@ export function createApp(raw:Store=new MemoryStore(),config:Config={email:'',pa
  // workspace and only sent to that signed-in user, so nobody else can read the draft. It changes when the server restarts.
  const draftSecret=randomBytes(32),draftKeyOf=(u:SessionUser,use:string)=>createHmac('sha256',draftSecret).update(JSON.stringify([use,u.tenant,u.id])).digest();
  const organizations=registerOrganization(app,raw,tenant,organizationName);
+ // The main workspace belongs to the platform owner and has no subscription, so its branches are not limited by a plan.
+ const mayAddBranches=(org:Data|null)=>!org||planOf(org).branches;
+ registerBranches(app,store,tenant,async()=>mayAddBranches(await organizations.orgOf(currentUser().tenant)));
  app.get('/api/me',async(req,res)=>{
   const session=sessions.get(tokenOf(req)),u=currentUser(),stored=u.owner?null:(await store.list('users',tenant)).find(x=>x.id===u.id);
+  const org=await organizations.orgOf(u.tenant);
   res.json({name:u.name,email:u.email,phone:stored?.phone||'',role:u.role,roleLabel:ROLE_LABELS[u.role],owner:u.owner,accountOwner:!!stored?.accountOwner,doctorId:u.doctorId,capabilities:CAPABILITIES[u.role],
    // Milliseconds left rather than a clock time, so a wrong clock on the computer does not matter.
    sessionEndsIn:Math.max(0,(session?.expiry??0)-Date.now()),draft:{scope:draftKeyOf(u,'scope').toString('hex').slice(0,24),key:draftKeyOf(u,'key').toString('base64')},
-   organization:organizations.summary(await organizations.orgOf(u.tenant))});
+   branch:currentBranch(),branches:(await branchList(store,tenant)).map(b=>({...b,mine:mayUse(u,b.id)})),canAddBranches:u.role==='admin'&&mayAddBranches(org),
+   organization:organizations.summary(org)});
  });
  // Users edit their own name and phone. Email and role are changed by an administrator.
  app.patch('/api/me',async(req,res)=>{
@@ -254,8 +261,8 @@ export function createApp(raw:Store=new MemoryStore(),config:Config={email:'',pa
  // Patients with records are archived instead, so medical and accounting history is kept.
  app.delete('/api/patients/:id',async(req,res)=>{
   const patient=await findPatient(String(req.params.id));
-  const orders=(await store.list('orders',tenant)).filter(o=>o.patientId===patient.id).length;
-  const sales=(await store.list('pharmacySales',tenant)).filter(s=>s.patientId===patient.id).length;
+  const count=(kind:string)=>acrossBranches(async()=>(await store.list(kind,tenant)).filter(o=>o.patientId===patient.id).length);
+  const orders=await count('orders'),sales=await count('pharmacySales');
   if(orders||sales)fail409(`${patient.name} has ${orders} lab order${orders===1?'':'s'} and ${sales} pharmacy sale${sales===1?'':'s'}, so the record cannot be deleted. Archive the patient instead.`);
   if(!(await store.remove('patients',tenant,patient.id)))fail('Patient not found.',404);
   res.json({ok:true});

@@ -1,13 +1,13 @@
 import type { Express } from 'express';
 import { randomUUID } from 'node:crypto';
 import type { Store, Data } from './store.js';
-import { currentUser, type Role } from './access.js';
+import { currentBranch, currentUser, MAIN_BRANCH, type Role } from './access.js';
 
 // In-app notifications, one record per recipient. Messages are stored as a type plus parameters so
 // the web app shows them in the user's language. Sending is best effort: a failed notification never
 // undoes or fails the action that caused it.
 export type NotificationType='patient.assigned'|'results.review'|'results.verified'|'suggestion.tests'|'suggestion.medicines'|'stock.low';
-type Message={type:NotificationType;params:Record<string,string|number>;patientId?:string;orderId?:string;medicineId?:string};
+type Message={type:NotificationType;params:Record<string,string|number>;patientId?:string;orderId?:string;medicineId?:string;branchId?:string};
 export type Notifier={
  toDoctorOf(doctorId:string|null|undefined,message:Message):Promise<void>;
  toRole(role:Role,message:Message):Promise<void>;
@@ -24,7 +24,8 @@ export function createNotifier(store:Store,tenant:string):Notifier{
  const activeUsers=async()=>{try{return (await store.list('users',tenant)).filter(u=>u.active);}catch{return [];}};
  return {
   async toDoctorOf(doctorId,message){if(!doctorId)return;await send((await activeUsers()).filter(u=>u.role==='doctor'&&u.doctorId===doctorId),message);},
-  async toRole(role,message){await send((await activeUsers()).filter(u=>u.role===role),message);},
+  // Only people who work in the branch it happened in.
+  async toRole(role,message){const branch=currentBranch();await send((await activeUsers()).filter(u=>u.role===role&&(u.branchIds||[MAIN_BRANCH]).includes(branch)),branch===MAIN_BRANCH?message:{...message,branchId:branch});},
  };
 }
 

@@ -1,6 +1,7 @@
 import React,{useCallback,useEffect,useRef,useState} from 'react';
 import {api,Icon,date} from './ui.jsx';
 import {t,plural} from './i18n.js';
+import {branchOf} from './branch.js';
 
 const POLL_MS=60_000;
 
@@ -52,7 +53,7 @@ export default function NotificationBell({onOpen}){
    <div className="bell-head"><strong>{t('Notifications')}</strong>{data.unread>0&&<button className="link small-link" onClick={()=>markRead(null)}>{t('Mark all as read')}</button>}</div>
    {error&&<div className="error with-action" role="alert"><span>{t('Notifications could not be loaded.')} {error}</span><button type="button" className="secondary small" onClick={load}>{t('Try again')}</button></div>}
    {!data.items?!error&&<p className="muted bell-empty" role="status">{t('Loading…')}</p>:!data.items.length?<p className="muted bell-empty">{t('No notifications yet.')}</p>
-   :<ul>{data.items.map(n=><li key={n.id}><button className={'bell-item'+(n.read?'':' unread')} onClick={()=>choose(n)}><span>{notificationText(n)}</span><small>{date(n.createdAt)}</small></button></li>)}</ul>}
+   :<ul>{data.items.map(n=><li key={n.id}><button className={'bell-item'+(n.read?'':' unread')} onClick={()=>choose(n)}><span>{notificationText(n)}</span><small>{date(n.createdAt)}{n.branchId&&branchOf(n)&&<> · {branchOf(n).name}</>}</small></button></li>)}</ul>}
   </div>}
  </div>;
 }

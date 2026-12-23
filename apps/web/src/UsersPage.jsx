@@ -1,6 +1,8 @@
 import React,{useEffect,useState} from 'react';
 import {IconButton,api,Icon,Dialog,Empty,PageHeader,date} from './ui.jsx';
 import {t} from './i18n.js';
+import {MAIN,branches} from './branch.js';
+import {BranchChecks} from './branches.jsx';
 import {useLoad} from './resources.js';
 import {LoadGate,SearchField,NoMatch} from './states.jsx';
 import {SpecialtyField} from './doctorCategories.jsx';
@@ -18,15 +20,16 @@ function PasswordFields({value,onChange,confirm,onConfirm,label=t('Password'),co
 
 function UserForm({user,onClose,onSaved}){
  const editing=!!user;
- const [f,setF]=useState({name:user?.name||'',email:user?.email||'',role:user?.role||'reception',phone:user?.phone||'',specialty:''}),[password,setPassword]=useState(''),[confirm,setConfirm]=useState(''),[busy,setBusy]=useState(false),[dirty,setDirty]=useState(false),[error,setError]=useState('');
+ const [f,setF]=useState({name:user?.name||'',email:user?.email||'',role:user?.role||'reception',phone:user?.phone||'',specialty:'',branchIds:user?.branchIds||(user||branches().length<2?[MAIN]:[])}),many=branches().length>1&&f.role!=='admin',[password,setPassword]=useState(''),[confirm,setConfirm]=useState(''),[busy,setBusy]=useState(false),[dirty,setDirty]=useState(false),[error,setError]=useState('');
  const set=(k,v)=>{setDirty(true);setF(p=>({...p,[k]:v}));};
+ const branchesChanged=[...(user?.branchIds||[MAIN])].sort().join()!==[...f.branchIds].sort().join();
  const submit=async e=>{
   e.preventDefault();
   if(!editing&&password!==confirm){setError(t('Passwords do not match.'));return;}
   setBusy(true);setError('');
   try{
-   const saved=editing?await api('users/'+user.id,{name:f.name,role:f.role,phone:f.phone},'PATCH'):await api('users',{name:f.name,email:f.email,role:f.role,phone:f.phone,password,...(f.role==='doctor'&&f.specialty?{specialty:f.specialty}:{})});
-   onSaved(saved,editing?t('{name} updated.',{name:saved.name})+(user.role!==saved.role?' '+t('They need to sign in again.'):''):t('{name} can now sign in as {role}.',{name:saved.name,role:roleLabel(saved.role)}));
+   const saved=editing?await api('users/'+user.id,{name:f.name,role:f.role,phone:f.phone,...(many&&branchesChanged?{branchIds:f.branchIds}:{})},'PATCH'):await api('users',{name:f.name,email:f.email,role:f.role,phone:f.phone,password,...(f.role==='doctor'&&f.specialty?{specialty:f.specialty}:{}),...(many?{branchIds:f.branchIds}:{})});
+   onSaved(saved,editing?t('{name} updated.',{name:saved.name})+(user.role!==saved.role||(many&&branchesChanged)?' '+t('They need to sign in again.'):''):t('{name} can now sign in as {role}.',{name:saved.name,role:roleLabel(saved.role)}));
   }catch(err){setError(err.message);}finally{setBusy(false);}
  };
  return <Dialog title={editing?t('Edit user'):t('Add user')} description={editing?user.email:t('The user signs in with this email and password.')} onClose={onClose} dirty={dirty} busy={busy}>
@@ -38,15 +41,17 @@ function UserForm({user,onClose,onSaved}){
    <fieldset className="role-picker"><legend>{t('Role')}</legend>
     {ROLE_OPTIONS.map(([k,label,desc])=><label key={k} className={'role-option'+(f.role===k?' chosen':'')}><input type="radio" name="role" value={k} checked={f.role===k} onChange={()=>set('role',k)}/><span><strong>{t(label)}</strong><small>{t(desc)}</small></span></label>)}
    </fieldset>
+   {many&&<BranchChecks value={f.branchIds} onChange={v=>set('branchIds',v)}/>}
    <div className="form-row">
     <label>{t('Phone')} <span className="optional">{t('Optional')}</span><input type="tel" maxLength={15} pattern="\+?[0-9]{10,15}" value={f.phone} onChange={e=>set('phone',e.target.value)}/></label>
     {!editing&&f.role==='doctor'&&<SpecialtyField name="doctor-specialty" value={f.specialty} onChange={v=>set('specialty',v)}/>}
    </div>
    {f.role==='doctor'&&!user?.doctorId&&<p className="hint">{t('A doctor record is created too, so this doctor appears under Clinic → All doctors and patients can be assigned to them.')}</p>}
    {!editing&&<PasswordFields value={password} onChange={v=>{setDirty(true);setPassword(v);}} confirm={confirm} onConfirm={setConfirm}/>}
+   {editing&&user.role===f.role&&many&&branchesChanged&&<p className="hint">{t('Changing the branches signs the user out so the change applies immediately.')}</p>}
    {editing&&user.role!==f.role&&<p className="hint">{t('Changing the role signs the user out so the new permissions apply immediately.')}</p>}
    {error&&<div className="error" role="alert">{error}</div>}
-   <div className="form-actions"><button type="button" className="secondary" onClick={onClose} disabled={busy}>{t('Cancel')}</button><button className="primary" disabled={busy||(!editing&&(!password||password!==confirm))}>{busy?t('Saving…'):editing?t('Save changes'):t('Add user')}</button></div>
+   <div className="form-actions"><button type="button" className="secondary" onClick={onClose} disabled={busy}>{t('Cancel')}</button><button className="primary" disabled={busy||(many&&!f.branchIds.length)||(!editing&&(!password||password!==confirm))}>{busy?t('Saving…'):editing?t('Save changes'):t('Add user')}</button></div>
   </form>
  </Dialog>;
 }
@@ -92,7 +97,7 @@ export default function UsersPage({ownerEmail,notify,onDoctorsChanged,startAddin
    :!shown.length?<NoMatch title={t('No users found')} query={query.trim()} filtered={!!role} onClear={()=>{setQuery('');setRole('');}}/>
    :<div className="tablewrap"><table className="table"><thead><tr><th>{t('Name')}</th><th>{t('Email')}</th><th>{t('Role')}</th><th>{t('Phone')}</th><th>{t('Status')}</th><th>{t('Updated')}</th><th><span className="sr-only">{t('Actions')}</span></th></tr></thead>
     <tbody>{shown.map(u=><tr key={u.id} className={u.active?'':'inactive'}>
-     <td><strong>{u.name}</strong></td><td>{u.email}</td><td>{roleLabel(u.role)}</td><td>{u.phone||<span className="muted">—</span>}</td>
+     <td><strong>{u.name}</strong></td><td>{u.email}</td><td>{roleLabel(u.role)}{branches().length>1&&<span className="sub">{u.role==='admin'?t('All branches'):branches().filter(b=>(u.branchIds||[MAIN]).includes(b.id)).map(b=>b.name).join(', ')}</span>}</td><td>{u.phone||<span className="muted">—</span>}</td>
      <td><span className={'badge '+(u.active?'badge-success':'badge-neutral')}>{u.active?t('Active'):t('Disabled')}</span></td>
      <td className="nowrap">{date(u.updatedAt)}</td>
      <td className="row-actions"><IconButton icon="edit" label={t('Edit {name}',{name:u.name})} onClick={()=>setEditing(u)}/><IconButton icon="key" label={t('Reset password of {name}',{name:u.name})} onClick={()=>setResetting(u)}/>{u.active?<IconButton icon="ban" tone="danger" label={t('Disable {name}',{name:u.name})} disabled={busyId===u.id} onClick={()=>toggle(u)}/>:<IconButton icon="restore" tone="primary" label={t('Enable {name}',{name:u.name})} disabled={busyId===u.id} onClick={()=>toggle(u)}/>}</td>

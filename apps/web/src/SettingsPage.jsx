@@ -5,6 +5,7 @@ import {useLoad} from './resources.js';
 import {LoadGate,useDraft,DraftNote,DraftStatus} from './states.jsx';
 import {ChangePasswordDialog} from './UsersPage.jsx';
 import {PaymentFields,paymentPayload,paymentReady} from './SignupPage.jsx';
+import {BranchSettings} from './branches.jsx';
 import {moduleNames,planPrice} from './plans.jsx';
 
 /** The workspace's plan and its modules. */
@@ -39,7 +40,7 @@ function Subscription({organization,onChanged,notify}){
 }
 
 /** What prints at the top and bottom of every A4 lab report: address, contact details and signature blocks. */
-function ReportSettings({notify}){
+function ReportSettings({notify,several}){
  const load=useLoad(()=>api('report-settings'),[]),[s,setS]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[dirty,setDirty]=useState(false);
  const start=v=>{const sig=[...(v.signatures||[])];while(sig.length<2)sig.push({title:'',lines:''});setS({...v,signatures:sig});setDirty(false);};
  const draft=useDraft(load.data?'settings:report':'',s,dirty,d=>{setS(d);setDirty(true);});
@@ -49,7 +50,7 @@ function ReportSettings({notify}){
  const save=async e=>{e.preventDefault();setBusy(true);setError('');try{const v=await api('report-settings',{heading:s.heading||'',address:s.address,phone:s.phone,email:s.email,collectedAt:s.collectedAt,signatures:s.signatures.filter(x=>x.title.trim()||x.lines.trim())},'PUT');draft.again();start(v);notify(t('Report header saved.'));}catch(err){setError(err.message);}finally{setBusy(false);}};
  return <section className="card pad settings-section" aria-labelledby="report-head">
   <h2 id="report-head" className="card-title"><Icon name="report" size={18}/>{t('Lab report header')}</h2>
-  <p className="muted">{t('Printed on every A4 lab report with your workspace name and logo.')}</p>
+  <p className="muted">{t('Printed on every A4 lab report with your workspace name and logo.')}{several&&<> {t('A branch prints its own address and phone.')}</>}</p>
   {!s?<LoadGate load={load} card={false} rows={3} title={t('The report header could not be loaded')}/>
   :<form className="form" onSubmit={save}>
    <DraftNote draft={draft} onDiscard={()=>{draft.again();start(load.data);}}/>
@@ -94,7 +95,8 @@ export default function SettingsPage({me,onMeChanged,notify}){
     {me.owner?<p className="hint">{t('The owner password is set in the server settings (ADMIN_PASSWORD).')}</p>
     :<><p className="muted">{t('Changing your password signs you out on your other devices.')}</p><div className="form-actions start"><button className="secondary" onClick={()=>setChanging(true)}>{t('Change password')}</button></div></>}
    </section>
-   {me.role==='admin'&&!org?.blocked&&<ReportSettings notify={notify}/>}
+   {me.role==='admin'&&!org?.blocked&&(me.canAddBranches||me.branches.length>1)&&<BranchSettings me={me} onChanged={onMeChanged} notify={notify}/>}
+   {me.role==='admin'&&!org?.blocked&&<ReportSettings notify={notify} several={me.branches.length>1}/>}
    {!hasSubscription&&org?.plan&&me.role==='admin'&&<section className="card pad settings-section" aria-labelledby="plan-head"><h2 id="plan-head" className="card-title">{t('Plan')}</h2><CurrentPlan plan={org.plan}/></section>}
    {hasSubscription&&me.role==='admin'&&<Subscription organization={org} onChanged={onMeChanged} notify={notify}/>}
   </div>

@@ -3,7 +3,9 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 // Who is making the current request, and what each role may do. The server enforces these
 // permissions on every route; hiding buttons in the web app is only a convenience.
 // tenant: the workspace (organization) the user belongs to.
-export type SessionUser={id:string;name:string;email:string;role:Role;doctorId:string|null;owner:boolean;tenant:string};
+export type SessionUser={id:string;name:string;email:string;role:Role;doctorId:string|null;owner:boolean;tenant:string;branchIds?:string[];branch?:string};
+// branchIds: the branches a staff account may work in (administrators: every branch). branch: the one this request is for.
+export const MAIN_BRANCH='main',ALL_BRANCHES='all';
 export const ROLES=['admin','reception','lab','doctor','pharmacy','accounts'] as const;
 export type Role=typeof ROLES[number];
 export const ROLE_LABELS:Record<Role,string>={admin:'Administrator',reception:'Receptionist',lab:'Lab assistant',doctor:'Doctor',pharmacy:'Pharmacist',accounts:'Accountant'};
@@ -28,7 +30,7 @@ const R=(method:string,pattern:string,cap:Capability|null):[string,RegExp,Capabi
 const ID='[^/]+';
 export const ROUTE_RULES:[string,RegExp,Capability|null][]=[
  R('GET','me',null),R('PATCH','me',null),R('POST','me/password',null),R('POST','logout',null),R('POST',`requests/${ID}/resolve`,null),
- R('GET','organization',null),R('GET','organization/logo',null),
+ R('GET','organization',null),R('GET','branches',null),R('GET','organization/logo',null),
  R('GET','notifications',null),R('GET','dashboard',null),R('POST','notifications/read',null),
  R('GET',`patients/${ID}/record`,'patients.view'),R('POST',`patients/${ID}/suggestions`,'suggestions.create'),
  R('GET','suggestions','suggestions.view'),R('POST',`suggestions/${ID}/cancel`,'suggestions.create'),
@@ -46,7 +48,7 @@ export const ROUTE_RULES:[string,RegExp,Capability|null][]=[
  R('POST',`samples/${ID}/(reject|replacement)`,'samples.reject'),
  R('PUT',`orders/${ID}/results`,'results.enter'),R('POST',`orders/${ID}/(verify|return)`,'results.review'),
  R('GET','medicines','medicines.view'),R('GET','medicines/starter','medicines.manage'),R('POST','medicines/starter/load','medicines.manage'),R('GET',`medicines/${ID}/movements`,'medicines.view'),
- R('POST','medicines','medicines.manage'),R('POST','medicines/import','medicines.manage'),R('PATCH',`medicines/${ID}`,'medicines.manage'),R('PUT',`medicines/${ID}/stock`,'medicines.manage'),
+ R('POST','medicines','medicines.manage'),R('POST','medicines/import','medicines.manage'),R('PATCH',`medicines/${ID}`,'medicines.manage'),R('PUT',`medicines/${ID}/stock`,'medicines.manage'),R('POST',`medicines/${ID}/transfer`,'medicines.manage'),
  R('GET','pharmacy/sales','sales.view'),R('GET','pharmacy/settings','medicines.view'),R('PUT','pharmacy/settings','medicines.manage'),R('GET',`medicines/barcode/${ID}`,'medicines.view'),R('POST','pharmacy/sales','sales.create'),
  R('GET','payments','payments.view'),R('POST','payments','payments.record'),R('POST',`payments/${ID}/void`,'payments.void'),
  R('GET','expenses','expenses.manage'),R('POST','expenses','expenses.manage'),R('POST',`expenses/${ID}/void`,'expenses.manage'),
@@ -74,3 +76,5 @@ export function currentUser():SessionUser{const u=context.getStore();if(!u)throw
 export const currentActor=()=>currentUser().email;
 /** Workspace of the signed-in user; throws outside a signed-in request so data can never leak across workspaces. */
 export const currentTenant=()=>currentUser().tenant;
+/** Branch of this request, already checked against the user's branches (ALL_BRANCHES: an administrator viewing everything). */
+export const currentBranch=()=>currentUser().branch??MAIN_BRANCH;

@@ -6,7 +6,9 @@ import Landing from './Landing.jsx';
 import {t,getLang,applyLang,getTheme,applyTheme} from './i18n.js';
 import {useResources,isReady,isFailed} from './resources.js';
 import {Gate,ConnectionBanner,SessionWarning,SearchField,NoMatch,ErrorBoundary,Skeleton,useDraft,DraftNote,DraftStatus} from './states.jsx';
-import {openDrafts,sessionEnded,signedOut,drafts,hasActiveDraft} from './drafts.js';
+import {openDrafts,sessionEnded,signedOut,drafts,hasActiveDraft,branchChanged} from './drafts.js';
+import {ALL,MAIN,setActiveBranch,setBranches} from './branch.js';
+import {BranchSwitch,BranchTag,ChooseBranch} from './branches.jsx';
 
 // Each page's code is downloaded when first needed. After sign-in the rest is fetched in the background,
 // so pages still open when the connection drops later.
@@ -42,7 +44,9 @@ const LEGACY={patients:'patients',doctors:'clinic/doctors','lab-orders':'lab/ord
 const readRoute=()=>{const h=window.location.hash.replace(/^#\/?/,'');return ROUTES.includes(h)||/^patients\/(edit|view)\/[\w-]+$/.test(h)?h:LEGACY[h]||'overview';};
 const groupOf=route=>/^patients\/(edit|view)\//.test(route)?'Patients':NAV.find(n=>n.items?.some(([r])=>r===route))?.label;
 const initials=name=>name.split(' ').filter(Boolean).map(s=>s[0]).slice(0,2).join('').toUpperCase();
-const isLowStock=m=>m.active&&m.stock<=m.reorderLevel;
+const isLowStock=m=>m.low??(m.active&&m.stock<=m.reorderLevel);
+// "All branches" is for viewing: these pages and permissions add records, so they wait for one branch.
+const ONE_BRANCH=['patients/new','lab/new','lab/report','pharmacy/sell','pharmacy/import'],ONE_BRANCH_CAPS=['orders.create','sales.create','medicines.manage','suggestions.create'];
 // Signed-out pages: the public home page, sign-in and sign-up. A link to an app page goes to sign-in.
 const readPublicView=()=>{const h=window.location.hash.replace(/^#\/?/,'');return h==='signup'?'signup':h==='signin'||h==='login'?'signin':!h||h==='home'?'home':'signin';};
 const SESSION_ENDED='Your session has ended. Please sign in again.';
@@ -159,9 +163,9 @@ function OrderTable({orders,onOpen,empty}){
  return <div className="tablewrap"><table className="table"><thead><tr><th>{t('Patient')}</th><th>{t('Order')}</th><th>{t('Investigations')}</th><th>{t('Created')}</th><th>{t('Status')}</th><th className="num">{t('Amount')}</th><th><span className="sr-only">{t('Action')}</span></th></tr></thead>
   <tbody>{orders.map(o=><tr key={o.id}>
    <td><button className="link strong" onClick={()=>onOpen(o)}>{o.patientName}</button></td>
-   <td className="mono">{o.number}</td>
+   <td className="mono">{o.number}<BranchTag record={o}/></td>
    <td>{o.tests[0]?.name}{o.tests.length>1&&<span className="sub">{t('+{n} more',{n:o.tests.length-1})}</span>}</td>
-   <td className="nowrap">{date(o.createdAt)}</td><td><Badge status={o.status}/></td><td className="num">{money(o.total)}</td>
+   <td className="nowrap">{date(o.createdAt)}</td><td><Badge status={o.status}/></td><td className="num">{o.total===undefined?'—':money(o.total)}</td>
    <td className="row-actions"><button className="ghost strong" aria-label={t('Open order {number}',{number:o.number})} onClick={()=>onOpen(o)}>{o.status==='Ordered'?t('Collect'):o.status==='Processing'?t('Enter results'):o.status==='Review'?t('Review'):o.status==='Verified'?t('Report'):t('Open')}</button></td>
   </tr>)}</tbody></table></div>;
 }
@@ -192,12 +196,13 @@ export default function App(){
  const [lists,resources]=useResources(api);
  const {patients:{data:patients},orders:{data:orders},catalog:{data:catalog},packages:{data:packages},treatments:{data:treatments},doctors:{data:doctors},medicines:{data:medicines}}=lists;
  const [setPatients,setOrders,setCatalog,setPackages,setTreatments,setDoctors,setMedicines]=useMemo(()=>['patients','orders','catalog','packages','treatments','doctors','medicines'].map(k=>u=>resources.change(k,u)),[resources]);
- const loading=Object.values(lists).some(r=>r.status==='loading'),[endsAt,setEndsAt]=useState(0),[refreshed,setRefreshed]=useState(0),[confirmOut,setConfirmOut]=useState(false);
- const loadMe=async()=>{const {draft,sessionEndsIn,...user}=await api('me');await openDrafts(draft);setEndsAt(sessionEndsIn?Date.now()+sessionEndsIn:0);return user;};
+ const loading=Object.values(lists).some(r=>r.status==='loading'),[endsAt,setEndsAt]=useState(0),[refreshed,setRefreshed]=useState(0),[confirmOut,setConfirmOut]=useState(false),[nextBranch,setNextBranch]=useState('');
+ const loadMe=async()=>{const {draft,sessionEndsIn,...user}=await api('me');setBranches(user.branches,user.branch);await openDrafts(draft);setEndsAt(sessionEndsIn?Date.now()+sessionEndsIn:0);return user;};
  const gate=(need,also,children,options)=><Gate need={need} also={also} lists={lists} retry={resources.load} {...options}>{children}</Gate>;
  const [error,setError]=useState(''),[orderForm,setOrderForm]=useState(null),[search,setSearch]=useState(''),[filter,setFilter]=useState('All'),[doctorFilter,setDoctorFilter]=useState(''),[showArchived,setShowArchived]=useState(false);
  const [detail,setDetail]=useState(null),[detailTab,setDetailTab]=useState(null),[assigning,setAssigning]=useState(null),[removing,setRemoving]=useState(null),[salePatient,setSalePatient]=useState(''),[changingPassword,setChangingPassword]=useState(false),[saleSuggestion,setSaleSuggestion]=useState(null),[lang,setLang]=useState(getLang()),[theme,setTheme]=useState(getTheme()),[suggestKey,setSuggestKey]=useState(0),[toast,setToast]=useState(''),[mobile,setMobile]=useState(false);
- const can=useCallback(cap=>!!me?.capabilities?.includes(cap),[me]);
+ const has=useCallback(cap=>!!me?.capabilities?.includes(cap),[me]),every=me?.branch===ALL;
+ const can=useCallback(cap=>has(cap)&&!(every&&ONE_BRANCH_CAPS.includes(cap)),[has,every]);
  // The super admin console has its own link (#superadmin) and sign-in, separate from clinic accounts.
  const [superView,setSuperView]=useState(()=>window.location.hash==='#superadmin');
  useEffect(()=>{const fn=()=>setSuperView(window.location.hash==='#superadmin');window.addEventListener('hashchange',fn);window.addEventListener('popstate',fn);return()=>{window.removeEventListener('hashchange',fn);window.removeEventListener('popstate',fn);};},[]);
@@ -244,6 +249,9 @@ export default function App(){
  const signOut=async()=>{setConfirmOut(false);try{await api('logout',{});signedOut();setMe(null);setEndsAt(0);clear();setPublicView('signin');history.replaceState(null,'','#signin');}catch(e){setError(e.message);}};
  const onChanged=(updated,message)=>{setOrders(prev=>prev.map(o=>o.id===updated.id?updated:o));setDetail(updated);setToast(message);};
  const upsert=setter=>item=>setter(list=>list.some(x=>x.id===item.id)?list.map(x=>x.id===item.id?item:x):[...list,item]);
+ // Lists, dialogs and unfinished forms belong to the old branch; `me` loads everything again for the new one.
+ const switchBranch=id=>{setNextBranch('');branchChanged();setActiveBranch(id);clear();setError('');setMe(m=>({...m,branch:id}));};
+ const chooseBranch=id=>{if(id===me.branch)return;hasActiveDraft()?setNextBranch(id):switchBranch(id);};
  const reloadDoctors=()=>{if(can('doctors.view'))resources.load('doctors');};
 
  const bootScreen=<div className="boot-screen" role="status"><span className="logo" aria-hidden="true">+</span><p>{t('Loading CareAxis…')}</p></div>;
@@ -276,6 +284,9 @@ export default function App(){
  const sellFor=({patientId,suggestion})=>{setSalePatient(patientId);setSaleSuggestion(suggestion||null);go('pharmacy/sell');};
  const openOrderById=async id=>{let o=orders.find(x=>x.id===id);if(!o){try{const latest=await api('orders');resources.replace('orders',latest);o=latest.find(x=>x.id===id);}catch(e){setError(e.message);return;}}if(o)openOrder(o);else setError(t('This order is not available to you.'));};
  const openNotification=n=>{
+  const from=n.branchId||MAIN;
+  // Stock and suggestions are those of the branch the notice came from.
+  if((n.type==='stock.low'||n.type.startsWith('suggestion.'))&&!every&&from!==me.branch&&me.branches.some(b=>b.id===from&&b.mine)){if(hasActiveDraft()){setNextBranch(from);return;}switchBranch(from);}
   if((n.type==='results.review'||n.type==='results.verified')&&n.orderId)openOrderById(n.orderId);
   else if(n.type==='suggestion.tests')go(can('orders.create')?'lab/suggested':'patients/view/'+n.patientId);
   else if(n.type==='suggestion.medicines')go(can('sales.create')?'pharmacy/suggested':'patients/view/'+n.patientId);
@@ -289,14 +300,14 @@ export default function App(){
  const num=(k,v)=>isReady(lists[k])?v:isFailed(lists[k])?<span title={lists[k].error.trim()}>—<span className="sr-only">{t('Not loaded')}</span></span>:<span className="sk" role="status" aria-label={t('Loading…')}/>;
  const small=(k,text)=>isFailed(lists[k])?t('Could not be loaded'):text;
  const [section,sub]=[route.split('/')[0],route.split('/').slice(1).join('/')];
- const allowed=ROUTE_CAP[route]?canAll(can,ROUTE_CAP[route]):route.startsWith('patients/edit/')?can('patients.edit'):route.startsWith('patients/view/')?can('patients.view'):true;
+ const allowed=ROUTE_CAP[route]?canAll(has,ROUTE_CAP[route]):route.startsWith('patients/edit/')?can('patients.edit'):route.startsWith('patients/view/')?can('patients.view'):true;
 
  // Each workspace shows its own name (sidebar, overview and printed reports).
  const workspaceName=me.organization?.name||organizationName;
  // Pages offered by the top-bar search: the same ones the sidebar shows for this role.
- const searchPages=NAV.flatMap(n=>n.items?n.items.filter(([,,c])=>canAll(can,c)).map(([r,l])=>({route:r,label:l,group:n.label})):[{route:n.route,label:n.label}]);
+ const searchPages=NAV.flatMap(n=>n.items?n.items.filter(([,,c])=>canAll(has,c)).map(([r,l])=>({route:r,label:l,group:n.label})):[{route:n.route,label:n.label}]);
  return <CanContext.Provider value={can}><div className="shell">
-  <Sidebar route={route} go={go} organizationName={workspaceName} hasLogo={!!me.organization?.hasLogo} counts={counts} lowStock={lowStock.length} onSignOut={askSignOut} onChangePassword={()=>setChangingPassword(true)} open={mobile} can={can} me={me}/>
+  <Sidebar route={route} go={go} organizationName={workspaceName} hasLogo={!!me.organization?.hasLogo} counts={counts} lowStock={lowStock.length} onSignOut={askSignOut} onChangePassword={()=>setChangingPassword(true)} open={mobile} can={has} me={me}/>
   {mobile&&<button className="scrim" aria-label={t('Close navigation')} onClick={()=>setMobile(false)}/>}
   <div className="main">
    <header className="topbar">
@@ -304,6 +315,7 @@ export default function App(){
     <nav className="breadcrumb" aria-label={t('Breadcrumb')}>{groupOf(route)&&<><span>{t(groupOf(route))}</span><Icon name="chevron" size={12}/></>}<strong>{TITLES[route]?t(TITLES[route]):route.startsWith('patients/edit/')?t('Edit patient'):route.startsWith('patients/view/')?t('Patient record'):''}</strong></nav>
     <GlobalSearch pages={searchPages} patients={can('patients.view')?patients:[]} orders={can('orders.view')?orders:[]} onGo={go} onPatient={id=>go('patients/view/'+id)} onOrder={openOrder} missing={['patients','orders'].filter(k=>!isReady(lists[k])).map(k=>t(lists[k].label))}/>
     <div className="topbar-right">
+     <BranchSwitch me={me} onChange={chooseBranch}/>
      {demo&&<span className="badge badge-warning" title={t('Fictional data that resets on restart')}>{t('Demo data')}</span>}
      <span className="topbar-date">{new Date().toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric'})}</span>
      <button className="ghost icon" title={t('Refresh')} aria-label={t('Refresh data')} disabled={loading} onClick={refresh}><Icon name="refresh" size={18}/></button>
@@ -313,7 +325,7 @@ export default function App(){
      <button className="secondary signout" onClick={askSignOut}><Icon name="logout" size={16}/><span>{t('Sign out')}</span></button>
     </div>
    </header>
-   <main className="content" id="content">
+   <main className="content" id="content" key={me.branch}>
     <ConnectionBanner onReconnect={refresh}/>
     <SessionWarning endsAt={endsAt} onSignIn={signInAgain}/>
     {error&&<div role="alert" className="error banner">{error}<button className="secondary small" onClick={refresh}>{t('Refresh')}</button><button className="ghost icon" aria-label={t('Dismiss')} onClick={()=>setError('')}><Icon name="close" size={14}/></button></div>}
@@ -324,6 +336,7 @@ export default function App(){
     {blocked&&route==='settings'&&<SettingsPage me={me} onMeChanged={reloadMe} notify={notify}/>}
     {/* A blocked workspace shows every page with its buttons and fields disabled; the server refuses changes too. */}
     {!(blocked&&route==='settings')&&<fieldset className="readonly-area" disabled={blocked} aria-disabled={blocked||undefined}>
+    {allowed&&every&&ONE_BRANCH.includes(route)&&<ChooseBranch me={me} onChange={chooseBranch}/>}
     {!allowed&&<Empty icon="shield" title={t('Not available for your role')} detail={t('Ask an administrator if you need access to this page.')} action={t('Go to overview')} onAction={()=>go('overview')}/>}
 
     {allowed&&route==='overview'&&<>
@@ -372,9 +385,9 @@ export default function App(){
        </tr>)}</tbody></table></div>}
      </section>)}
     </>}
-    {allowed&&route==='patients/new'&&gate([],['patients','doctors'],<RegisterPatientPage patients={activePatients} doctors={doctors} organization={workspaceName} notify={notify} onAddDoctor={can('doctors.manage')?()=>go('clinic/doctors/new'):undefined} onRegistered={p=>{upsert(setPatients)(p);notify(t('{name} registered ({mrn}).',{name:p.name,mrn:p.mrn}));}} onNewOrder={id=>{go('lab/orders');newOrder(id);}} onSell={id=>{setSalePatient(id);go('pharmacy/sell');}} onViewAll={()=>go('patients')}/>)}
+    {allowed&&route==='patients/new'&&!every&&gate([],['patients','doctors'],<RegisterPatientPage patients={activePatients} doctors={doctors} organization={workspaceName} notify={notify} onAddDoctor={can('doctors.manage')?()=>go('clinic/doctors/new'):undefined} onRegistered={p=>{upsert(setPatients)(p);notify(t('{name} registered ({mrn}).',{name:p.name,mrn:p.mrn}));}} onNewOrder={id=>{go('lab/orders');newOrder(id);}} onSell={id=>{setSalePatient(id);go('pharmacy/sell');}} onViewAll={()=>go('patients')}/>)}
     {allowed&&route.startsWith('patients/edit/')&&gate(['patients'],['doctors'],(()=>{const p=patients.find(x=>x.id===route.slice('patients/edit/'.length));return p?<RegisterPatientPage key={p.id} patient={p} patients={activePatients} doctors={doctors} onUpdated={u=>{upsert(setPatients)(u);notify(t('{name} updated.',{name:u.name}));go('patients');}} onViewAll={()=>go('patients')}/>:<Empty icon="users" title={t('Patient not found')} detail={t('This patient may not exist in this workspace.')} action={t('All patients')} onAction={()=>go('patients')}/>;})())}
-    {allowed&&route.startsWith('patients/view/')&&gate([],['doctors','catalog','medicines'],<PatientProfile key={route} patientId={route.slice('patients/view/'.length)} doctors={doctors} catalog={catalog} medicines={medicines} go={go} notify={notify} onOpenOrder={openOrder} onNewOrder={o=>setOrderForm(o)} onSell={sellFor}/>)}
+    {allowed&&route.startsWith('patients/view/')&&gate([],['doctors','catalog','medicines'],<PatientProfile key={route} role={me.role} patientId={route.slice('patients/view/'.length)} doctors={doctors} catalog={catalog} medicines={medicines} go={go} notify={notify} onOpenOrder={openOrder} onNewOrder={o=>setOrderForm(o)} onSell={sellFor}/>)}
     {allowed&&route==='patients/suggestions'&&<SuggestionsPage key={route} title={t('My suggestions')} description={t('Tests and medicines you suggested, and whether the laboratory and pharmacy have completed them.')} refreshKey={suggestKey} notify={notify} onOpenPatient={viewPatient} onOrder={orderFromSuggestion} onDispense={s=>sellFor({patientId:s.patientId,suggestion:s})}/>}
     {allowed&&route==='lab/suggested'&&<SuggestionsPage key={route} type="tests" title={t('Suggested tests')} description={t('Tests suggested by doctors. Create the lab order from a suggestion to mark it done.')} refreshKey={suggestKey} notify={notify} onOpenPatient={viewPatient} onOrder={orderFromSuggestion} onDispense={()=>{}}/>}
     {allowed&&route==='pharmacy/suggested'&&<SuggestionsPage key={route} type="medicines" title={t('Suggested medicines')} description={t('Medicines suggested by doctors. Dispense from a suggestion to mark it done.')} refreshKey={suggestKey} notify={notify} onOpenPatient={viewPatient} onOrder={()=>{}} onDispense={s=>sellFor({patientId:s.patientId,suggestion:s})}/>}
@@ -382,7 +395,7 @@ export default function App(){
 
     {allowed&&section==='clinic'&&gate(['doctors'],['patients'],<DoctorsPage key={route} doctors={doctors} patients={activePatients} adding={!blocked&&sub==='doctors/new'} onAddClosed={()=>go('clinic/doctors',true)} onSaved={(d,m)=>{upsert(setDoctors)(d);notify(m);}} onViewPatients={id=>{setDoctorFilter(id);go('patients');}}/>)}
 
-    {allowed&&(route==='lab/orders'||route==='lab/new')&&<>
+    {allowed&&(route==='lab/orders'||(route==='lab/new'&&!every))&&<>
      <PageHeader title={t('Lab orders')} description={t('Sample collection, results and verification.')}>{can('orders.create')&&<button className="primary" onClick={()=>newOrder()}><Icon name="plus" size={16}/>{t('New lab order')}</button>}</PageHeader>
      {can('samples.collect')&&<SampleLookup onFound={async({order:found})=>{let full=orders.find(o=>o.id===found.id);if(!full){const latest=await api('orders');resources.replace('orders',latest);full=latest.find(o=>o.id===found.id);}if(!full)throw new Error(t('The order for this sample could not be loaded. Refresh and try again.'));setDetailTab('Samples');setDetail(full);}}/>}
      {gate(['orders'],[],<section className="card">
@@ -394,7 +407,7 @@ export default function App(){
      </section>)}
     </>}
     {allowed&&(route==='dental/treatments'||route==='dental/treatments/new')&&gate(['treatments'],[],<DentalPage treatments={treatments} startAdding={!blocked&&route==='dental/treatments/new'} onAddClosed={()=>go('dental/treatments',true)} onSell={can('sales.create')?()=>go('pharmacy/sell'):undefined} onSaved={(x,m)=>{setTreatments(l=>l.some(y=>y.id===x.id)?l.map(y=>y.id===x.id?x:y):[...l,x]);notify(m);}}/>)}
-    {allowed&&route==='lab/report'&&gate(['patients','catalog','packages'],['doctors'],<LabReportPage key={reportPreset?.key||'report'} preset={reportPreset} patients={activePatients} doctors={doctors} catalog={catalog} packages={packages} organizationName={workspaceName} demo={demo} notify={notify} onSaved={o=>setOrders(list=>list.some(x=>x.id===o.id)?list:[...list,o])} onOpenOrder={openOrder}/>)}
+    {allowed&&route==='lab/report'&&!every&&gate(['patients','catalog','packages'],['doctors'],<LabReportPage key={reportPreset?.key||'report'} preset={reportPreset} patients={activePatients} doctors={doctors} catalog={catalog} packages={packages} organizationName={workspaceName} demo={demo} notify={notify} onSaved={o=>setOrders(list=>list.some(x=>x.id===o.id)?list:[...list,o])} onOpenOrder={openOrder}/>)}
     {allowed&&route==='lab/tests'&&<>
      <PageHeader title={t('Manage tests')} description={t('Investigations, sample types, turnaround and prices for new lab orders.')}/>
      {gate(['catalog'],[],<CatalogAdmin onReport={openReport} catalog={catalog} search={search} setSearch={setSearch} onSaved={(test,message)=>{setCatalog(c=>c.some(x=>x.id===test.id)?c.map(x=>x.id===test.id?test:x):[...c,test].sort((a,b)=>a.name.localeCompare(b.name)));notify(message);}}/>,{kind:'cards'})}
@@ -414,7 +427,7 @@ export default function App(){
      </section>)}
     </>}
 
-    {allowed&&section==='pharmacy'&&route!=='pharmacy/suggested'&&<PharmacyPage gate={gate} ready={isReady(lists.medicines)} refreshKey={refreshed} doctors={doctors} treatments={treatments} organization={workspaceName} tab={blocked&&sub==='import'?'stock':sub} suggestion={saleSuggestion} onSuggestionDone={()=>{setSaleSuggestion(null);setSuggestKey(k=>k+1);}} onTab={tx=>go('pharmacy/'+tx)} presetPatient={salePatient} medicines={medicines} patients={activePatients} notify={notify} onReload={()=>['medicines','orders'].forEach(k=>!lists[k].denied&&resources.load(k))} onMedicineSaved={(m,msg)=>{upsert(setMedicines)(m);notify(msg);}}/>}
+    {allowed&&section==='pharmacy'&&route!=='pharmacy/suggested'&&!(every&&ONE_BRANCH.includes(route))&&<PharmacyPage gate={gate} ready={isReady(lists.medicines)} refreshKey={refreshed} doctors={doctors} treatments={treatments} organization={workspaceName} tab={blocked&&sub==='import'?'stock':sub} suggestion={saleSuggestion} onSuggestionDone={()=>{setSaleSuggestion(null);setSuggestKey(k=>k+1);}} onTab={tx=>go('pharmacy/'+tx)} presetPatient={salePatient} medicines={medicines} patients={activePatients} notify={notify} onReload={()=>['medicines','orders'].forEach(k=>!lists[k].denied&&resources.load(k))} onMedicineSaved={(m,msg)=>{upsert(setMedicines)(m);notify(msg);}}/>}
     {allowed&&section==='accounting'&&<AccountingPage refreshKey={refreshed} tab={sub} onTab={tx=>go('accounting/'+tx)} notify={notify}/>}
     {allowed&&route==='settings'&&<SettingsPage me={me} onMeChanged={reloadMe} notify={notify}/>}
     {allowed&&section==='admin'&&<UsersPage key={route} ownerEmail={me.owner?me.email:''} notify={notify} onDoctorsChanged={reloadDoctors} startAdding={!blocked&&route==='admin/users/new'} onAddClosed={()=>go('admin/users',true)}/>}
@@ -432,6 +445,7 @@ export default function App(){
   {/* Result fields and reference values come from the test list, so results are never entered without it. */}
   {!blocked&&detail&&(!isReady(lists.catalog)?<Dialog title={t('Order {number}',{number:detail.number})} onClose={()=>setDetail(null)}>{gate(['catalog'],[],null,{card:false})}</Dialog>:<OrderDetail key={detail.id} doctors={doctors} catalog={catalog} organizationName={workspaceName} initialTab={detailTab} order={detail} patient={patients.find(p=>p.id===detail.patientId)} demo={demo} onClose={()=>setDetail(null)} onChanged={onChanged}/>)}
   </Suspense></ErrorBoundary>
+  {nextBranch&&<Dialog title={t('Change branch?')} description={t('You have an unfinished form. Changing the branch deletes it.')} onClose={()=>setNextBranch('')}><div className="form"><div className="form-actions"><button type="button" className="secondary" onClick={()=>setNextBranch('')}>{t('Keep working')}</button><button type="button" className="danger" onClick={()=>switchBranch(nextBranch)}>{t('Change branch and delete it')}</button></div></div></Dialog>}
   {confirmOut&&<Dialog title={t('Sign out?')} description={t('You have an unfinished form. Signing out deletes it.')} onClose={()=>setConfirmOut(false)}><div className="form"><div className="form-actions"><button type="button" className="secondary" onClick={()=>setConfirmOut(false)}>{t('Keep working')}</button><button type="button" className="danger" onClick={signOut}>{t('Sign out and delete it')}</button></div></div></Dialog>}
   {toast&&<div className="toast" role="status"><Icon name="check" size={18}/><span>{toast}</span><button className="ghost icon" aria-label={t('Dismiss notification')} onClick={()=>setToast('')}><Icon name="close" size={14}/></button></div>}
  </div></CanContext.Provider>;

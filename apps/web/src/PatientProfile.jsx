@@ -1,5 +1,6 @@
 import React,{useState} from 'react';
 import {api,Icon,Dialog,Empty,Badge,PageHeader,Tabs,TabPanel,money,date,ageText,useCan} from './ui.jsx';
+import {branchOf,isHere} from './branch.js';
 import {t,plural} from './i18n.js';
 import {useLoad} from './resources.js';
 import {LoadGate,SearchField,NoMatch,useDraft,useResume,DraftNote,DraftStatus} from './states.jsx';
@@ -96,7 +97,7 @@ function ResultsTable({results}){
   <tbody>{results.map((r,i)=><tr key={i}><td>{r.parameter}</td><td><strong>{String(r.value)}</strong></td><td>{r.unit||'—'}</td><td className="nowrap">{r.low===null&&r.high===null?'—':`${r.low??''} – ${r.high??''}`}</td><td>{r.flag?<span className={'flag '+(r.flag==='Within range'?'ok':'out')}>{t(r.flag)}</span>:'—'}</td></tr>)}</tbody></table></div>;
 }
 
-export default function PatientProfile({patientId,doctors,catalog,medicines,go,notify,onOpenOrder,onNewOrder,onSell,onRecordChanged}){
+export default function PatientProfile({role,patientId,doctors,catalog,medicines,go,notify,onOpenOrder,onNewOrder,onSell,onRecordChanged}){
  const can=useCan();
  const [tab,setTab]=useState(''),[suggesting,setSuggesting]=useState(false),[cancelling,setCancelling]=useState(null);
  const load=useLoad(()=>api(`patients/${patientId}/record`),[patientId]),record=load.data;
@@ -125,15 +126,15 @@ export default function PatientProfile({patientId,doctors,catalog,medicines,go,n
   <TabPanel id="history" value={current}>
   {current==='lab'&&(!record.orders.length?<section className="card"><Empty icon="lab" title={t('No lab tests yet')} detail={t('Lab orders for this patient appear here with their results.')}/></section>
    :<div className="history-list">{record.orders.map(o=><section key={o.id} className="card pad history-item">
-    <header><div><strong className="mono">{o.number}</strong><span className="muted"> · {date(o.createdAt)}</span></div><Badge status={o.status}/></header>
+    <header><div><strong className="mono">{o.number}</strong><span className="muted"> · {date(o.createdAt)}{branchOf(o)&&<> · {branchOf(o).name}</>}</span></div><Badge status={o.status}/></header>
     <p>{o.tests.map(x=>x.name).join(', ')}</p>
     {o.results?.length>0&&['Review','Verified'].includes(o.status)&&<>{o.status==='Review'&&<p className="hint">{t('Awaiting review — not yet verified.')}</p>}<ResultsTable results={o.results}/></>}
-    <div className="history-actions"><button className="ghost strong" onClick={()=>onOpenOrder(o)}>{t('Open order')}</button></div>
+    {(role==='doctor'||isHere(o))&&<div className="history-actions"><button className="ghost strong" onClick={()=>onOpenOrder(o)}>{t('Open order')}</button></div>}
    </section>)}</div>)}
   {current==='pharmacy'&&(!record.sales.length?<section className="card"><Empty icon="pill" title={t('No medicines dispensed yet')} detail={t('Pharmacy sales for this patient appear here.')}/></section>
    :<div className="history-list">{record.sales.map(s=><section key={s.id} className="card pad history-item">
-    <header><div><strong className="mono">{s.number}</strong><span className="muted"> · {date(s.createdAt)}</span></div>{record.pricesShown&&<strong>{money(s.total)}</strong>}</header>
-    <ul className="plain">{s.items.map(i=><li key={i.medicineId}>{i.quantity} × {[i.name,i.strength].filter(Boolean).join(' ')}{i.form&&<span className="muted"> · {i.form}</span>}{record.pricesShown&&<span className="muted"> · {money(i.lineTotal)}</span>}</li>)}</ul>
+    <header><div><strong className="mono">{s.number}</strong><span className="muted"> · {date(s.createdAt)}{branchOf(s)&&<> · {branchOf(s).name}</>}</span></div>{s.total!==undefined&&<strong>{money(s.total)}</strong>}</header>
+    <ul className="plain">{s.items.map(i=><li key={i.medicineId}>{i.quantity} × {[i.name,i.strength].filter(Boolean).join(' ')}{i.form&&<span className="muted"> · {i.form}</span>}{i.lineTotal!==undefined&&<span className="muted"> · {money(i.lineTotal)}</span>}</li>)}</ul>
    </section>)}</div>)}
   {current==='suggestions'&&(!record.suggestions.length?<section className="card"><Empty icon="report" title={t('No suggestions yet')} detail={can('suggestions.create')?t('Suggest tests and medicines for the laboratory and pharmacy.'):t('Tests and medicines suggested by the doctor appear here.')} action={can('suggestions.create')&&!p.archived?t('Suggest tests / medicines'):undefined} onAction={()=>setSuggesting(true)}/></section>
    :<div className="history-list">{record.suggestions.map(s=><SuggestionCard key={s.id} s={s} onOrder={x=>onNewOrder({presetPatient:p.id,presetTests:x.tests.map(y=>y.id),suggestion:x,onDone:reload})} onDispense={x=>onSell({patientId:p.id,suggestion:x})} onCancel={setCancelling}/>)}</div>)}

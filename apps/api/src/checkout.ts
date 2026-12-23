@@ -6,6 +6,7 @@ import { PAYMENT_METHODS } from './accounting.js';
 import { toPaisa, toRupees, afterDiscount, discountTypeOf, parseAmountOff } from './pharmacy.js';
 import { dentalLines, dentalDoctorOf } from './dental.js';
 import { createVisit } from './visits.js';
+import { acrossBranches } from './branches.js';
 
 // Counter checkout: a patient's unpaid doctor fee and lab bills, with optional medicines, paid together.
 // A bill discount (percent or rupees) is stored on the bill with who gave it; the bill keeps its
@@ -42,18 +43,19 @@ export function registerCheckout(app:Express,store:Store,tenant:string,actorOf:(
  const openBills=async(patientId:string)=>{
   const payments=await store.list('payments',tenant),out:Data[]=[];
   const add=(type:BillType,list:Data[])=>{for(const b of list){if(b.patientId!==patientId||(type==='visit'&&b.status!=='Recorded'))continue;const a=billPaisa(b,type,payments);if(a.due<=0)continue;const [label,detail]=describe(type,b);out.push({sourceType:type,id:b.id,number:b.number,label,detail,lines:linesOf(type,b),createdAt:b.createdAt,total:toRupees(a.total),discount:toRupees(a.discount),paid:toRupees(a.paid),due:toRupees(a.due),source:b,amounts:a});}};
-  const visits=await store.list('visits',tenant);
-  add('visit',visits);add('order',await store.list('orders',tenant));add('dental',await store.list('dentalBills',tenant));
+  add('visit',await store.list('visits',tenant));add('order',await store.list('orders',tenant));add('dental',await store.list('dentalBills',tenant));
   out.sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt)));
-  const offer=await feeOffer(patientId,visits);
+  const offer=await feeOffer(patientId);
   return offer?[offer,...out]:out;
  };
  /** The assigned doctor's fee as a bill not yet made, or null. */
- const feeOffer=async(patientId:string,visits:Data[])=>{
+ const feeOffer=async(patientId:string)=>{
   const patient=(await store.list('patients',tenant)).find(x=>x.id===patientId);
   if(!patient?.doctorId||patient.archived)return null;
   const doctor=(await store.list('doctors',tenant)).find(d=>d.id===patient.doctorId);
   if(!doctor?.active||!(doctor.fee>0))return null;
+  // A fee billed today in another branch is not offered a second time.
+  const visits=await acrossBranches(()=>store.list('visits',tenant));
   if(visits.some(v=>v.patientId===patientId&&v.doctorId===doctor.id&&v.status==='Recorded'&&Date.now()-Date.parse(v.createdAt)<RECENT_MS))return null;
   const total=toPaisa(doctor.fee);
   return {sourceType:'visit',id:NEW_VISIT,number:null,proposed:true,label:'Doctor fee',detail:[doctor.name,doctor.specialty].filter(Boolean).join(' · '),lines:[],createdAt:null,total:doctor.fee,discount:0,paid:0,due:doctor.fee,

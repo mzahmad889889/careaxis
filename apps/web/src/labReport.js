@@ -1,7 +1,7 @@
 // Printed laboratory reports: an A4 page per test (a package prints as one page with its tests), laid
 // out like the laboratory's own report forms, and an 80 mm thermal slip of the same results. Both are
 // printed from a hidden frame (receipt.js) and every value is escaped.
-import {printHtml} from './receipt.js';
+import {printHtml,placeOf} from './receipt.js';
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const lines=s=>esc(s).replace(/\n/g,'<br>');
@@ -93,7 +93,7 @@ ${signs.length?`<div class="signs">${signs.map(x=>`<div class="sign"><hr><strong
 /** On the narrow slip, a range written by sex shows only the patient's own ("M: 0.7 - 1.3 | F: …" → "0.7 - 1.3"). */
 const slipRef=(r,sex)=>{const ref=refOf(r),m=ref.match(/^M:\s*(.+?)\s*\|\s*F:\s*(.+)$/i);return m&&sex==='Male'?m[1]:m&&sex==='Female'?m[2]:ref;};
 /** 80 mm thermal slip: patient lines, then every result as Parameter / Result / Unit / Ref / Flag. */
-export function reportSlipHtml({order,patient,doctorName,organization,sampleIds,demo}){
+export function reportSlipHtml({order,patient,doctorName,organization,branch,sampleIds,demo}){
  const sampleTypes=[...new Set(order.tests.map(x=>x.sample).filter(x=>x&&x!=='Not set'))].join(', ');
  const rows=reportPages(order).map(p=>`<tr><td colspan="5" class="title">${esc(p.title)}</td></tr>${bySection(p.results).map(sec=>`${sec.name?`<tr><td colspan="5" class="sec">${esc(sec.name)}</td></tr>`:''}${sec.rows.map(r=>`<tr><td>${esc(r.parameter)}</td><td class="b">${esc(r.value)}</td><td class="u">${esc(r.unit||'')}</td><td>${lines(slipRef(r,patient?.sex))}</td><td class="f">${arrow(r.flag)}</td></tr>`).join('')}`).join('')}`).join('');
  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(order.number)}</title><style>
@@ -106,7 +106,7 @@ table{width:100%;border-collapse:collapse}th{text-align:left;font-size:10px;bord
 .b{font-weight:700}.u{white-space:nowrap}.f{text-align:center;font-weight:700}.title{font-weight:700;font-size:12px;padding-top:5px}.sec{font-weight:700;font-size:10px;padding-top:3px}
 .small{font-size:10px;text-align:center}
 </style></head><body>
-<h1>${esc(organization)}</h1>
+<h1>${esc(organization)}</h1>${placeOf(branch)}
 <div class="kv">Name: <span>${esc(order.patientName)}</span></div>
 <div class="kv">Gender: <span>${esc(patient?.sex||'')}</span></div>
 <div class="kv">Age: <span>${esc(patient?.ageText||'')}</span></div>

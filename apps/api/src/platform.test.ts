@@ -130,6 +130,21 @@ describe('subscriptions',()=>{
   expect((await sa.post(`clinics/${org.id}/payments/${pay.id}/approve`,{months:1})).status).toBe(409);
  });
 
+ it('opens branches when Premium is bought: after approval, for a new or an existing clinic',async()=>{
+  const c=await signup(1,{plan:{planId:'pro'}}),org=(await raw.list('organizations','_platform'))[0],add=(name:string)=>c.post('branches',{name});
+  expect((await add('Second')).status).toBe(403);
+  expect((await c.post('subscription/payment',{planId:'premium',method:'Bank transfer',amount:15000,reference:'EXAMPLE-1'})).status).toBe(201);
+  // Sending a payment is not enough: the platform owner approves it first.
+  expect((await add('Second')).status).toBe(403);expect((await c.get('me')).body.canAddBranches).toBe(false);
+  const pay=(await raw.list('organizations','_platform'))[0].payments[0];
+  expect((await sa.post(`clinics/${org.id}/payments/${pay.id}/approve`,{months:1})).status).toBe(200);
+  expect((await c.get('me')).body).toMatchObject({canAddBranches:true,organization:{plan:{id:'premium'}}});
+  expect((await add('Second')).status).toBe(201);
+  // The owner of the platform can also change the plan by hand.
+  await sa.post(`clinics/${org.id}/plan`,{planId:'pro'});expect((await add('Third')).status).toBe(403);expect((await c.get('branches')).body).toHaveLength(2);
+  await sa.post(`clinics/${org.id}/plan`,{planId:'premium'});expect((await add('Third')).status).toBe(201);
+ });
+
  it('offers Basic, Pro, Premium and a custom plan until the owner changes them',async()=>{
   const o=(await request(app).get('/api/signup/options')).body;
   expect(o.plans.map((p:any)=>[p.name,p.price,p.modules.length,p.branches])).toEqual([['Basic',3000,2,false],['Pro',5000,5,false],['Premium',15000,5,true]]);

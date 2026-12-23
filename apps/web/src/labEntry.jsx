@@ -1,6 +1,7 @@
 import React from 'react';
 import {api,ageText} from './ui.jsx';
 import {limitsFor,numberOf,printReportA4,printReportSlip} from './labReport.js';
+import {printBranch} from './branch.js';
 import {t} from './i18n.js';
 
 // Shared by the order screen and the one-screen test report: result rows from a test's report template
@@ -32,11 +33,12 @@ const logoData=async()=>{try{const r=await fetch('/api/organization/logo',{crede
 
 /** Prints an order's report: 'a4' (one page per test or package) or 'slip' (80 mm). */
 export async function printOrderReport({kind,order,patient,doctors,catalog,organizationName,demo}){
- const [settings,samples]=await Promise.all([api('report-settings'),order.sampleTracking?api(`orders/${order.id}/samples`).catch(()=>[]):Promise.resolve([])]);
+ const place=printBranch({branchId:order.branchId});
+ const [settings,samples]=await Promise.all([api('report-settings'+(place?'?branch='+encodeURIComponent(place.id):'')),order.sampleTracking?api(`orders/${order.id}/samples`).catch(()=>[]):Promise.resolve([])]);
  const collected=samples.filter(s=>s.status==='Collected'&&s.collectedAt);
  const collectedOn=ids=>collected.filter(s=>ids.includes(s.testId)).map(s=>s.collectedAt).sort().pop()||order.history.find(h=>h.status==='Collected')?.at;
  // Orders made before templates existed print with the template shown on screen (the catalog's).
- const data={order:{...order,tests:order.tests.map(x=>({...x,template:templateOf(x,catalog)}))},patient:patient?{mrn:patient.mrn,sex:patient.sex,ageText:ageText(patient)}:null,doctorName:doctors.find(d=>d.id===patient?.doctorId)?.name,organization:organizationName,demo,settings};
+ const data={order:{...order,tests:order.tests.map(x=>({...x,template:templateOf(x,catalog)}))},patient:patient?{mrn:patient.mrn,sex:patient.sex,ageText:ageText(patient)}:null,doctorName:doctors.find(d=>d.id===patient?.doctorId)?.name,organization:organizationName,branch:place,demo,settings};
  if(kind==='a4')printReportA4({...data,collectedOn,logo:await logoData()});
  else printReportSlip({...data,sampleIds:collected.length?collected.map(s=>s.id):order.sampleLabel?[order.sampleLabel]:[]});
 }

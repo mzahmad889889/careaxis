@@ -1,5 +1,7 @@
 import React,{useEffect,useMemo,useState} from 'react';
 import {IconButton,api,Icon,Dialog,Empty,PageHeader,Tabs,TabPanel,money,date,useCan} from './ui.jsx';
+import {activeBranch,branches,inAllBranches,printBranch} from './branch.js';
+import {BranchTag} from './branches.jsx';
 import {t,plural} from './i18n.js';
 import {useLoad} from './resources.js';
 import {LoadGate,SearchField,NoMatch,useDraft,useFormDraft,useResume,DraftNote,DraftStatus} from './states.jsx';
@@ -11,7 +13,7 @@ const FORMS=['Tablet','Capsule','Syrup','Suspension','Injection','Infusion','Cre
 const ADJUST_REASONS=['Physical count','New stock received','Damaged or expired removed','Returned to supplier','Correction'];
 const PAYMENT_METHODS=['Cash','Card','Bank transfer','Mobile wallet','Other'];
 const label=m=>[m.name,m.strength,m.form].filter(Boolean).join(' · ');
-const isLow=m=>m.active&&m.stock<=m.reorderLevel;
+const isLow=m=>m.low??(m.active&&m.stock<=m.reorderLevel);
 /** Price charged at the counter: own sell price, or retail price + markup % (same rule as the server). */
 export const sellOf=(m,markup)=>m.sellPrice??Math.round(m.price*(100+(markup||0)))/100;
 // Scanners type the code then Enter; inside forms Enter must not submit, so it moves to the next field.
@@ -188,11 +190,36 @@ function QuantityDialog({medicine,onClose,onSaved}){
  </Dialog>;
 }
 
+/** Sends stock from the open branch to another one; both keep a record. */
+function TransferDialog({medicine,onClose,onSaved}){
+ const others=branches().filter(b=>b.id!==activeBranch());
+ const [toBranchId,setTo]=useState(others.length===1?others[0].id:''),[quantity,setQuantity]=useState(''),[note,setNote]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const n=Number(quantity),ok=quantity!==''&&Number.isInteger(n)&&n>0&&n<=medicine.stock;
+ const submit=async e=>{
+  e.preventDefault();setBusy(true);setError('');
+  try{onSaved(await api(`medicines/${medicine.id}/transfer`,{toBranchId,quantity:n,note}),t('{n} of {name} sent to {branch}.',{n,name:medicine.name,branch:others.find(b=>b.id===toBranchId)?.name}));}
+  catch(err){setError(err.message);setBusy(false);}
+ };
+ return <Dialog title={t('Send to another branch')} description={label(medicine)} onClose={onClose} busy={busy}>
+  <form className="form" onSubmit={submit}>
+   <label>{t('Branch')}<select required value={toBranchId} onChange={e=>setTo(e.target.value)}><option value="" disabled>{t('Choose')}</option>{others.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
+   <div className="form-row">
+    <label>{t('In stock here')}<input value={medicine.stock} readOnly tabIndex={-1}/></label>
+    <label>{t('Quantity to send')}<input type="number" min="1" max={medicine.stock} step="1" required value={quantity} onChange={e=>setQuantity(e.target.value)}/>{n>medicine.stock&&<span className="field-error">{t('Only {n} in stock',{n:medicine.stock})}</span>}</label>
+   </div>
+   <label>{t('Note')} <span className="optional">{t('Optional')}</span><input maxLength={200} value={note} onChange={e=>setNote(e.target.value)}/></label>
+   <p className="hint">{t('The quantity moves at once. Both branches see it in the stock history.')}</p>
+   {error&&<div className="error" role="alert">{error}</div>}
+   <div className="form-actions"><button type="button" className="secondary" onClick={onClose} disabled={busy}>{t('Cancel')}</button><button className="primary" disabled={busy||!ok||!toBranchId}>{busy?t('Saving…'):t('Send')}</button></div>
+  </form>
+ </Dialog>;
+}
+
 function MovementsDialog({medicine,onClose}){
  const load=useLoad(()=>api(`medicines/${medicine.id}/movements`),[medicine.id]),moves=load.data;
  return <Dialog title={t('Stock history')} description={label(medicine)} onClose={onClose} wide>
   <LoadGate load={load} card={false} title={t('The stock history could not be loaded')}>{()=>!moves.length?<p className="table-empty">{t('No stock changes recorded yet.')}</p>:<div className="tablewrap"><table className="table compact"><thead><tr><th>{t('When')}</th><th>{t('Type')}</th><th className="num">{t('Change')}</th><th className="num">{t('After')}</th><th>{t('Reason')}</th><th>{t('By')}</th></tr></thead>
-   <tbody>{[...moves].reverse().map(m=><tr key={m.id}><td className="nowrap">{date(m.at)}</td><td>{m.type}</td><td className={'num '+(m.change<0?'neg':'pos')}>{m.change>0?'+':''}{m.change}</td><td className="num">{m.to}</td><td>{m.reason}</td><td className="muted">{m.actor}</td></tr>)}</tbody></table></div>}</LoadGate>
+   <tbody>{[...moves].reverse().map(m=><tr key={m.id}><td className="nowrap">{date(m.at)}<BranchTag record={m}/></td><td>{m.type}</td><td className={'num '+(m.change<0?'neg':'pos')}>{m.change>0?'+':''}{m.change}</td><td className="num">{m.to}</td><td>{m.reason}</td><td className="muted">{m.actor}</td></tr>)}</tbody></table></div>}</LoadGate>
  </Dialog>;
 }
 
@@ -213,6 +240,7 @@ function PricingDialog({markup,onClose,onSaved}){
 
 function StockTab({medicines,markup,onMarkup,onSaved,onImported,startImport,onImportClosed}){
  const manage=useCan()('medicines.manage');
+ const [sending,setSending]=useState(null),several=branches().length>1&&!inAllBranches(),nameOf=id=>branches().find(b=>b.id===id)?.name;
  const [query,setQuery]=useState(''),[filter,setFilter]=useState('all'),[editing,setEditing]=useState(null),[setting,setSetting]=useState(null),[history,setHistory]=useState(null),[importing,setImporting]=useState(!!startImport),[busyId,setBusyId]=useState(''),[error,setError]=useState('');
  const q=query.trim().toLowerCase();
  const shown=medicines.filter(m=>(filter==='all'?m.active:filter==='low'?isLow(m):!m.active)&&(label(m).toLowerCase().includes(q)||(m.barcode&&m.barcode.toLowerCase()===q)));
@@ -240,14 +268,15 @@ function StockTab({medicines,markup,onMarkup,onSaved,onImported,startImport,onIm
     <tbody>{shown.map(m=><tr key={m.id} className={m.active?'':'inactive'}>
      <td><strong>{m.name}</strong>{m.strength&&<span className="sub">{m.strength}</span>}{m.barcode&&<span className="sub mono">{m.barcode}</span>}</td>
      <td>{t(m.form)}</td><td className="num">{money(m.price)}</td><td className="num"><strong>{money(sellOf(m,markup))}</strong>{m.sellPrice!=null&&<span className="sub">{t('Set by hand')}</span>}</td><td className="num">{m.discount?`${m.discount}%`:<span className="muted">—</span>}</td>
-     <td className="num"><span className={isLow(m)?'stock-low':''}>{m.stock}</span>{isLow(m)&&<span className="badge badge-warning" style={{marginLeft:8}}>{t('Low')}</span>}</td>
+     <td className="num"><span className={isLow(m)?'stock-low':''}>{m.stock}</span>{isLow(m)&&<span className="badge badge-warning" style={{marginLeft:8}}>{t('Low')}</span>}{m.stocks?.length>1&&<span className="sub">{m.stocks.map(s=>`${nameOf(s.branchId)}: ${s.stock}`).join(' · ')}</span>}</td>
      <td className="num muted">{m.reorderLevel||'—'}</td><td className="nowrap">{m.expiry||<span className="muted">—</span>}</td>
-     <td className="row-actions">{manage&&<><IconButton icon="boxes" tone="primary" label={t('Set quantity of {name}',{name:m.name})} onClick={()=>setSetting(m)}/><IconButton icon="edit" label={t('Edit {name}',{name:m.name})} onClick={()=>setEditing(m)}/></>}<IconButton icon="clock" label={t('Stock history of {name}',{name:m.name})} onClick={()=>setHistory(m)}/>{manage&&(m.active?<IconButton icon="ban" tone="danger" label={t('Deactivate {name}',{name:m.name})} disabled={busyId===m.id} onClick={()=>toggle(m)}/>:<IconButton icon="restore" tone="primary" label={t('Reactivate {name}',{name:m.name})} disabled={busyId===m.id} onClick={()=>toggle(m)}/>)}</td>
+     <td className="row-actions">{manage&&<><IconButton icon="boxes" tone="primary" label={t('Set quantity of {name}',{name:m.name})} onClick={()=>setSetting(m)}/>{several&&m.active&&m.stock>0&&<IconButton icon="arrow" label={t('Send {name} to another branch',{name:m.name})} onClick={()=>setSending(m)}/>}<IconButton icon="edit" label={t('Edit {name}',{name:m.name})} onClick={()=>setEditing(m)}/></>}<IconButton icon="clock" label={t('Stock history of {name}',{name:m.name})} onClick={()=>setHistory(m)}/>{manage&&(m.active?<IconButton icon="ban" tone="danger" label={t('Deactivate {name}',{name:m.name})} disabled={busyId===m.id} onClick={()=>toggle(m)}/>:<IconButton icon="restore" tone="primary" label={t('Reactivate {name}',{name:m.name})} disabled={busyId===m.id} onClick={()=>toggle(m)}/>)}</td>
     </tr>)}</tbody></table></div>}
   </section>
   {pricing&&<PricingDialog markup={markup} onClose={()=>setPricing(false)} onSaved={(v,msg)=>{setPricing(false);onMarkup(v,msg);}}/>}
   {editing&&<MedicineForm markup={markup} medicine={editing==='new'?null:editing} onClose={()=>setEditing(null)} onSaved={(m,msg)=>{setEditing(null);onSaved(m,msg);}}/>}
   {setting&&<QuantityDialog medicine={setting} onClose={()=>setSetting(null)} onSaved={(m,msg)=>{setSetting(null);onSaved(m,msg);}}/>}
+  {sending&&<TransferDialog medicine={sending} onClose={()=>setSending(null)} onSaved={(m,msg)=>{setSending(null);onSaved(m,msg);}}/>}
   {history&&<MovementsDialog medicine={history} onClose={()=>setHistory(null)}/>}
   {importing&&manage&&<ImportDialog onClose={()=>{setImporting(false);onImportClosed?.();}} onDone={onImported}/>}
  </>;
@@ -439,7 +468,7 @@ function SellTab({medicines,markup,organization,patients,doctors=[],treatments=[
    <div className="form-actions"><DraftStatus draft={draft}/><button className="primary" disabled={busy||!(chosen.length||picked.length||chargeLines.length||dentalLines.length)||problems.length>0||Number(paid)>total}>{busy?t('Saving…'):picked.length||chargeLines.length||dentalLines.length?t('Complete payment'):t('Complete sale')}</button></div>
   </form>
   <aside className="card pad" aria-live="polite">
-   <div className="card-head-inline"><h2 className="card-title">{t('Last receipt')}</h2>{receipt&&<button type="button" className="secondary small" onClick={()=>printCheckout({organization,checkout:receipt})}><Icon name="print" size={15}/>{t('Print receipt')}</button>}</div>
+   <div className="card-head-inline"><h2 className="card-title">{t('Last receipt')}</h2>{receipt&&<button type="button" className="secondary small" onClick={()=>printCheckout({organization,branch:printBranch(),checkout:receipt})}><Icon name="print" size={15}/>{t('Print receipt')}</button>}</div>
    {!receipt?<p className="muted">{t('The receipt summary appears here after a sale.')}</p>:<div className="receipt">
     <p><strong>{receipt.number}</strong> · {date(receipt.createdAt)}</p>
     <p className="muted">{receipt.patientName||t('Walk-in customer')}</p>
@@ -462,7 +491,7 @@ function SalesTab({refreshKey,organization}){
   <LoadGate load={load} card={false} title={t('Sales could not be loaded')}>{()=>!sales.length?<Empty icon="cart" title={t('No sales yet')} detail={t('Completed sales appear here.')}/>
   :!shown.length?<NoMatch title={t('No sales found')} query={query.trim()} onClear={()=>setQuery('')}/>
   :<div className="tablewrap"><table className="table"><thead><tr><th>{t('Sale')}</th><th>{t('Date')}</th><th>{t('Customer')}</th><th>{t('Items')}</th><th className="num">{t('Total')}</th><th>{t('By')}</th><th><span className="sr-only">{t('Actions')}</span></th></tr></thead>
-   <tbody>{shown.map(s=><tr key={s.id}><td><strong className="mono">{s.number}</strong></td><td className="nowrap">{date(s.createdAt)}</td><td>{s.patientName||<span className="muted">{t('Walk-in')}</span>}</td><td>{s.items.map(i=>`${i.quantity} × ${i.name}`).join(', ')}</td><td className="num">{money(s.total)}</td><td className="muted">{s.actor}</td><td className="row-actions"><IconButton icon="print" label={t('Print receipt {number}',{number:s.number})} onClick={()=>printReceipt({organization,sale:s,payment:null})}/></td></tr>)}</tbody></table></div>}</LoadGate>
+   <tbody>{shown.map(s=><tr key={s.id}><td><strong className="mono">{s.number}</strong><BranchTag record={s}/></td><td className="nowrap">{date(s.createdAt)}</td><td>{s.patientName||<span className="muted">{t('Walk-in')}</span>}</td><td>{s.items.map(i=>`${i.quantity} × ${i.name}`).join(', ')}</td><td className="num">{money(s.total)}</td><td className="muted">{s.actor}</td><td className="row-actions"><IconButton icon="print" label={t('Print receipt {number}',{number:s.number})} onClick={()=>printReceipt({organization,branch:printBranch({branchId:s.branchId}),sale:s,payment:null})}/></td></tr>)}</tbody></table></div>}</LoadGate>
  </section>;
 }
 

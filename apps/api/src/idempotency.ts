@@ -1,6 +1,6 @@
 import type { Express, Request, Response, NextFunction } from 'express';
 import { createHmac,randomBytes } from 'node:crypto';
-import { currentUser } from './access.js';
+import { currentBranch,currentUser } from './access.js';
 
 // Protects against saving something twice when the connection drops after a form is submitted.
 // The browser sends an X-Idempotency-Key with each create request. If the answer was lost, it asks
@@ -11,7 +11,7 @@ type Saved={status:number;body:unknown};
 type Entry={at:number;fingerprint:string;done:Promise<Saved|null>;settle:(s:Saved)=>void;result:Saved|null;closed:boolean};
 const KEEP_MS=60*60_000,MAX_PER_USER=200,KEY=/^[A-Za-z0-9-]{16,64}$/;
 /** Requests that create something and would be duplicated if sent twice. */
-const PROTECTED=/^\/api\/(patients|patients\/[^/]+\/(suggestions|visits|dental\/notes)|orders|doctors|catalog|lab-packages|medicines(\/import)?|dental\/treatments|checkout|pharmacy\/sales|payments|expenses|users|lab-reports)$/;
+const PROTECTED=/^\/api\/(patients|patients\/[^/]+\/(suggestions|visits|dental\/notes)|orders|doctors|catalog|lab-packages|medicines(\/import|\/[^/]+\/transfer)?|branches|dental\/treatments|checkout|pharmacy\/sales|payments|expenses|users|lab-reports)$/;
 
 export function registerIdempotency(app:Express,now=()=>Date.now()){
  const secret=randomBytes(32);
@@ -51,7 +51,7 @@ export function registerIdempotency(app:Express,now=()=>Date.now()){
   const key=req.get('x-idempotency-key');
   if(req.method!=='POST'||key===undefined||!PROTECTED.test(req.path)){next();return;}
   if(!KEY.test(key)){res.status(400).json({error:'Invalid request key.'});return;}
-  const entries=mine(),fingerprint=createHmac('sha256',secret).update(req.path+'\n'+JSON.stringify(req.body??null)).digest('hex'),existing=entries.get(key);
+  const entries=mine(),fingerprint=createHmac('sha256',secret).update(currentBranch()+'\n'+req.path+'\n'+JSON.stringify(req.body??null)).digest('hex'),existing=entries.get(key);
   if(existing){
    if(existing.closed||existing.fingerprint!==fingerprint){res.status(409).json({error:'This submission was already closed. Check whether it was saved, then submit again.'});return;}
    const saved=await existing.done;

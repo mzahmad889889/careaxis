@@ -10,7 +10,7 @@ const screens=[...SCREENS.map(r=>['app',r]),['app','patients/view/'+data.people[
 const run=async list=>{
  for(const [kind,route] of list){
   const ctx=await browser.newContext({viewport:{width:1280,height:900},reducedMotion:'reduce'});
-  await ctx.addInitScript(l=>{localStorage.setItem('careaxis.lang',l);},lang);
+  await ctx.addInitScript(([l,b])=>{localStorage.setItem('careaxis.lang',l);if(b&&!sessionStorage.getItem('careaxis.branch'))sessionStorage.setItem('careaxis.branch',b);},[lang,process.env.E2E_BRANCHES==='all'?'all':'']);
   if(kind==='app')await ctx.addCookies(cookieFor(data.admin,BASE));
   if(kind==='super')await ctx.addCookies(cookieFor(data.superadmin,BASE));
   const page=await ctx.newPage();page.setDefaultTimeout(8000);const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error'&&!/401/.test(m.text()))errors.push(m.text());});

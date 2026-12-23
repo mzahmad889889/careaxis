@@ -4,6 +4,7 @@ import type { Store, Data } from './store.js';
 import { can, currentUser } from './access.js';
 import { orderableTests } from './catalog.js';
 import type { Notifier } from './notifications.js';
+import { acrossBranches, branchOf, mayUse, withoutPrices } from './branches.js';
 
 // Doctor suggestions and the patient record.
 // A doctor suggests lab tests and/or medicines for a patient. Each part is stored as its own suggestion
@@ -76,28 +77,31 @@ export function registerClinical(app:Express,store:Store,tenant:string,notifier:
   res.json(updated);
  });
 
- // Everything about one patient that the signed-in role may see. Pharmacy prices are shown only to
- // roles that can view sales; others see what was dispensed and when.
+ // Everything about one patient that the signed-in role may see, from every branch: the medical history is
+ // shared. Pharmacy prices are shown only to roles that can view sales, and prices of a branch only to its
+ // own staff; others see what was dispensed and when.
  app.get('/api/patients/:id/record',async(req,res)=>{
   const user=currentUser(),patient=await findPatient(String(req.params.id));
   const {dedupe,...safe}=patient;
   const showPrices=can(user,'sales.view');
-  const sales=(await store.list('pharmacySales',tenant)).filter(s=>s.patientId===patient.id).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)))
-   .map(s=>showPrices?s:{id:s.id,number:s.number,createdAt:s.createdAt,items:s.items.map((i:Data)=>({medicineId:i.medicineId,name:i.name,strength:i.strength,form:i.form,quantity:i.quantity}))});
+  const history=(kind:string)=>acrossBranches(async()=>(await store.list(kind,tenant)).filter(x=>x.patientId===patient.id).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))));
+  const sales=(await history('pharmacySales'))
+   .map(s=>showPrices&&mayUse(user,branchOf(s))?s:{id:s.id,...(s.branchId?{branchId:s.branchId}:{}),number:s.number,createdAt:s.createdAt,items:s.items.map((i:Data)=>({medicineId:i.medicineId,name:i.name,strength:i.strength,form:i.form,quantity:i.quantity}))});
   res.json({
    patient:safe,
-   orders:can(user,'orders.view')?(await store.list('orders',tenant)).filter(o=>o.patientId===patient.id).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))):null,
+   orders:can(user,'orders.view')?(await history('orders')).map(o=>mayUse(user,branchOf(o))?o:withoutPrices(o)):null,
    sales,
    pricesShown:showPrices,
-   suggestions:can(user,'suggestions.view')?(await store.list('suggestions',tenant)).filter(s=>s.patientId===patient.id).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))):null,
+   suggestions:can(user,'suggestions.view')?await history('suggestions'):null,
   });
  });
 }
 
 /** Validates a suggestion an order or sale is being created from; returns it, or null when none was sent. */
+// The patient may go to another branch than the one that made the suggestion.
 export async function pendingSuggestion(store:Store,tenant:string,id:unknown,type:'tests'|'medicines',patientId:string|null){
  if(id===undefined||id===null||id==='')return null;
- const s=typeof id==='string'?(await store.list('suggestions',tenant)).find(x=>x.id===id):undefined;
+ const s=typeof id==='string'?(await acrossBranches(()=>store.list('suggestions',tenant))).find(x=>x.id===id):undefined;
  if(!s||s.type!==type||s.patientId!==patientId)fail('This suggestion does not belong to the selected patient.');
  if(s.status!=='Pending')fail('This suggestion has already been completed or cancelled. Refresh to see its status.',409);
  return s;

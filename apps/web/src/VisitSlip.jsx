@@ -2,11 +2,12 @@ import React,{useState} from 'react';
 import {api,Icon,Dialog,money,ageText,useCan} from './ui.jsx';
 import {printSlip} from './receipt.js';
 import {t} from './i18n.js';
+import {printBranch} from './branch.js';
 
 const METHODS=['Cash','Card','Bank transfer','Mobile wallet','Other'];
 
 export function printVisitSlip({organization,visit,patient}){
- printSlip({organization,title:'Doctor fee slip',number:visit.number,createdAt:visit.createdAt,
+ printSlip({branch:printBranch({branchId:visit.branchId}),organization,title:'Doctor fee slip',number:visit.number,createdAt:visit.createdAt,
   patient:{name:visit.patientName,mrn:visit.mrn,details:patient?`${ageText(patient)} / ${patient.sex}`:''},
   doctor:visit.doctorName,lines:[{name:'Doctor fee',amount:visit.total,sub:[visit.doctorName,visit.doctorSpecialty].filter(Boolean).join(' · ')},...(visit.discount>0?[{name:'Discount',amount:-visit.discount}]:[])],
   total:visit.total-(visit.discount||0),paid:visit.paid||0,actor:visit.actor});
