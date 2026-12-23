@@ -1,6 +1,8 @@
-import React,{useEffect,useState} from 'react';
+import React,{useState} from 'react';
 import {api,Icon,money} from './ui.jsx';
 import {t,plural} from './i18n.js';
+import {useLoad} from './resources.js';
+import {LoadGate,ConnectionBanner} from './states.jsx';
 
 const LOGO_TYPES=['image/png','image/jpeg','image/webp'],LOGO_MAX=300_000;
 const STEPS=['Business details','Logo and address','Plan and payment'];
@@ -37,10 +39,9 @@ export const paymentPayload=v=>({planId:v.planId,method:v.method,amount:Number(v
 export const paymentReady=v=>v.planId&&v.method&&Number(v.amount)>0&&v.reference.trim().length>=4;
 
 export default function SignupPage({onDone,onCancel}){
- const [step,setStep]=useState(0),[options,setOptions]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+ const [step,setStep]=useState(0),load=useLoad(()=>api('signup/options'),[]),options=load.data,[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const [f,setF]=useState({organizationName:'',ownerName:'',email:'',phone:'',password:'',confirm:'',address:'',city:'',logo:''});
  const [payNow,setPayNow]=useState(false),[pay,setPay]=useState({planId:'',method:'',amount:'',reference:''});
- useEffect(()=>{api('signup/options').then(setOptions).catch(e=>setError(e.message));},[]);
  const set=(k,v)=>setF(p=>({...p,[k]:v}));
  const next=e=>{e.preventDefault();setError('');if(step===0&&f.password!==f.confirm){setError(t('Passwords do not match.'));return;}setStep(step+1);};
  const chooseLogo=async file=>{setError('');if(!file)return;try{set('logo',await readLogo(file));}catch(err){setError(err.message);}};
@@ -54,6 +55,7 @@ export default function SignupPage({onDone,onCancel}){
  };
  if(options&&!options.open)return <main className="login"><div className="login-card"><h1>{t('Create account')}</h1><div className="callout">{t('New sign-ups are closed. Contact the CareAxis team.')}</div><button className="secondary block" onClick={onCancel}>{t('Back to sign in')}</button></div></main>;
  return <main className="login">
+  <ConnectionBanner/>
   <div className="login-card signup-card">
    <div className="login-brand"><span className="logo" aria-hidden="true">+</span><div><strong>CareAxis</strong><span>{t('Create your clinic workspace')}</span></div></div>
    <ol className="steps" aria-label={t('Sign-up steps')}>{STEPS.map((s,i)=><li key={s} className={i===step?'current':i<step?'done':''} aria-current={i===step?'step':undefined}><span>{i<step?<Icon name="check" size={14}/>:i+1}</span>{t(s)}</li>)}</ol>
@@ -87,10 +89,10 @@ export default function SignupPage({onDone,onCancel}){
    </form>}
    {step===2&&<form className="form" onSubmit={submit}>
     <h1>{t('Plan and payment')}</h1>
-    {!options?<p className="muted" role="status">{t('Loading…')}</p>:<>
+    {!options?<LoadGate load={load} card={false} rows={3} title={t('Plans could not be loaded')}/>:<>
      <p className="hint">{plural(options.trialDays,'Your workspace starts with a {n}-day free trial.','Your workspace starts with a {n}-day free trial.')}</p>
      {options.plans.length?<>
-      <div className="segmented" role="group" aria-label={t('Payment')}><button type="button" aria-pressed={!payNow} className={!payNow?'active':''} onClick={()=>setPayNow(false)}>{t('Start free trial, pay later')}</button><button type="button" aria-pressed={payNow} className={payNow?'active':''} onClick={()=>setPayNow(true)}>{t('I have paid')}</button></div>
+      <div className="segmented scroll" role="group" aria-label={t('Payment')}><button type="button" aria-pressed={!payNow} className={!payNow?'active':''} onClick={()=>setPayNow(false)}>{t('Start free trial, pay later')}</button><button type="button" aria-pressed={payNow} className={payNow?'active':''} onClick={()=>setPayNow(true)}>{t('I have paid')}</button></div>
       {payNow?<PaymentFields options={options} value={pay} onChange={setPay}/>:<p className="hint">{t('You can choose a plan and send your payment any time from Settings.')}</p>}
      </>:<div className="callout">{t('Plans are not published yet. Start your free trial now; you can pay from Settings later.')}</div>}
     </>}

@@ -1,6 +1,8 @@
-import React,{useEffect,useState} from 'react';
-import {api,Icon,Dialog,Empty,Badge,PageHeader,Tabs,money,date,ageText,useCan} from './ui.jsx';
+import React,{useState} from 'react';
+import {api,Icon,Dialog,Empty,Badge,PageHeader,Tabs,TabPanel,money,date,ageText,useCan} from './ui.jsx';
 import {t,plural} from './i18n.js';
+import {useLoad} from './resources.js';
+import {LoadGate,SearchField,NoMatch,useDraft,useResume,DraftNote,DraftStatus} from './states.jsx';
 import DentalChart from './DentalChart.jsx';
 import {isDentist} from './doctorCategories.jsx';
 
@@ -18,21 +20,25 @@ export function SuggestDialog({patient,catalog,medicines,onClose,onSaved}){
  const tests=catalog.filter(x=>x.active),stock=medicines.filter(m=>m.active);
  const blank=()=>({key:Math.random(),medicineId:'',name:'',quantity:'',instructions:''});
  const [chosen,setChosen]=useState([]),[query,setQuery]=useState(''),[lines,setLines]=useState([]),[note,setNote]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[dirty,setDirty]=useState(false);
+ const draft=useDraft('suggest:'+patient.id,{chosen,lines,note},dirty,d=>{setChosen(d.chosen);setLines(d.lines);setNote(d.note);setDirty(true);});
+ const close=()=>{draft.done();onClose();};
+ const matching=tests.filter(x=>(x.name+' '+x.department).toLowerCase().includes(query.trim().toLowerCase()));
  const update=(key,changes)=>{setDirty(true);setLines(ls=>ls.map(l=>l.key===key?{...l,...changes}:l));};
  const filled=lines.filter(l=>l.medicineId&&l.medicineId!=='other'||l.medicineId==='other'&&l.name.trim());
  const submit=async e=>{
   e.preventDefault();setBusy(true);setError('');
   try{
    const medicinesOut=filled.map(l=>({...(l.medicineId==='other'?{name:l.name.trim()}:{medicineId:l.medicineId}),...(l.quantity?{quantity:Number(l.quantity)}:{}),...(l.instructions.trim()?{instructions:l.instructions.trim()}:{})}));
-   onSaved(await api(`patients/${patient.id}/suggestions`,{testIds:chosen,medicines:medicinesOut,...(note.trim()?{note:note.trim()}:{})}));
+   const s=await api(`patients/${patient.id}/suggestions`,{testIds:chosen,medicines:medicinesOut,...(note.trim()?{note:note.trim()}:{})});draft.done();onSaved(s);
   }catch(err){setError(err.message);}finally{setBusy(false);}
  };
- return <Dialog title={t('Suggest tests and medicines')} description={`${patient.name} · ${patient.mrn}`} onClose={onClose} dirty={dirty} busy={busy} wide>
-  <form className="form" onSubmit={submit} onChange={()=>setDirty(true)}>
+ return <Dialog title={t('Suggest tests and medicines')} description={`${patient.name} · ${patient.mrn}`} onClose={close} dirty={dirty} busy={busy} wide>
+  <form className="form" onSubmit={submit}>
+   <DraftNote draft={draft} onDiscard={()=>{draft.again();setChosen([]);setLines([]);setNote('');setDirty(false);}}/>
    <div className="picker-head"><strong>{t('Lab tests')}</strong><span className="muted">{plural(chosen.length,'{n} selected','{n} selected')}</span></div>
    {!tests.length?<div className="callout">{t('No active tests in the test list.')}</div>:<>
-    <div className="search"><Icon name="search" size={16}/><input aria-label={t('Search tests')} placeholder={t('Search tests or departments')} value={query} onChange={e=>setQuery(e.target.value)}/></div>
-    <div className="choice-list short">{tests.filter(x=>(x.name+' '+x.department).toLowerCase().includes(query.toLowerCase())).map(x=><label key={x.id} className={'choice'+(chosen.includes(x.id)?' chosen':'')}><input type="checkbox" checked={chosen.includes(x.id)} onChange={e=>setChosen(e.target.checked?[...chosen,x.id]:chosen.filter(id=>id!==x.id))}/><span><strong>{x.name}</strong><small>{x.department} · {x.sample}</small></span></label>)}</div>
+    <SearchField label={t('Search tests')} placeholder={t('Search tests or departments')} value={query} onChange={setQuery}/>
+    {!matching.length?<NoMatch title={t('No tests found')} query={query.trim()} onClear={()=>setQuery('')}/>:<div className="choice-list short">{matching.map(x=><label key={x.id} className={'choice'+(chosen.includes(x.id)?' chosen':'')}><input type="checkbox" checked={chosen.includes(x.id)} onChange={e=>{setDirty(true);setChosen(e.target.checked?[...chosen,x.id]:chosen.filter(id=>id!==x.id));}}/><span><strong>{x.name}</strong><small>{x.department} · {x.sample}</small></span></label>)}</div>}
    </>}
    <div className="picker-head"><strong>{t('Medicines')}</strong><span className="muted">{t('Write quantity and instructions as you would on a prescription.')}</span></div>
    {lines.map((l,i)=><div key={l.key} className="suggest-line">
@@ -40,12 +46,12 @@ export function SuggestDialog({patient,catalog,medicines,onClose,onSaved}){
     {l.medicineId==='other'&&<label>{t('Medicine name')}<input required minLength={2} maxLength={120} value={l.name} onChange={e=>update(l.key,{name:e.target.value})}/></label>}
     <label className="qty-label">{t('Quantity')} <span className="optional">{t('Optional')}</span><input type="number" min="1" max="10000" step="1" value={l.quantity} onChange={e=>update(l.key,{quantity:e.target.value})}/></label>
     <label className="grow">{t('Instructions')} <span className="optional">{t('Optional')}</span><input maxLength={200} value={l.instructions} onChange={e=>update(l.key,{instructions:e.target.value})}/></label>
-    <button type="button" className="ghost icon" aria-label={t('Remove medicine {n}',{n:i+1})} onClick={()=>setLines(ls=>ls.filter(x=>x.key!==l.key))}><Icon name="close" size={14}/></button>
+    <button type="button" className="ghost icon" aria-label={t('Remove medicine {n}',{n:i+1})} onClick={()=>{setDirty(true);setLines(ls=>ls.filter(x=>x.key!==l.key));}}><Icon name="close" size={14}/></button>
    </div>)}
    <button type="button" className="secondary small" disabled={lines.length>=30} onClick={()=>setLines(ls=>[...ls,blank()])}><Icon name="plus" size={14}/>{t('Add medicine')}</button>
-   <label>{t('Note for the laboratory and pharmacy')} <span className="optional">{t('Optional')}</span><textarea rows={2} maxLength={500} value={note} onChange={e=>setNote(e.target.value)}/></label>
+   <label>{t('Note for the laboratory and pharmacy')} <span className="optional">{t('Optional')}</span><textarea rows={2} maxLength={500} value={note} onChange={e=>{setDirty(true);setNote(e.target.value);}}/></label>
    {error&&<div className="error" role="alert">{error}</div>}
-   <div className="form-actions"><button type="button" className="secondary" onClick={onClose} disabled={busy}>{t('Cancel')}</button><button className="primary" disabled={busy||(!chosen.length&&!filled.length)||filled.length!==lines.length}>{busy?t('Saving…'):t('Send suggestion')}</button></div>
+   <div className="form-actions"><DraftStatus draft={draft}/><button type="button" className="secondary" onClick={close} disabled={busy}>{t('Cancel')}</button><button className="primary" disabled={busy||(!chosen.length&&!filled.length)||filled.length!==lines.length}>{busy?t('Saving…'):t('Send suggestion')}</button></div>
   </form>
  </Dialog>;
 }
@@ -92,11 +98,12 @@ function ResultsTable({results}){
 
 export default function PatientProfile({patientId,doctors,catalog,medicines,go,notify,onOpenOrder,onNewOrder,onSell,onRecordChanged}){
  const can=useCan();
- const [record,setRecord]=useState(null),[error,setError]=useState(''),[tab,setTab]=useState(''),[suggesting,setSuggesting]=useState(false),[cancelling,setCancelling]=useState(null),[key,setKey]=useState(0);
- useEffect(()=>{let alive=true;setError('');api(`patients/${patientId}/record`).then(r=>{if(alive)setRecord(r);}).catch(e=>{if(alive)setError(e.status===404?t('This patient does not exist or is not assigned to you.'):e.message);});return()=>{alive=false;};},[patientId,key]);
- const reload=()=>{setKey(k=>k+1);onRecordChanged?.();};
- if(error)return <Empty icon="users" title={t('Patient not available')} detail={error} action={t('All patients')} onAction={()=>go('patients')}/>;
- if(!record)return <p className="muted" role="status">{t('Loading…')}</p>;
+ const [tab,setTab]=useState(''),[suggesting,setSuggesting]=useState(false),[cancelling,setCancelling]=useState(null);
+ const load=useLoad(()=>api(`patients/${patientId}/record`),[patientId]),record=load.data;
+ const reload=()=>{load.retry();onRecordChanged?.();};
+ useResume('suggest:'+patientId,()=>can('suggestions.create')&&setSuggesting(true));
+ if(load.status===404)return <Empty icon="users" title={t('Patient not available')} detail={t('This patient does not exist or is not assigned to you.')} action={t('All patients')} onAction={()=>go('patients')}/>;
+ if(!record)return <LoadGate load={load} title={t('The patient record could not be loaded')}/>;
  const p=record.patient,doctor=doctors.find(d=>d.id===p.doctorId);
  const pending=(record.suggestions||[]).filter(s=>s.status==='Pending').length;
  const tabs=[record.orders&&['lab',t('Lab tests'),record.orders.length],['pharmacy',t('Medicines dispensed'),record.sales.length],record.suggestions&&['suggestions',t('Suggestions'),pending||undefined],isDentist(doctor)&&['dental',t('Dental')]].filter(Boolean);
@@ -109,11 +116,13 @@ export default function PatientProfile({patientId,doctors,catalog,medicines,go,n
    {can('sales.create')&&!p.archived&&<button className="secondary" onClick={()=>onSell({patientId:p.id})}><Icon name="pill" size={16}/>{t('Pharmacy sale')}</button>}
    {can('patients.edit')&&<button className="secondary" onClick={()=>go('patients/edit/'+p.id)}><Icon name="edit" size={16}/>{t('Edit')}</button>}
   </PageHeader>
+  {load.error&&<LoadGate load={load} title={t('The patient record could not be refreshed')}/>}
   <section className="card pad profile-details">
    <div className="profile-doctor"><Icon name="doctor" size={18}/><span>{t('Doctor')}</span><strong>{doctor?doctor.name:p.doctorId?t('Unknown'):t('Not assigned')}</strong></div>
    <dl>{details.map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
   </section>
-  <Tabs label={t('Patient history')} value={current} onChange={setTab} tabs={tabs}/>
+  <Tabs id="history" label={t('Patient history')} value={current} onChange={setTab} tabs={tabs}/>
+  <TabPanel id="history" value={current}>
   {current==='lab'&&(!record.orders.length?<section className="card"><Empty icon="lab" title={t('No lab tests yet')} detail={t('Lab orders for this patient appear here with their results.')}/></section>
    :<div className="history-list">{record.orders.map(o=><section key={o.id} className="card pad history-item">
     <header><div><strong className="mono">{o.number}</strong><span className="muted"> · {date(o.createdAt)}</span></div><Badge status={o.status}/></header>
@@ -129,6 +138,7 @@ export default function PatientProfile({patientId,doctors,catalog,medicines,go,n
   {current==='suggestions'&&(!record.suggestions.length?<section className="card"><Empty icon="report" title={t('No suggestions yet')} detail={can('suggestions.create')?t('Suggest tests and medicines for the laboratory and pharmacy.'):t('Tests and medicines suggested by the doctor appear here.')} action={can('suggestions.create')&&!p.archived?t('Suggest tests / medicines'):undefined} onAction={()=>setSuggesting(true)}/></section>
    :<div className="history-list">{record.suggestions.map(s=><SuggestionCard key={s.id} s={s} onOrder={x=>onNewOrder({presetPatient:p.id,presetTests:x.tests.map(y=>y.id),suggestion:x,onDone:reload})} onDispense={x=>onSell({patientId:p.id,suggestion:x})} onCancel={setCancelling}/>)}</div>)}
   {current==='dental'&&<DentalChart key={p.id} patient={p} notify={notify}/>}
+  </TabPanel>
   {suggesting&&<SuggestDialog patient={p} catalog={catalog} medicines={medicines} onClose={()=>setSuggesting(false)} onSaved={()=>{setSuggesting(false);setTab('suggestions');reload();notify(t('Suggestion sent.'));}}/>}
   {cancelling&&<CancelSuggestionDialog suggestion={cancelling} onClose={()=>setCancelling(null)} onSaved={()=>{setCancelling(null);reload();notify(t('Suggestion cancelled.'));}}/>}
  </>;

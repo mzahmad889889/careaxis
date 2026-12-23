@@ -1,6 +1,7 @@
 import React,{useState} from 'react';
 import {IconButton,api,Icon,Dialog,Empty,money,date} from './ui.jsx';
 import {t} from './i18n.js';
+import {SearchField,NoMatch} from './states.jsx';
 
 const MAX_PRICE=1000000;
 const filters=['Active','Inactive','All'];
@@ -97,15 +98,15 @@ export default function CatalogAdmin({catalog,search,setSearch,onSaved,onReport}
  return <>
   <section className="panel worklist" style={{marginBottom:20}}>
    <div className="worklist-toolbar">
-    <div className="filter-tabs" aria-label={t('Filter tests')}>{filters.map(f=><button key={f} aria-pressed={filter===f} className={filter===f?'active':''} onClick={()=>setFilter(f)}>{f==='All'?t('All tests'):t(f)}<span>{counts[f]}</span></button>)}</div>
-    <div className="worklist-search"><div className="search-control"><Icon name="search" size={17}/><input aria-label={t('Search catalog')} placeholder={t('Search tests, codes or departments')} value={search} onChange={e=>setSearch(e.target.value)}/></div><button className="primary" onClick={()=>setEditing('new')}><Icon name="plus" size={16}/>{t('Add test')}</button></div>
+    <div className="filter-tabs" role="group" aria-label={t('Filter tests')}>{filters.map(f=><button key={f} aria-pressed={filter===f} className={filter===f?'active':''} onClick={()=>setFilter(f)}>{f==='All'?t('All tests'):t(f)}<span>{counts[f]}</span></button>)}</div>
+    <div className="worklist-search"><SearchField label={t('Search tests')} placeholder={t('Search tests, codes or departments')} value={search} onChange={setSearch}/><button className="primary" onClick={()=>setEditing('new')}><Icon name="plus" size={16}/>{t('Add test')}</button></div>
    </div>
    <div className="table-footer"><Icon name="shield" size={14}/>{t('Prices and details apply to new orders. Deactivate a test to stop ordering it; it is never deleted, so past orders and reports stay intact.')}</div>
   </section>
   {catalog.some(x=>x.active&&!priced(x))&&<div className="callout warn" role="status">{t('{n} tests have no price yet. They can be ordered inside a package, but not on their own until you set a price.',{n:catalog.filter(x=>x.active&&!priced(x)).length})}</div>}
   {error&&<div className="error" role="alert">{error}</div>}
   {!catalog.length?<Empty icon="book" title={t('Your catalog is empty')} detail={t('Add the investigations your laboratory offers, with sample type, turnaround and price.')} action={t('Add test')} onAction={()=>setEditing('new')}/>
-  :!shown.length?<Empty icon="search" title={t('No investigations found')} detail={query?t('Try a test name, code or department.'):t(filter==='Active'?'No active tests.':'No inactive tests.')} action={query?t('Clear search'):t('Show all tests')} onAction={()=>query?setSearch(''):setFilter('All')}/>
+  :!shown.length?<section className="card"><NoMatch title={query?t('No tests found'):t(filter==='Active'?'No active tests.':'No inactive tests.')} query={search.trim()} filtered={filter!=='All'} hint={query?t('Try a test name, code or department.'):undefined} onClear={()=>{setSearch('');setFilter('All');}}/></section>
   :<div className="catalog">{shown.map(tx=><article className="panel testcard" key={tx.id} style={tx.active?undefined:{opacity:.72}}>
    <div className="catalog-icon"><Icon name="lab"/></div>
    <span className="eyebrow">{tx.department} · <span className="mono">{tx.id}</span></span>
@@ -145,7 +146,8 @@ function PackageForm({pack,catalog,onClose,onSaved}){
    <div className="form-row"><label>{t('Package name')}<input required minLength={2} maxLength={100} value={name} onChange={e=>setName(e.target.value)} autoComplete="off"/></label>
     <label>{t('Package price (Rs.)')} <span className="optional">{t('Needed before ordering')}</span><input type="number" min={1} max={MAX_PRICE} step={1} inputMode="numeric" value={price} onChange={e=>setPrice(e.target.value)}/></label></div>
    <div className="picker-head"><strong>{t('Tests in this package')}</strong><span className="muted">{t('{n} selected',{n:tests.length})}{sum?' · '+t('separately {amount}',{amount:money(sum)}):''}</span></div>
-   <div className="search"><Icon name="search" size={16}/><input aria-label={t('Search tests')} placeholder={t('Search tests')} value={query} onChange={e=>setQuery(e.target.value)}/></div>
+   <SearchField label={t('Search tests')} placeholder={t('Search tests')} value={query} onChange={setQuery}/>
+   {!choices.length&&(query.trim()?<NoMatch title={t('No tests found')} query={query.trim()} onClear={()=>setQuery('')}/>:<p className="hint">{t('No active tests. Add tests under Manage tests first.')}</p>)}
    <div className="choice-list">{choices.map(x=><label key={x.id} className={'choice'+(tests.includes(x.id)?' chosen':'')}><input type="checkbox" checked={tests.includes(x.id)} onChange={e=>setTests(e.target.checked?[...tests,x.id]:tests.filter(id=>id!==x.id))}/><span><strong>{x.name}</strong><small>{x.active?x.department:t('Inactive')}</small></span><b>{priced(x)?money(x.price):<span className="muted">{t('No price')}</span>}</b></label>)}</div>
    {error&&<div className="error" role="alert">{error}</div>}
    <div className="form-actions"><button type="button" className="secondary" onClick={onClose} disabled={busy}>{t('Cancel')}</button><button className="primary" disabled={busy}>{busy?t('Saving…'):editing?t('Save changes'):t('Add package')}</button></div>
@@ -153,26 +155,29 @@ function PackageForm({pack,catalog,onClose,onSaved}){
  </Dialog>;
 }
 
-export function PackagesAdmin({packages,catalog,onSaved,onReport}){
- const [editing,setEditing]=useState(null),[busyId,setBusyId]=useState(''),[error,setError]=useState('');
+// Without the tests list (testsReady false) packages can be read and searched, but not put together.
+export function PackagesAdmin({packages,catalog,testsReady=true,onSaved,onReport}){
+ const [editing,setEditing]=useState(null),[busyId,setBusyId]=useState(''),[error,setError]=useState(''),[query,setQuery]=useState('');
  const nameOf=id=>catalog.find(x=>x.id===id)?.name||id;
+ const shown=packages.filter(p=>(p.name+' '+p.testIds.map(nameOf).join(' ')).toLowerCase().includes(query.trim().toLowerCase()));
  const saved=(p,message)=>{setEditing(null);setError('');onSaved(p,message);};
  const toggle=async p=>{setBusyId(p.id);setError('');try{saved(await api('lab-packages/'+p.id,{active:!p.active},'PATCH'),p.active?t('{name} deactivated.',{name:p.name}):t('{name} reactivated.',{name:p.name}));}catch(e){setError(e.message);}finally{setBusyId('');}};
  return <>
   <section className="panel worklist" style={{marginBottom:20}}>
-   <div className="worklist-toolbar"><p className="muted">{t('Packages are ordered at their own price. Each test inside still gets its own sample, result and report line.')}</p><button className="primary" onClick={()=>setEditing('new')}><Icon name="plus" size={16}/>{t('Add package')}</button></div>
+   <div className="worklist-toolbar"><p className="muted">{t('Packages are ordered at their own price. Each test inside still gets its own sample, result and report line.')}</p><div className="worklist-search">{packages.length>0&&<SearchField label={t('Search packages')} placeholder={t('Search packages or tests')} value={query} onChange={setQuery}/>}<button className="primary" disabled={!testsReady} onClick={()=>setEditing('new')}><Icon name="plus" size={16}/>{t('Add package')}</button></div></div>
   </section>
   {packages.some(p=>p.active&&!priced(p))&&<div className="callout warn" role="status">{t('{n} packages have no price yet and cannot be ordered until you set one.',{n:packages.filter(p=>p.active&&!priced(p)).length})}</div>}
   {error&&<div className="error" role="alert">{error}</div>}
-  {!packages.length?<Empty icon="book" title={t('No packages yet')} detail={t('Group tests that are often ordered together, such as a liver or lipid profile.')} action={t('Add package')} onAction={()=>setEditing('new')}/>
-  :<div className="catalog">{packages.map(p=><article className="panel testcard" key={p.id} style={p.active?undefined:{opacity:.72}}>
+  {!packages.length?<Empty icon="book" title={t('No packages yet')} detail={t('Group tests that are often ordered together, such as a liver or lipid profile.')} action={testsReady?t('Add package'):undefined} onAction={()=>setEditing('new')}/>
+  :!shown.length?<section className="card"><NoMatch title={t('No packages found')} query={query.trim()} onClear={()=>setQuery('')}/></section>
+  :<div className="catalog">{shown.map(p=><article className="panel testcard" key={p.id} style={p.active?undefined:{opacity:.72}}>
    <div className="catalog-icon"><Icon name="boxes"/></div>
    <span className="eyebrow">{t('Package')} · {t('{n} tests',{n:p.testIds.length})}</span>
    <h2>{p.name}{!p.active&&<span className="soft-chip" style={{marginLeft:10,verticalAlign:'middle'}}>{t('Inactive')}</span>}</h2>
    <ul className="package-tests">{p.testIds.map(id=><li key={id}>{nameOf(id)}</li>)}</ul>
    <div style={{display:'flex',gap:10,marginTop:16,flexWrap:'wrap'}}>
-    {p.active&&<button type="button" className="secondary small" onClick={()=>onReport({packageId:p.id})}><Icon name="print" size={15}/>{t('Enter results')}</button>}
-    <IconButton icon="edit" label={t('Edit {name}',{name:p.name})} onClick={()=>setEditing(p)}/>
+    {p.active&&<button type="button" className="secondary small" disabled={!testsReady} onClick={()=>onReport({packageId:p.id})}><Icon name="print" size={15}/>{t('Enter results')}</button>}
+    <IconButton icon="edit" label={t('Edit {name}',{name:p.name})} disabled={!testsReady} onClick={()=>setEditing(p)}/>
     {p.active?<IconButton icon="ban" tone="danger" label={t('Deactivate {name}',{name:p.name})} disabled={busyId===p.id} onClick={()=>toggle(p)}/>:<IconButton icon="restore" tone="primary" label={t('Reactivate {name}',{name:p.name})} disabled={busyId===p.id} onClick={()=>toggle(p)}/>}
    </div>
    <div><span/>{priced(p)?<b>{money(p.price)}</b>:<QuickPrice path={'lab-packages/'+p.id} name={p.name} onSaved={saved}/>}</div>

@@ -1,6 +1,8 @@
 import React,{useEffect,useState} from 'react';
 import {api,Icon,PageHeader,money,date} from './ui.jsx';
 import {t} from './i18n.js';
+import {useLoad} from './resources.js';
+import {LoadGate,useDraft,DraftNote,DraftStatus} from './states.jsx';
 import {ChangePasswordDialog} from './UsersPage.jsx';
 import {PaymentFields,paymentPayload,paymentReady} from './SignupPage.jsx';
 
@@ -8,8 +10,7 @@ const STATUS_TEXT={trial:'Free trial',pending:'Payment under review',active:'Act
 const STATUS_CLASS={trial:'badge-warning',pending:'badge-warning',active:'badge-success',expired:'badge-neutral',suspended:'badge-neutral'};
 
 function Subscription({organization,onChanged,notify}){
- const [options,setOptions]=useState(null),[pay,setPay]=useState({planId:'',method:'',amount:'',reference:''}),[busy,setBusy]=useState(false),[error,setError]=useState('');
- useEffect(()=>{api('signup/options').then(setOptions).catch(e=>setError(e.message));},[]);
+ const load=useLoad(()=>api('signup/options'),[]),options=load.data,[pay,setPay]=useState({planId:'',method:'',amount:'',reference:''}),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const pending=organization.payments?.some(p=>p.status==='pending');
  const submit=async e=>{e.preventDefault();setBusy(true);setError('');try{await api('subscription/payment',paymentPayload(pay));setPay({planId:'',method:'',amount:'',reference:''});await onChanged();notify(t('Payment sent for review.'));}catch(err){setError(err.message);}finally{setBusy(false);}};
  return <section className="card pad settings-section" aria-labelledby="sub-head">
@@ -19,7 +20,7 @@ function Subscription({organization,onChanged,notify}){
    <tbody>{[...organization.payments].reverse().map(p=><tr key={p.id}><td className="nowrap">{date(p.submittedAt)}</td><td>{p.planName}</td><td>{t(p.method)}</td><td className="mono">{p.reference}</td><td className="num">{money(p.amount)}</td>
     <td><span className={'badge '+(p.status==='approved'?'badge-success':p.status==='rejected'?'badge-neutral':'badge-warning')}>{t(p.status==='approved'?'Approved':p.status==='rejected'?'Rejected':'Under review')}</span>{p.note&&<span className="sub">{p.note}</span>}</td></tr>)}</tbody></table></div>}
   {pending?<p className="hint">{t('Your latest payment is being reviewed by the CareAxis team.')}</p>
-  :!options?<p className="muted" role="status">{t('Loading…')}</p>
+  :!options?<LoadGate load={load} card={false} rows={2} title={t('Payment options could not be loaded')}/>
   :!options.plans.length?<p className="hint">{t('Plans are not published yet. The CareAxis team will contact you.')}</p>
   :<form className="form" onSubmit={submit}>
    <h3>{organization.status==='active'?t('Renew or change plan'):t('Send payment')}</h3>
@@ -32,16 +33,19 @@ function Subscription({organization,onChanged,notify}){
 
 /** What prints at the top and bottom of every A4 lab report: address, contact details and signature blocks. */
 function ReportSettings({notify}){
- const [s,setS]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[dirty,setDirty]=useState(false);
- useEffect(()=>{api('report-settings').then(v=>{const sig=[...(v.signatures||[])];while(sig.length<2)sig.push({title:'',lines:''});setS({...v,signatures:sig});}).catch(e=>setError(e.message));},[]);
+ const load=useLoad(()=>api('report-settings'),[]),[s,setS]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[dirty,setDirty]=useState(false);
+ const start=v=>{const sig=[...(v.signatures||[])];while(sig.length<2)sig.push({title:'',lines:''});setS({...v,signatures:sig});setDirty(false);};
+ const draft=useDraft(load.data?'settings:report':'',s,dirty,d=>{setS(d);setDirty(true);});
+ useEffect(()=>{if(load.data&&!dirty)start(load.data);},[load.data]);
  const set=(k,v)=>{setDirty(true);setS(p=>({...p,[k]:v}));};
  const setSign=(i,k,v)=>set('signatures',s.signatures.map((x,j)=>j===i?{...x,[k]:v}:x));
- const save=async e=>{e.preventDefault();setBusy(true);setError('');try{const v=await api('report-settings',{heading:s.heading||'',address:s.address,phone:s.phone,email:s.email,collectedAt:s.collectedAt,signatures:s.signatures.filter(x=>x.title.trim()||x.lines.trim())},'PUT');const sig=[...v.signatures];while(sig.length<2)sig.push({title:'',lines:''});setS({...v,signatures:sig});setDirty(false);notify(t('Report header saved.'));}catch(err){setError(err.message);}finally{setBusy(false);}};
+ const save=async e=>{e.preventDefault();setBusy(true);setError('');try{const v=await api('report-settings',{heading:s.heading||'',address:s.address,phone:s.phone,email:s.email,collectedAt:s.collectedAt,signatures:s.signatures.filter(x=>x.title.trim()||x.lines.trim())},'PUT');draft.again();start(v);notify(t('Report header saved.'));}catch(err){setError(err.message);}finally{setBusy(false);}};
  return <section className="card pad settings-section" aria-labelledby="report-head">
   <h2 id="report-head" className="card-title"><Icon name="report" size={18}/>{t('Lab report header')}</h2>
   <p className="muted">{t('Printed on every A4 lab report with your workspace name and logo.')}</p>
-  {!s?error?<div className="error" role="alert">{error}</div>:<p className="muted" role="status">{t('Loading…')}</p>
+  {!s?<LoadGate load={load} card={false} rows={3} title={t('The report header could not be loaded')}/>
   :<form className="form" onSubmit={save}>
+   <DraftNote draft={draft} onDiscard={()=>{draft.again();start(load.data);}}/>
    <label>{t('Report heading')} <span className="optional">{t('Blank uses the workspace name with LABORATORY')}</span><input maxLength={80} value={s.heading||''} onChange={e=>set('heading',e.target.value)} placeholder={t('e.g. Example Care LABORATORY')}/></label>
    <label>{t('Address')} <span className="optional">{t('Optional')}</span><input maxLength={200} value={s.address} onChange={e=>set('address',e.target.value)}/></label>
    <div className="form-row"><label>{t('Phone')} <span className="optional">{t('Optional')}</span><input maxLength={60} value={s.phone} onChange={e=>set('phone',e.target.value)}/></label><label>{t('Email')} <span className="optional">{t('Optional')}</span><input type="email" maxLength={120} value={s.email} onChange={e=>set('email',e.target.value)}/></label></div>
@@ -51,7 +55,7 @@ function ReportSettings({notify}){
     <label>{t('Qualifications')} <span className="optional">{t('One per line')}</span><textarea rows={2} maxLength={200} value={x.lines} onChange={e=>setSign(i,'lines',e.target.value)}/></label>
    </div>)}
    {error&&<div className="error" role="alert">{error}</div>}
-   <div className="form-actions"><button className="primary" disabled={busy||!dirty}>{busy?t('Saving…'):t('Save changes')}</button></div>
+   <div className="form-actions"><DraftStatus draft={draft}/><button className="primary" disabled={busy||!dirty}>{busy?t('Saving…'):t('Save changes')}</button></div>
   </form>}
  </section>;
 }

@@ -227,3 +227,13 @@ The workspace and report header now use ORGANIZATION_NAME from deployment config
 ## Dental tabs (8 December 2026)
 
 - The Dental page shows Treatments and Packages as two tabs with counts; the header Add button follows the open tab, and search filters within it.
+
+## Seven audit fixes (23 December 2026)
+
+- Shared lists load, fail and retry separately (`resources.js`); no page says "empty" before a confirmed answer.
+- Unfinished forms are kept encrypted in the tab for the same user and clinic (`drafts.js`), with a warning before the session ends.
+- Create requests carry a key; after a lost answer the app asks `POST /api/requests/:key/resolve` before sending again (`api.js`, `idempotency.ts`). Records are in memory and end with a restart.
+- Loading, error, offline, slow, no-match and draft states share `states.jsx`. Tabs work with the keyboard, also in Urdu. No page overflows from 320 px up.
+- Pages are loaded on demand. Browser tests are in `e2e/` (Playwright is not a project dependency).
+- Every screen's states (empty, loading, slow, offline, error, no match, denied, session ended, invalid, success) are tested in `e2e/states.mjs`.
+- Results, open items and what was not verified: [audit report](docs/audit-2026-12-23/REPORT.md).

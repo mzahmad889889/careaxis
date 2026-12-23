@@ -100,7 +100,8 @@ export function parseReportSettings(b:any):ReportSettings{
  const unknown=Object.keys(b).filter(k=>!SETTING_KEYS.includes(k));
  if(unknown.length)fail(`Unknown fields: ${unknown.join(', ')}.`);
  if(!Array.isArray(b.signatures)||b.signatures.length>3)fail('Add up to 3 signature blocks.');
- return {heading:str(b.heading??'','Report heading',0,80),address:str(b.address??'','Address',0,200),phone:str(b.phone??'','Phone',0,60),email:str(b.email??'','Email',0,120),collectedAt:str(b.collectedAt??'','Sample collected at',0,100),
+ const email=str(b.email??'','Email',0,120);if(email&&!/^[^\s@]+@[^\s@]+$/.test(email))fail('Enter a valid email address, or leave it empty.');
+ return {heading:str(b.heading??'','Report heading',0,80),address:str(b.address??'','Address',0,200),phone:str(b.phone??'','Phone',0,60),email,collectedAt:str(b.collectedAt??'','Sample collected at',0,100),
   signatures:b.signatures.map((s:any)=>({title:str(s?.title??'','Signature name',0,80),lines:str(s?.lines??'','Signature details',0,200)}))};
 }
 

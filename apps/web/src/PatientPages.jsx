@@ -2,6 +2,7 @@ import React,{useMemo,useState} from 'react';
 import {api,Icon,PageHeader,ageText,todayISO,money} from './ui.jsx';
 import VisitSlipDialog from './VisitSlip.jsx';
 import {t} from './i18n.js';
+import {useDraft,DraftNote,DraftStatus} from './states.jsx';
 
 // --- Age helpers (mirror the server's calculation) ----------------------------------------------
 export function ageFromDob(dob,today=todayISO()){
@@ -25,6 +26,11 @@ export function RegisterPatientPage({patients,doctors,patient,organization,notif
  const fromPatient=p=>({...blank,...Object.fromEntries(Object.keys(blank).map(k=>[k,p[k]===null||p[k]===undefined?'':String(p[k])])),ageYears:p.dob?'':String(p.ageYears??p.age??''),ageMonths:p.dob||!p.ageMonths?'':String(p.ageMonths),ageDays:p.dob||!p.ageDays?'':String(p.ageDays)});
  const [f,setF]=useState(()=>editing?fromPatient(patient):blank),[busy,setBusy]=useState(false),[error,setError]=useState(''),[saved,setSaved]=useState(null),[sameAsPhone,setSameAsPhone]=useState(()=>editing&&!!patient.whatsapp&&patient.whatsapp===patient.phone),[slip,setSlip]=useState(false);
  const set=(k,v)=>setF(prev=>({...prev,[k]:v}));
+ const [start]=useState(()=>JSON.stringify([editing?fromPatient(patient):blank,sameAsPhone]));
+ // A draft of an edit belongs to that version of the record: it is not offered once someone else changed it.
+ const draft=useDraft(editing?`patient:edit:${patient.id}:${patient.updatedAt||''}`:'patient:new',{f,sameAsPhone},!saved&&JSON.stringify([f,sameAsPhone])!==start,d=>{setF({...blank,...d.f});setSameAsPhone(!!d.sameAsPhone);});
+ const reset=()=>{draft.again();setF(editing?fromPatient(patient):blank);setSameAsPhone(JSON.parse(start)[1]);setError('');};
+ const cancel=()=>{draft.done();onViewAll();};
  const derived=f.dob?ageFromDob(f.dob):null;
  const years=Number(f.ageYears||0),months=Number(f.ageMonths||0),days=Number(f.ageDays||0);
  const similar=useMemo(()=>{const n=norm(f.name);return n.length<3?[]:patients.filter(p=>p.id!==patient?.id&&(norm(p.name).includes(n)||n.includes(norm(p.name)))).slice(0,5);},[f.name,patients,patient]);
@@ -34,8 +40,8 @@ export function RegisterPatientPage({patients,doctors,patient,organization,notif
   const body={name:f.name,sex:f.sex,phone:f.phone,whatsapp:sameAsPhone?f.phone:f.whatsapp,email:f.email,cnic:f.cnic,passport:f.passport,guardianName:f.guardianName,address:f.address,doctorId:f.doctorId||null,
    ...(f.dob?{dob:f.dob}:{ageYears:years,ageMonths:months,ageDays:days})};
   try{
-   if(editing){onUpdated(await api('patients/'+patient.id,body,'PUT'));return;}
-   const {visit,...p}=await api('patients',body);setSaved({...p,visit});setF(blank);setSameAsPhone(false);onRegistered(p);window.scrollTo({top:0});
+   if(editing){const u=await api('patients/'+patient.id,body,'PUT');draft.done();onUpdated(u);return;}
+   const {visit,...p}=await api('patients',body);draft.again();setSaved({...p,visit});setF(blank);setSameAsPhone(false);onRegistered(p);window.scrollTo({top:0});
   }
   catch(err){setError(err.message);}finally{setBusy(false);}
  };
@@ -57,7 +63,8 @@ export function RegisterPatientPage({patients,doctors,patient,organization,notif
   {slip&&<VisitSlipDialog patient={saved} doctors={doctors} visit={saved.visit} organization={organization} notify={notify} onClose={()=>setSlip(false)}/>}
  </>;
  return <>
-  <PageHeader title={editing?t('Edit patient'):t('Register patient')} description={editing?t('{mrn} · registered {date}',{mrn:patient.mrn,date:new Date(patient.createdAt).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}):t('Fields marked * are required.')}><button type="button" className="secondary" onClick={onViewAll}>{t('Cancel')}</button></PageHeader>
+  <PageHeader title={editing?t('Edit patient'):t('Register patient')} description={editing?t('{mrn} · registered {date}',{mrn:patient.mrn,date:new Date(patient.createdAt).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}):t('Fields marked * are required.')}><button type="button" className="secondary" onClick={cancel}>{t('Cancel')}</button></PageHeader>
+  <DraftNote draft={draft} onDiscard={reset}/>
   <form className="register-layout" onSubmit={submit} noValidate={false}>
    <div className="register-main">
     <Section icon="user" title={t('Personal information')}>
@@ -84,7 +91,7 @@ export function RegisterPatientPage({patients,doctors,patient,organization,notif
     <Section icon="report" title={t('Contact details')} note={t('Optional')}>
      <div className="form-row">
       <label>{t('Phone')}<input type="tel" inputMode="tel" maxLength={15} pattern="\+?[0-9]{10,15}" value={f.phone} onChange={e=>set('phone',e.target.value)} placeholder="03001234567"/></label>
-      <label>{t('WhatsApp number')}<input type="tel" inputMode="tel" maxLength={15} pattern="\+?[0-9]{10,15}" disabled={sameAsPhone} value={sameAsPhone?f.phone:f.whatsapp} onChange={e=>set('whatsapp',e.target.value)} placeholder="03001234567"/><span className="check-label inline"><input type="checkbox" checked={sameAsPhone} onChange={e=>setSameAsPhone(e.target.checked)}/>{t('Same as phone')}</span></label>
+      <label>{t('WhatsApp number')}<input type="tel" inputMode="tel" maxLength={15} pattern="\+?[0-9]{10,15}" disabled={sameAsPhone} value={sameAsPhone?f.phone:f.whatsapp} onChange={e=>set('whatsapp',e.target.value)} placeholder="03001234567"/><span className="check-label inline"><input type="checkbox" aria-label={t('Same as phone')} checked={sameAsPhone} onChange={e=>setSameAsPhone(e.target.checked)}/>{t('Same as phone')}</span></label>
      </div>
      <div className="form-row">
       <label>{t('Email')}<input type="email" maxLength={120} value={f.email} onChange={e=>set('email',e.target.value)} placeholder={t('name@example.com')}/></label>
@@ -98,7 +105,7 @@ export function RegisterPatientPage({patients,doctors,patient,organization,notif
      </div>
     </Section>
     {error&&<div className="error" role="alert">{error}</div>}
-    <div className="form-actions sticky-actions"><button type="button" className="secondary" onClick={()=>{setF(editing?fromPatient(patient):blank);setError('');}} disabled={busy}>{editing?t('Undo changes'):t('Clear form')}</button><button className="primary" disabled={busy}>{busy?t('Saving…'):editing?t('Save changes'):t('Register patient')}</button></div>
+    <div className="form-actions sticky-actions"><DraftStatus draft={draft}/><button type="button" className="secondary" onClick={reset} disabled={busy}>{editing?t('Undo changes'):t('Clear form')}</button><button className="primary" disabled={busy}>{busy?t('Saving…'):editing?t('Save changes'):t('Register patient')}</button></div>
    </div>
    <aside className="register-side">
     <section className="card pad"><h2 className="card-title">{t('Registration tips')}</h2>

@@ -1,6 +1,8 @@
 import React,{useEffect,useState} from 'react';
 import {api,Icon,IconButton,Dialog,Empty,PageHeader,money,date} from './ui.jsx';
 import {t,plural} from './i18n.js';
+import {useLoad} from './resources.js';
+import {LoadGate,SearchField,NoMatch} from './states.jsx';
 
 const STATUS_TEXT={trial:'Free trial',pending:'Payment under review',active:'Active',expired:'Trial ended',suspended:'Suspended'};
 const STATUS_CLASS={trial:'badge-warning',pending:'badge-warning',active:'badge-success',expired:'badge-neutral',suspended:'badge-neutral'};
@@ -44,9 +46,8 @@ function StatusDialog({org,onClose,onSaved}){
 
 /** Every user of every clinic: disable or enable, and reset passwords. */
 export function AllUsersPage({notify}){
- const [users,setUsers]=useState(null),[error,setError]=useState(''),[query,setQuery]=useState(''),[resetting,setResetting]=useState(null),[busy,setBusy]=useState('');
- const load=()=>api('superadmin/users').then(setUsers).catch(e=>setError(e.message));
- useEffect(()=>{load();},[]);
+ const [error,setError]=useState(''),[query,setQuery]=useState(''),[resetting,setResetting]=useState(null),[busy,setBusy]=useState('');
+ const list=useLoad(()=>api('superadmin/users'),[]),users=list.data,load=list.retry;
  const q=query.trim().toLowerCase();
  const shown=(users||[]).filter(u=>[u.name,u.email,u.clinic,u.roleLabel].join(' ').toLowerCase().includes(q));
  const toggle=async u=>{setBusy(u.id);setError('');try{await api(`superadmin/users/${u.tenant}/${u.id}`,{active:!u.active},'PATCH');load();notify(u.active?t('{name} can no longer sign in.',{name:u.name}):t('{name} can sign in again.',{name:u.name}));}catch(e){setError(e.message);}finally{setBusy('');}};
@@ -54,14 +55,14 @@ export function AllUsersPage({notify}){
   <PageHeader title={t('All users')} description={t('Everyone registered in CareAxis, in every clinic.')}/>
   {error&&<div className="error" role="alert">{error}</div>}
   <section className="card">
-   <div className="toolbar"><div className="search"><Icon name="search" size={16}/><input aria-label={t('Search users')} placeholder={t('Name, email, clinic or role')} value={query} onChange={e=>setQuery(e.target.value)}/></div><span className="toolbar-note">{users?plural(users.length,'{n} user','{n} users'):''}</span></div>
-   {!users?<p className="muted pad" role="status">{t('Loading…')}</p>:!shown.length?<Empty icon="users" title={t('No users found')} detail={t('Clinic staff appear here once they are added.')}/>
+   <div className="toolbar"><SearchField label={t('Search users')} placeholder={t('Name, email, clinic or role')} value={query} onChange={setQuery}/><span className="toolbar-note">{users?plural(users.length,'{n} user','{n} users'):''}</span></div>
+   <LoadGate load={list} card={false} title={t('Users could not be loaded')}>{()=>users.length&&!shown.length?<NoMatch title={t('No users found')} query={query.trim()} onClear={()=>setQuery('')}/>:!shown.length?<Empty icon="users" title={t('No users found')} detail={t('Clinic staff appear here once they are added.')}/>
    :<div className="tablewrap"><table className="table"><thead><tr><th>{t('Name')}</th><th>{t('Email')}</th><th>{t('Clinic')}</th><th>{t('Role')}</th><th>{t('Status')}</th><th>{t('Last sign-in')}</th><th><span className="sr-only">{t('Actions')}</span></th></tr></thead>
     <tbody>{shown.map(u=><tr key={u.tenant+u.id} className={u.active?'':'inactive'}>
      <td><strong>{u.name}</strong>{u.accountOwner&&<span className="sub">{t('Account owner')}</span>}</td><td>{u.email}</td><td>{u.clinic}</td><td>{t(u.roleLabel)}</td>
      <td><span className={'badge '+(u.active?'badge-success':'badge-neutral')}>{u.active?t('Active'):t('Disabled')}</span></td><td className="nowrap">{u.lastLoginAt?date(u.lastLoginAt):<span className="muted">—</span>}</td>
      <td className="row-actions"><IconButton icon="key" label={t('Reset password of {name}',{name:u.name})} onClick={()=>setResetting(u)}/>{u.active?<IconButton icon="ban" tone="danger" label={t('Disable {name}',{name:u.name})} disabled={busy===u.id} onClick={()=>toggle(u)}/>:<IconButton icon="restore" tone="primary" label={t('Enable {name}',{name:u.name})} disabled={busy===u.id} onClick={()=>toggle(u)}/>}</td>
-    </tr>)}</tbody></table></div>}
+    </tr>)}</tbody></table></div>}</LoadGate>
   </section>
   {resetting&&<ResetDialog user={resetting} onClose={()=>setResetting(null)} onSaved={()=>{const n=resetting.name;setResetting(null);notify(t('Password reset for {name}. They have been signed out.',{name:n}));}}/>}
  </>;
@@ -80,20 +81,19 @@ function ResetDialog({user,onClose,onSaved}){
 }
 
 export function SubscriptionsPage({notify}){
- const [orgs,setOrgs]=useState(null),[error,setError]=useState(''),[deciding,setDeciding]=useState(null),[filter,setFilter]=useState('all');
- const load=()=>api('superadmin/clinics').then(setOrgs).catch(e=>setError(e.message));
+ const [query,setQuery]=useState(''),[error,setError]=useState(''),[deciding,setDeciding]=useState(null),[filter,setFilter]=useState('all');
+ const list=useLoad(()=>api('superadmin/clinics'),[]),orgs=list.data,load=list.retry;
  const [changing,setChanging]=useState(null);
- useEffect(()=>{load();},[]);
  // "Payment under review" also lists suspended clinics that have sent a payment.
  const inFilter=(o,s)=>s==='all'||o.status===s||(s==='pending'&&(o.payments||[]).some(p=>p.status==='pending'));
- const shown=(orgs||[]).filter(o=>inFilter(o,filter));
+ const q=query.trim().toLowerCase(),shown=(orgs||[]).filter(o=>inFilter(o,filter)&&[o.name,o.email,o.phone,o.city,...(o.payments||[]).map(p=>p.reference)].join(' ').toLowerCase().includes(q));
  const count=s=>(orgs||[]).filter(o=>inFilter(o,s)).length;
  return <>
   <PageHeader title={t('Clinics and subscriptions')} description={t('Every clinic workspace, its users, trial, payments and access.')}/>
   {error&&<div className="error" role="alert">{error}</div>}
   <section className="card">
-   <div className="toolbar"><div className="segmented" role="group" aria-label={t('Filter by status')}>{[['all','All'],['pending','Payment under review'],['trial','Free trial'],['active','Active'],['expired','Trial ended'],['suspended','Suspended']].map(([k,l])=><button key={k} aria-pressed={filter===k} className={filter===k?'active':''} onClick={()=>setFilter(k)}>{t(l)}<span className="count">{count(k)}</span></button>)}</div></div>
-   {!orgs?<p className="muted pad" role="status">{t('Loading…')}</p>:!shown.length?<Empty icon="users" title={t('No clinics here')} detail={t('Clinics that sign up appear here.')}/>
+   <div className="toolbar"><SearchField label={t('Search clinics')} placeholder={t('Clinic, email, phone, city or payment reference')} value={query} onChange={setQuery}/><div className="segmented scroll" role="group" aria-label={t('Filter by status')}>{[['all','All'],['pending','Payment under review'],['trial','Free trial'],['active','Active'],['expired','Trial ended'],['suspended','Suspended']].map(([k,l])=><button key={k} aria-pressed={filter===k} className={filter===k?'active':''} onClick={()=>setFilter(k)}>{t(l)}{orgs&&<span className="count">{count(k)}</span>}</button>)}</div></div>
+   <LoadGate load={list} card={false} title={t('Clinics could not be loaded')}>{()=>orgs.length&&!shown.length?<NoMatch title={t('No clinics found')} query={query.trim()} filtered={filter!=='all'} onClear={()=>{setQuery('');setFilter('all');}}/>:!shown.length?<Empty icon="users" title={t('No clinics here')} detail={t('Clinics that sign up appear here.')}/>
    :<div className="history-list pad">{shown.map(o=><article key={o.id} className="card pad org-card">
     <header><div><strong>{o.name}</strong><span className="sub">{o.main?t('Main workspace (server owner)'):[o.email,o.phone,o.city].filter(Boolean).join(' · ')}</span></div><span className="org-badges">{!o.main&&<span className={'badge '+STATUS_CLASS[o.status]}>{t(STATUS_TEXT[o.status])}</span>}</span></header>
     <p className="muted">{plural(o.users,'{n} user','{n} users')}{!o.main&&<> · {t('Joined {date}',{date:date(o.createdAt)})} · {o.status==='suspended'?t('Subscription suspended'):o.status==='active'?t('Paid until {date}.',{date:date(o.paidUntil)}):t('Trial ends {date}',{date:date(o.trialEndsAt)})}</>}</p>
@@ -103,7 +103,7 @@ export function SubscriptionsPage({notify}){
      <tbody>{[...o.payments].reverse().map(p=><tr key={p.id}><td className="nowrap">{date(p.submittedAt)}</td><td>{p.planName}</td><td>{t(p.method)}</td><td className="mono">{p.reference}</td><td className="num">{money(p.amount)}</td>
       <td><span className={'badge '+(p.status==='approved'?'badge-success':p.status==='rejected'?'badge-neutral':'badge-warning')}>{t(p.status==='approved'?'Approved':p.status==='rejected'?'Rejected':'Under review')}</span>{p.note&&<span className="sub">{p.note}</span>}</td>
       <td className="row-actions">{p.status==='pending'&&<><button className="ghost strong" onClick={()=>setDeciding({org:o,payment:p,decision:'approve'})}>{t('Approve')}</button><button className="ghost danger-text" onClick={()=>setDeciding({org:o,payment:p,decision:'reject'})}>{t('Reject')}</button></>}</td></tr>)}</tbody></table></div>}
-   </article>)}</div>}
+   </article>)}</div>}</LoadGate>
   </section>
   {changing&&<StatusDialog org={changing} onClose={()=>setChanging(null)} onSaved={s=>{const n=changing.name;setChanging(null);load();notify(t(s==='suspended'?'{name} is suspended.':s==='trial'?'{name} is on a free trial.':'{name} is active.',{name:n}));}}/>}
   {deciding&&<DecideDialog {...deciding} onClose={()=>setDeciding(null)} onSaved={()=>{const approved=deciding.decision==='approve';setDeciding(null);load();notify(approved?t('Payment approved.'):t('Payment rejected.'));}}/>}
@@ -112,13 +112,12 @@ export function SubscriptionsPage({notify}){
 
 /** The owner publishes their own pharmacy list as the starter list for new clinics (quantities are not copied). */
 function StarterMedicines({notify}){
- const [info,setInfo]=useState(null),[busy,setBusy]=useState(''),[error,setError]=useState('');
- useEffect(()=>{api('superadmin/starter').then(setInfo).catch(e=>setError(e.message));},[]);
+ const load=useLoad(()=>api('superadmin/starter'),[]),info=load.data,setInfo=load.setData,[busy,setBusy]=useState(''),[error,setError]=useState('');
  const run=async(kind)=>{setBusy(kind);setError('');try{const r=kind==='copy'?await api('superadmin/starter/from-main-stock',{}):await api('superadmin/starter',undefined,'DELETE');setInfo(r);notify(kind==='copy'?t('Starter list updated: {n} medicines.',{n:r.count}):t('Starter list set back to the built-in list.'));}catch(e){setError(e.message);}finally{setBusy('');}};
  return <section className="card pad settings-section" aria-labelledby="starter-h">
   <h2 id="starter-h" className="card-title"><Icon name="pill" size={18}/>{t('Starter medicine list')}</h2>
   <p className="muted">{t('Loaded automatically, with price and discount and stock 0, into every new clinic and into any clinic whose pharmacy is empty. Clinics that already have medicines can add the missing ones from their Pharmacy page.')}</p>
-  {!info?error?null:<p className="muted" role="status">{t('Loading…')}</p>:<p><strong>{t('{n} medicines in the starter list',{n:info.count})}</strong> · <span className="muted">{info.source==='built-in'?t('Built-in list'):t('Copied from the main workspace, {date}',{date:date(info.updatedAt)})}</span></p>}
+  {!info?<LoadGate load={load} card={false} rows={1} title={t('The starter list could not be loaded')}/>:<p><strong>{t('{n} medicines in the starter list',{n:info.count})}</strong> · <span className="muted">{info.source==='built-in'?t('Built-in list'):t('Copied from the main workspace, {date}',{date:date(info.updatedAt)})}</span></p>}
   {error&&<div className="error" role="alert">{error}</div>}
   <div className="form-actions start"><button className="secondary" disabled={!!busy} onClick={()=>run('copy')}>{busy==='copy'?t('Saving…'):t('Replace with main workspace stock')}</button>{info?.source==='custom'&&<button className="secondary" disabled={!!busy} onClick={()=>run('clear')}>{busy==='clear'?t('Saving…'):t('Use the built-in list')}</button>}</div>
   <p className="hint">{t('Replacing uses the active medicines in the main workspace pharmacy right now. Quantities are never shared.')}</p>
@@ -126,12 +125,12 @@ function StarterMedicines({notify}){
 }
 
 export function PlatformSettingsPage({notify}){
- const [s,setS]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[dirty,setDirty]=useState(false);
- useEffect(()=>{api('superadmin/settings').then(v=>setS({...v,plans:v.plans.map(p=>({...p,price:String(p.price)}))})).catch(e=>setError(e.message));},[]);
+ const load=useLoad(()=>api('superadmin/settings'),[]),[s,setS]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[dirty,setDirty]=useState(false);
+ useEffect(()=>{const v=load.data;if(v&&!dirty)setS({...v,plans:v.plans.map(p=>({...p,price:String(p.price)}))});},[load.data]);
  const set=(k,v)=>{setDirty(true);setS(p=>({...p,[k]:v}));};
  const setPlan=(i,k,v)=>set('plans',s.plans.map((p,j)=>j===i?{...p,[k]:v}:p));
  const save=async e=>{e.preventDefault();setBusy(true);setError('');try{const v=await api('superadmin/settings',{trialDays:Number(s.trialDays),signupOpen:s.signupOpen,paymentInstructions:s.paymentInstructions,plans:s.plans.map(p=>({...(p.id?{id:p.id}:{}),name:p.name,price:Number(p.price),description:p.description}))},'PUT');setS({...v,plans:v.plans.map(p=>({...p,price:String(p.price)}))});setDirty(false);notify(t('Platform settings saved.'));}catch(err){setError(err.message);}finally{setBusy(false);}};
- if(!s)return error?<div className="error" role="alert">{error}</div>:<p className="muted" role="status">{t('Loading…')}</p>;
+ if(!s)return <LoadGate load={load} title={t('Platform settings could not be loaded')}/>;
  return <>
   <PageHeader title={t('Plans and sign-up')} description={t('What new clinics see when they create an account.')}/>
   <form className="card pad form settings-section" onSubmit={save}>

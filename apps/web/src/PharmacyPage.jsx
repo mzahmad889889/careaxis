@@ -1,6 +1,8 @@
 import React,{useEffect,useMemo,useState} from 'react';
-import {IconButton,api,Icon,Dialog,Empty,PageHeader,Tabs,money,date,useCan} from './ui.jsx';
+import {IconButton,api,Icon,Dialog,Empty,PageHeader,Tabs,TabPanel,money,date,useCan} from './ui.jsx';
 import {t,plural} from './i18n.js';
+import {useLoad} from './resources.js';
+import {LoadGate,SearchField,NoMatch,useDraft,useFormDraft,useResume,DraftNote,DraftStatus} from './states.jsx';
 import {printReceipt,printCheckout} from './receipt.js';
 import {isDentist} from './doctorCategories.jsx';
 import {teethFrom} from './DentalChart.jsx';
@@ -50,8 +52,10 @@ const rowProblem=m=>!m.name||m.name.trim().length<2?'name':!m.form||m.form.trim(
 /** Import with an editable preview: every row can be corrected or removed before anything is saved. */
 function ImportDialog({onClose,onDone}){
  const [items,setItems]=useState(null),[problems,setProblems]=useState([]),[busy,setBusy]=useState(false),[progress,setProgress]=useState(0),[result,setResult]=useState(null),[onlyCheck,setOnlyCheck]=useState(false),[existing,setExisting]=useState('add'),[dirty,setDirty]=useState(false);
+ // Totals of batches already saved, and whether the last batch's answer was lost: then its rows must be sent again unchanged.
+ const [done,setDone]=useState(null),[waiting,setWaiting]=useState(false);
  const read=async file=>{
-  setResult(null);setProblems([]);setItems(null);
+  setResult(null);setProblems([]);setItems(null);setDone(null);
   if(!file)return;
   if(file.size>2_000_000){setProblems([t('The file is larger than 2 MB. Split it into smaller files.')]);return;}
   const {items:mapped,problems:p}=mapCsv(parseCsv(await file.text()));
@@ -62,29 +66,31 @@ function ImportDialog({onClose,onDone}){
  const toCheck=(items||[]).filter(m=>m.check||rowProblem(m));
  const shown=(items||[]).filter(m=>!onlyCheck||m.check||rowProblem(m));
  const run=async()=>{
-  setBusy(true);const totals={created:0,updated:0,skipped:[],errors:[]};
+  setBusy(true);setProblems([]);let totals=done||{created:0,updated:0,skipped:[],errors:[]},left=items;
   try{
-   for(let start=0;start<items.length;start+=100){
-    const batch=items.slice(start,start+100);
+   while(left.length){
+    const batch=left.slice(0,100);
     const r=await api('medicines/import',{rows:batch.map(toRow),existing});
-    totals.created+=r.created.length;totals.updated+=r.updated?.length||0;
-    totals.skipped.push(...r.skipped.map(s=>({...s,row:batch[s.row-1].key})));
-    totals.errors.push(...r.errors.map(e=>({...e,row:batch[e.row-1].key,name:batch[e.row-1].name})));
-    setProgress(Math.min(items.length,start+100));
+    totals={created:totals.created+r.created.length,updated:totals.updated+(r.updated?.length||0),
+     skipped:[...totals.skipped,...r.skipped.map(s=>({...s,row:batch[s.row-1].key}))],
+     errors:[...totals.errors,...r.errors.map(e=>({...e,row:batch[e.row-1].key,name:batch[e.row-1].name}))]};
+    // Saved rows leave the list at once, so trying again after an interruption never adds them twice.
+    left=left.slice(100);setItems(left);setDone(totals);setWaiting(false);setProgress(p=>p+batch.length);
    }
    setResult(totals);onDone(totals.created+totals.updated);
-  }catch(e){setProblems([e.message]);}
+  }catch(e){setProblems([e.message]);setWaiting(!!e.unconfirmed);if(totals.created+totals.updated)onDone(0);}
   finally{setBusy(false);}
  };
  return <Dialog title={t('Import medicines')} description={t('Upload your medicine list as a CSV file. In Excel use File → Save As → CSV.')} onClose={onClose} busy={busy} dirty={dirty&&!result} wide>
   <div className="form">
    {!items&&<div className="callout"><strong>{t('Columns:')}</strong> {t('name, strength, form, price, discount %, stock, reorder level, expiry (YYYY-MM). Name, form, price and stock are required. An optional “check” column marks rows to review.')}</div>}
-   {!result&&<label>{t('CSV file')}<input type="file" accept=".csv,text/csv" onChange={e=>read(e.target.files?.[0])} disabled={busy}/></label>}
+   {!result&&<label>{t('CSV file')}<input type="file" accept=".csv,text/csv" onChange={e=>read(e.target.files?.[0])} disabled={busy||waiting}/></label>}
    {problems.map((p,i)=><div key={i} className="error" role="alert">{p}</div>)}
-   {items&&!problems.length&&!result&&<>
+   {done&&!result&&!busy&&<div className="callout warn" role="status">{t('{n} medicines from this file are already saved. Only the rows below are still to be imported.',{n:done.created+done.updated})}</div>}
+   {items&&(done||waiting||!problems.length)&&!result&&<fieldset className="plain-fieldset" disabled={busy||waiting}>
     <div className="import-bar">
      <p className="muted">{plural(items.length,'{n} row found.','{n} rows found.')} {toCheck.length>0&&<strong className="warn-text">{plural(toCheck.length,'{n} row to check.','{n} rows to check.')}</strong>} {t('Correct any cell before importing.')}</p>
-     <div className="segmented" role="group" aria-label={t('Rows shown')}><button type="button" aria-pressed={!onlyCheck} className={!onlyCheck?'active':''} onClick={()=>setOnlyCheck(false)}>{t('All rows')}</button><button type="button" aria-pressed={onlyCheck} className={onlyCheck?'active':''} onClick={()=>setOnlyCheck(true)}>{t('Rows to check')}<span className="count">{toCheck.length}</span></button></div>
+     <div className="segmented scroll" role="group" aria-label={t('Rows shown')}><button type="button" aria-pressed={!onlyCheck} className={!onlyCheck?'active':''} onClick={()=>setOnlyCheck(false)}>{t('All rows')}</button><button type="button" aria-pressed={onlyCheck} className={onlyCheck?'active':''} onClick={()=>setOnlyCheck(true)}>{t('Rows to check')}<span className="count">{toCheck.length}</span></button></div>
     </div>
     <div className="tablewrap import-preview"><table className="table compact"><thead><tr><th>#</th><th>{t('Name')}</th><th>{t('Strength')}</th><th>{t('Form')}</th><th className="num">{t('Price')}</th><th className="num">{t('Disc %')}</th><th className="num">{t('Qty')}</th><th>{t('Check')}</th><th><span className="sr-only">{t('Remove')}</span></th></tr></thead>
      <tbody>{shown.map(m=>{const bad=rowProblem(m);return <tr key={m.key} className={m.check||bad?'row-check':''}>
@@ -103,55 +109,59 @@ function ImportDialog({onClose,onDone}){
      <label className={'role-option'+(existing==='add'?' chosen':'')}><input type="radio" name="existing" checked={existing==='add'} onChange={()=>setExisting('add')}/><span><strong>{t('Add the quantity and update price and discount')}</strong><small>{t('Recorded as new stock received.')}</small></span></label>
      <label className={'role-option'+(existing==='skip'?' chosen':'')}><input type="radio" name="existing" checked={existing==='skip'} onChange={()=>setExisting('skip')}/><span><strong>{t('Skip them')}</strong><small>{t('Only new medicines are added.')}</small></span></label>
     </fieldset>
-   </>}
-   {busy&&<p role="status" className="muted">{t('Importing… {n} of {total}',{n:progress,total:items.length})}</p>}
+   </fieldset>}
+   {busy&&<p role="status" className="muted">{t('Importing… {n} of {total}',{n:progress,total:progress+items.length})}</p>}
    {result&&<div className="result-box" role="status">
     <p>{t('{created} added · {updated} updated · {skipped} skipped · {errors} with errors',{created:result.created,updated:result.updated,skipped:result.skipped.length,errors:result.errors.length})}</p>
     {result.errors.length>0&&<ul className="error-list">{result.errors.slice(0,20).map(e=><li key={e.row}>{t('File row {n}',{n:e.row})} ({e.name}): {e.error}</li>)}{result.errors.length>20&&<li>{t('…and {n} more.',{n:result.errors.length-20})}</li>}</ul>}
    </div>}
-   <div className="form-actions"><button type="button" className="secondary" onClick={onClose} disabled={busy}>{result?t('Close'):t('Cancel')}</button>{!result&&<button type="button" className="primary" disabled={busy||!items?.length||problems.length>0||toCheck.some(m=>rowProblem(m))} onClick={run}><Icon name="upload" size={16}/>{items?.length?plural(items.length,'Import {n} medicine','Import {n} medicines'):t('Import medicines')}</button>}</div>
+   <div className="form-actions"><button type="button" className="secondary" onClick={onClose} disabled={busy}>{result?t('Close'):t('Cancel')}</button>{!result&&<button type="button" className="primary" disabled={busy||!items?.length||(problems.length>0&&!done&&!waiting)||toCheck.some(m=>rowProblem(m))} onClick={run}><Icon name="upload" size={16}/>{items?.length?plural(items.length,'Import {n} medicine','Import {n} medicines'):t('Import medicines')}</button>}</div>
   </div>
  </Dialog>;
 }
 
 // --- Stock ------------------------------------------------------------------------------------
 function MedicineForm({medicine,markup,onClose,onSaved}){
+ const editing=!!medicine,[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const form=useFormDraft(editing?`medicine:edit:${medicine.id}:${medicine.rev||0}`:'medicine:new'),{draft}=form,src=form.saved||medicine;
  const [retail,setRetail]=useState(medicine?.price??'');
- const editing=!!medicine,[busy,setBusy]=useState(false),[dirty,setDirty]=useState(false),[error,setError]=useState('');
+ useEffect(()=>{if(form.key)setRetail(src?.price??'');},[form.key]);
+ const close=()=>{draft.done();onClose();};
  const submit=async e=>{
   e.preventDefault();
   const f=Object.fromEntries(new FormData(e.currentTarget));
   const body={name:f.name,strength:f.strength,form:f.form,price:Number(f.price),sellPrice:f.sellPrice===''?null:Number(f.sellPrice),barcode:f.barcode.trim(),discount:f.discount===''?0:Number(f.discount),reorderLevel:f.reorderLevel===''?0:Number(f.reorderLevel),expiry:f.expiry};
   if(!editing)body.stock=Number(f.stock);
   setBusy(true);setError('');
-  try{onSaved(editing?await api('medicines/'+medicine.id,body,'PATCH'):await api('medicines',body),editing?t('Medicine updated.'):t('Medicine added to stock.'));}
+  try{const m=editing?await api('medicines/'+medicine.id,body,'PATCH'):await api('medicines',body);draft.done();onSaved(m,editing?t('Medicine updated.'):t('Medicine added to stock.'));}
   catch(err){setError(err.message);}finally{setBusy(false);}
  };
- return <Dialog title={editing?t('Edit medicine'):t('Add medicine')} onClose={onClose} dirty={dirty} busy={busy}>
-  <form className="form" onChange={()=>setDirty(true)} onSubmit={submit}>
-   <label>{t('Medicine name')}<input name="name" defaultValue={medicine?.name} required minLength={2} maxLength={120} autoFocus autoComplete="off"/></label>
+ return <Dialog title={editing?t('Edit medicine'):t('Add medicine')} onClose={close} dirty={form.dirty} busy={busy}>
+  <form key={form.key} className="form" onChange={form.capture} onSubmit={submit}>
+   <DraftNote draft={draft} onDiscard={form.discard}/>
+   <label>{t('Medicine name')}<input name="name" defaultValue={src?.name} required minLength={2} maxLength={120} autoFocus autoComplete="off"/></label>
    <div className="form-row">
-    <label>{t('Strength')} <span className="optional">{t('Optional')}</span><input name="strength" defaultValue={medicine?.strength} maxLength={40} placeholder={t('e.g. 500 mg')}/></label>
-    <label>{t('Form')}<input name="form" list="medicine-forms" defaultValue={medicine?.form} required minLength={2} maxLength={30}/></label>
+    <label>{t('Strength')} <span className="optional">{t('Optional')}</span><input name="strength" defaultValue={src?.strength} maxLength={40} placeholder={t('e.g. 500 mg')}/></label>
+    <label>{t('Form')}<input name="form" list="medicine-forms" defaultValue={src?.form} required minLength={2} maxLength={30}/></label>
    </div>
    <datalist id="medicine-forms">{FORMS.map(f=><option key={f} value={f}/>)}</datalist>
    <div className="form-row">
     <label>{t('Retail price (Rs.)')}<input name="price" type="number" step="0.01" min="0.01" max="1000000" value={retail} onChange={e=>setRetail(e.target.value)} required/></label>
-    <label>{t('Sell price (Rs.)')} <span className="optional">{t('Optional')}</span><input name="sellPrice" type="number" step="0.01" min="0.01" max="1000000" defaultValue={medicine?.sellPrice??''} placeholder={Number(retail)>0?String(sellOf({price:Number(retail)},markup)):''}/><small className="hint">{t('Empty = retail price + {n}% markup',{n:markup})}</small></label>
+    <label>{t('Sell price (Rs.)')} <span className="optional">{t('Optional')}</span><input name="sellPrice" type="number" step="0.01" min="0.01" max="1000000" defaultValue={src?.sellPrice??''} placeholder={Number(retail)>0?String(sellOf({price:Number(retail)},markup)):''}/><small className="hint">{t('Empty = retail price + {n}% markup',{n:markup})}</small></label>
    </div>
    <div className="form-row">
-    <label>{t('Barcode')} <span className="optional">{t('Optional')}</span><input name="barcode" maxLength={64} pattern="[A-Za-z0-9][A-Za-z0-9.\-]{2,63}" defaultValue={medicine?.barcode} onKeyDown={nextOnEnter} placeholder={t('Scan or type')} autoComplete="off"/></label>
-    <label>{t('Discount %')} <span className="optional">{t('Optional')}</span><input name="discount" type="number" step="0.01" min="0" max="100" defaultValue={medicine?.discount||''} placeholder="0"/></label>
+    <label>{t('Barcode')} <span className="optional">{t('Optional')}</span><input name="barcode" maxLength={64} pattern="[A-Za-z0-9][A-Za-z0-9.\-]{2,63}" defaultValue={src?.barcode} onKeyDown={nextOnEnter} placeholder={t('Scan or type')} autoComplete="off"/></label>
+    <label>{t('Discount %')} <span className="optional">{t('Optional')}</span><input name="discount" type="number" step="0.01" min="0" max="100" defaultValue={src?.discount||''} placeholder="0"/></label>
    </div>
-   {!editing&&<label>{t('Opening stock')}<input name="stock" type="number" step="1" min="0" defaultValue="0" required/></label>}
+   {!editing&&<label>{t('Opening stock')}<input name="stock" type="number" step="1" min="0" defaultValue={src?.stock??'0'} required/></label>}
    <p className="hint">{t('The discount is applied by default when this medicine is sold; it can be changed on each sale.')}</p>
    <div className="form-row">
-    <label>{t('Reorder level')} <span className="optional">{t('Optional')}</span><input name="reorderLevel" type="number" step="1" min="0" defaultValue={medicine?.reorderLevel??''}/></label>
-    <label>{t('Expiry month')} <span className="optional">{t('Optional')}</span><input name="expiry" type="month" defaultValue={medicine?.expiry}/></label>
+    <label>{t('Reorder level')} <span className="optional">{t('Optional')}</span><input name="reorderLevel" type="number" step="1" min="0" defaultValue={src?.reorderLevel??''}/></label>
+    <label>{t('Expiry month')} <span className="optional">{t('Optional')}</span><input name="expiry" type="month" defaultValue={src?.expiry}/></label>
    </div>
    {editing&&<p className="hint">{t('Change the quantity with “Set quantity” so each change is recorded with a reason.')}</p>}
    {error&&<div className="error" role="alert">{error}</div>}
-   <div className="form-actions"><button type="button" className="secondary" onClick={onClose} disabled={busy}>{t('Cancel')}</button><button className="primary" disabled={busy}>{busy?t('Saving…'):editing?t('Save changes'):t('Add medicine')}</button></div>
+   <div className="form-actions"><DraftStatus draft={draft}/><button type="button" className="secondary" onClick={close} disabled={busy}>{t('Cancel')}</button><button className="primary" disabled={busy}>{busy?t('Saving…'):editing?t('Save changes'):t('Add medicine')}</button></div>
   </form>
  </Dialog>;
 }
@@ -179,12 +189,10 @@ function QuantityDialog({medicine,onClose,onSaved}){
 }
 
 function MovementsDialog({medicine,onClose}){
- const [moves,setMoves]=useState(null),[error,setError]=useState('');
- useEffect(()=>{api(`medicines/${medicine.id}/movements`).then(setMoves).catch(e=>setError(e.message));},[medicine.id]);
+ const load=useLoad(()=>api(`medicines/${medicine.id}/movements`),[medicine.id]),moves=load.data;
  return <Dialog title={t('Stock history')} description={label(medicine)} onClose={onClose} wide>
-  {error&&<div className="error" role="alert">{error}</div>}
-  {!moves?<p className="muted" role="status">{t('Loading…')}</p>:<div className="tablewrap"><table className="table compact"><thead><tr><th>{t('When')}</th><th>{t('Type')}</th><th className="num">{t('Change')}</th><th className="num">{t('After')}</th><th>{t('Reason')}</th><th>{t('By')}</th></tr></thead>
-   <tbody>{[...moves].reverse().map(m=><tr key={m.id}><td className="nowrap">{date(m.at)}</td><td>{m.type}</td><td className={'num '+(m.change<0?'neg':'pos')}>{m.change>0?'+':''}{m.change}</td><td className="num">{m.to}</td><td>{m.reason}</td><td className="muted">{m.actor}</td></tr>)}</tbody></table></div>}
+  <LoadGate load={load} card={false} title={t('The stock history could not be loaded')}>{()=>!moves.length?<p className="table-empty">{t('No stock changes recorded yet.')}</p>:<div className="tablewrap"><table className="table compact"><thead><tr><th>{t('When')}</th><th>{t('Type')}</th><th className="num">{t('Change')}</th><th className="num">{t('After')}</th><th>{t('Reason')}</th><th>{t('By')}</th></tr></thead>
+   <tbody>{[...moves].reverse().map(m=><tr key={m.id}><td className="nowrap">{date(m.at)}</td><td>{m.type}</td><td className={'num '+(m.change<0?'neg':'pos')}>{m.change>0?'+':''}{m.change}</td><td className="num">{m.to}</td><td>{m.reason}</td><td className="muted">{m.actor}</td></tr>)}</tbody></table></div>}</LoadGate>
  </Dialog>;
 }
 
@@ -214,6 +222,8 @@ function StockTab({medicines,markup,onMarkup,onSaved,onImported,startImport,onIm
  const [starter,setStarter]=useState(null),[loadingStarter,setLoadingStarter]=useState(false);
  useEffect(()=>{if(manage)api('medicines/starter').then(setStarter).catch(()=>{});},[manage,medicines.length]);
  const loadStarter=async()=>{setLoadingStarter(true);setError('');try{const r=await api('medicines/starter/load',{});onImported(r.added);}catch(e){setError(e.message);}finally{setLoadingStarter(false);}};
+ useResume('medicine:new',()=>manage&&setEditing('new'));
+ useResume('medicine:edit:',rest=>{const m=medicines.find(x=>rest.startsWith(x.id+':'));if(manage&&m)setEditing(m);});
  const toggle=async m=>{setBusyId(m.id);setError('');try{onSaved(await api('medicines/'+m.id,{active:!m.active},'PATCH'),m.active?t('{name} hidden from sales.',{name:m.name}):t('{name} available again.',{name:m.name}));}catch(e){setError(e.message);}finally{setBusyId('');}};
  return <>
   {manage&&<div className="page-subactions"><button className="secondary" onClick={()=>setPricing(true)}><Icon name="wallet" size={16}/>{t('Pricing: +{n}%',{n:markup})}</button><button className="secondary" onClick={()=>setImporting(true)}><Icon name="upload" size={16}/>{t('Import CSV')}</button><button className="primary" onClick={()=>setEditing('new')}><Icon name="plus" size={16}/>{t('Add medicine')}</button></div>}
@@ -221,10 +231,11 @@ function StockTab({medicines,markup,onMarkup,onSaved,onImported,startImport,onIm
   {manage&&starter?.missing>0&&<div className="callout starter-callout"><span><strong>{t('Starter medicine list available')}</strong> {t('{n} medicines with prices and discounts are ready to add. They start with stock 0; medicines you already have are not changed.',{n:starter.missing})}</span><button className="primary small" disabled={loadingStarter} onClick={loadStarter}>{loadingStarter?t('Adding…'):t('Add {n} medicines',{n:starter.missing})}</button></div>}
   <section className="card">
    <div className="toolbar">
-    <div className="search"><Icon name="search" size={16}/><input aria-label={t('Search medicines')} placeholder={t('Search or scan a barcode')} value={query} onChange={e=>setQuery(e.target.value)}/></div>
-    <div className="segmented" role="group" aria-label={t('Filter medicines')}>{[['all',t('In use')],['low',t('Low stock ({n})',{n:low})],['inactive',t('Inactive')]].map(([k,tx])=><button key={k} aria-pressed={filter===k} className={filter===k?'active':''} onClick={()=>setFilter(k)}>{tx}</button>)}</div>
+    <SearchField label={t('Search medicines')} placeholder={t('Name, strength, form or barcode')} value={query} onChange={setQuery}/>
+    <div className="segmented scroll" role="group" aria-label={t('Filter medicines')}>{[['all',t('In use')],['low',t('Low stock ({n})',{n:low})],['inactive',t('Inactive')]].map(([k,tx])=><button key={k} aria-pressed={filter===k} className={filter===k?'active':''} onClick={()=>setFilter(k)}>{tx}</button>)}</div>
    </div>
    {!medicines.length?<Empty icon="pill" title={t('No medicines yet')} detail={manage?t('Import your pharmacy’s medicine list from a CSV file, or add medicines one by one.'):t('The pharmacist adds medicines to stock.')} action={manage?t('Import CSV'):undefined} onAction={()=>setImporting(true)}/>
+   :!shown.length?q||filter==='all'?<NoMatch title={t('No medicines found')} query={query.trim()} filtered={filter!=='all'} hint={filter!=='all'?t('Only medicines in the chosen filter were searched.'):t('Try part of the name, the strength or the full barcode.')} onClear={()=>{setQuery('');setFilter('all');}}/>:<Empty icon="check" title={filter==='low'?t('No medicines are low'):t('No inactive medicines')} detail={filter==='low'?t('Every medicine in use is above its reorder level.'):t('Medicines you deactivate are listed here.')} action={t('Show medicines in use')} onAction={()=>setFilter('all')}/>
    :<div className="tablewrap"><table className="table"><thead><tr><th>{t('Medicine')}</th><th>{t('Form')}</th><th className="num">{t('Retail price')}</th><th className="num">{t('Sell price')}</th><th className="num">{t('Disc %')}</th><th className="num">{t('In stock')}</th><th className="num">{t('Reorder at')}</th><th>{t('Expiry')}</th><th><span className="sr-only">{t('Actions')}</span></th></tr></thead>
     <tbody>{shown.map(m=><tr key={m.id} className={m.active?'':'inactive'}>
      <td><strong>{m.name}</strong>{m.strength&&<span className="sub">{m.strength}</span>}{m.barcode&&<span className="sub mono">{m.barcode}</span>}</td>
@@ -232,7 +243,7 @@ function StockTab({medicines,markup,onMarkup,onSaved,onImported,startImport,onIm
      <td className="num"><span className={isLow(m)?'stock-low':''}>{m.stock}</span>{isLow(m)&&<span className="badge badge-warning" style={{marginLeft:8}}>{t('Low')}</span>}</td>
      <td className="num muted">{m.reorderLevel||'—'}</td><td className="nowrap">{m.expiry||<span className="muted">—</span>}</td>
      <td className="row-actions">{manage&&<><IconButton icon="boxes" tone="primary" label={t('Set quantity of {name}',{name:m.name})} onClick={()=>setSetting(m)}/><IconButton icon="edit" label={t('Edit {name}',{name:m.name})} onClick={()=>setEditing(m)}/></>}<IconButton icon="clock" label={t('Stock history of {name}',{name:m.name})} onClick={()=>setHistory(m)}/>{manage&&(m.active?<IconButton icon="ban" tone="danger" label={t('Deactivate {name}',{name:m.name})} disabled={busyId===m.id} onClick={()=>toggle(m)}/>:<IconButton icon="restore" tone="primary" label={t('Reactivate {name}',{name:m.name})} disabled={busyId===m.id} onClick={()=>toggle(m)}/>)}</td>
-    </tr>)}</tbody></table>{!shown.length&&<p className="table-empty">{t('No medicines in this view.')}</p>}</div>}
+    </tr>)}</tbody></table></div>}
   </section>
   {pricing&&<PricingDialog markup={markup} onClose={()=>setPricing(false)} onSaved={(v,msg)=>{setPricing(false);onMarkup(v,msg);}}/>}
   {editing&&<MedicineForm markup={markup} medicine={editing==='new'?null:editing} onClose={()=>setEditing(null)} onSaved={(m,msg)=>{setEditing(null);onSaved(m,msg);}}/>}
@@ -262,7 +273,7 @@ function SellTab({medicines,markup,organization,patients,doctors=[],treatments=[
  const blank=()=>({key:Math.random(),medicineId:'',quantity:'1',discount:'',discountType:'percent'});
  // From a doctor's suggestion: medicines that are in stock start as sale lines with the suggested quantity.
  const fromSuggestion=()=>{const ls=(suggestion?.medicines||[]).filter(m=>m.medicineId&&available.some(a=>a.id===m.medicineId)).map(m=>({key:Math.random(),medicineId:m.medicineId,quantity:String(m.quantity||1),discount:String(available.find(a=>a.id===m.medicineId)?.discount||0),discountType:'percent'}));return ls.length?ls:[blank()];};
- const [patientId,setPatientId]=useState(suggestion?.patientId||presetPatient||''),[lines,setLines]=useState(fromSuggestion),[method,setMethod]=useState('Cash'),[paid,setPaid]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[receipt,setReceipt]=useState(null);
+ const [startLines]=useState(fromSuggestion),[patientId,setPatientId]=useState(suggestion?.patientId||presetPatient||''),[lines,setLines]=useState(startLines),[method,setMethod]=useState('Cash'),[paid,setPaid]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[receipt,setReceipt]=useState(null);
  const [bills,setBills]=useState([]),[billsError,setBillsError]=useState(''),[billsKey,setBillsKey]=useState(0),[billsLoading,setBillsLoading]=useState(false);
  // Charges typed in by staff (for example Nursing). None are added until staff add one.
  const [charges,setCharges]=useState([]);
@@ -270,7 +281,12 @@ function SellTab({medicines,markup,organization,patients,doctors=[],treatments=[
  const [dental,setDental]=useState([]);
  const addDental=()=>setDental(ds=>[...ds,{key:Math.random(),treatmentId:'',optionId:'',price:'',quantity:'1',teeth:'',discount:'',discountType:'percent'}]);
  const updateDental=(key,changes)=>setDental(ds=>ds.map(d=>d.key===key?{...d,...changes}:d));
- useEffect(()=>{setDental([]);},[patientId]);
+ // Treatments belong to the chosen patient (but a restored draft brings its own).
+ const keepDental=React.useRef(false);
+ useEffect(()=>{if(keepDental.current){keepDental.current=false;return;}setDental([]);},[patientId]);
+ const saleDirty=lines.some((l,i)=>l.medicineId&&l.medicineId!==startLines[i]?.medicineId)||lines.length>startLines.length||charges.length>0||dental.length>0||(!suggestion&&!!patientId&&patientId!==presetPatient);
+ const draft=useDraft('sale:'+(suggestion?'s-'+suggestion.id:presetPatient?'p-'+presetPatient:''),{patientId,lines,charges,dental,method,suggestion:suggestion||null},saleDirty,d=>{if(d.patientId!==patientId&&d.dental.length)keepDental.current=true;setPatientId(d.patientId);setLines(d.lines);setCharges(d.charges);setDental(d.dental);setMethod(d.method);});
+ const startAgain=()=>{draft.again();setLines(fromSuggestion());setCharges([]);setDental([]);if(!suggestion)setPatientId(presetPatient||'');};
  const addCharge=()=>setCharges(cs=>[...cs,{key:Math.random(),description:'',amount:'',discount:'',discountType:'percent'}]);
  const updateCharge=(key,changes)=>setCharges(cs=>cs.map(c=>c.key===key?{...c,...changes}:c));
  // The patient's unpaid doctor fee and lab bills, ticked by default. The assigned doctor's fee for a new
@@ -294,7 +310,8 @@ function SellTab({medicines,markup,organization,patients,doctors=[],treatments=[
  // Barcode scanner: adds the medicine, or one more of it if it is already on the sale.
  const [scan,setScan]=useState(''),[scanMsg,setScanMsg]=useState('');
  const scanRef=React.useRef(null);
- useEffect(()=>{scanRef.current?.focus();},[]);
+ // Ready to scan at once, except for someone moving through the tabs with the keyboard.
+ useEffect(()=>{if(!document.activeElement?.matches('[role=tab]:focus-visible'))scanRef.current?.focus();},[]);
  const onScan=e=>{
   e.preventDefault();const code=scan.trim();if(!code)return;
   const m=medicines.find(x=>x.barcode&&x.barcode===code);
@@ -332,21 +349,28 @@ function SellTab({medicines,markup,organization,patients,doctors=[],treatments=[
    const dentalSent=dentalLines.map(d=>({treatmentId:d.tr.id,quantity:Number(d.quantity),...(d.tr.options?.length?{optionId:d.optionId}:{}),...(d.tr.minPrice!=null?{price:Number(d.price)}:{}),...(d.teethList?.length?{teeth:d.teethList}:{}),...(d.discount!==''?{discountType:d.discountType,discount:Number(d.discount)}:{})}));
    const amount=Number(paid)||0;
    const c=await api('checkout',{patientId:patientId||null,items,bills:billsSent,charges:chargesSent,dental:dentalSent,amount,...(amount>0?{method}:{}),...(suggestion&&items.length?{suggestionId:suggestion.id}:{})});
+   draft.again();
    if(suggestion&&c.sale)onSuggestionDone?.();
    setReceipt(c);setLines([blank()]);setCharges([]);setDental([]);setPatientId('');setBillsKey(k=>k+1);
    onSold(c.received?t('Receipt {number} · {amount} received.',{number:c.number,amount:money(c.received)}):t('Receipt {number} saved.',{number:c.number}));
-  }catch(err){setError(err.message);setBillsKey(k=>k+1);}finally{setBusy(false);}
+  }catch(err){
+   setError(err.message);
+   // After a lost answer the sale stays exactly as it was, so CareAxis can recognise it when it is sent again.
+   if(err.savedEarlier){setReceipt(err.savedEarlier);onSold(t('Receipt {number} saved.',{number:err.savedEarlier.number}));}
+   if(!err.network)setBillsKey(k=>k+1);
+  }finally{setBusy(false);}
  };
  if(!medicines.length&&!showBills)return <section className="card"><Empty icon="pill" title={t('No medicines in stock')} detail={t('Add or import medicines on the Stock tab before selling.')}/></section>;
  return <div className="grid-2-1">
   <form className="card form pad" onSubmit={submit}>
    <h2 className="card-title">{t('New sale')}</h2>
+   <DraftNote draft={draft} onDiscard={startAgain}/>
    <div className="scan-box"><Icon name="search" size={16}/><input ref={scanRef} aria-label={t('Scan a barcode')} placeholder={t('Scan a barcode to add a medicine')} value={scan} onChange={e=>setScan(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')onScan(e);}} autoComplete="off" maxLength={64}/></div>
    {scanMsg&&<p className="hint" role="status">{scanMsg}</p>}
    {suggestion&&<div className="callout suggestion-callout"><strong>{t('From the suggestion by {name}',{name:suggestion.createdByName})}</strong><ul className="plain">{suggestion.medicines.map(m=><li key={m.id}>{[m.name,m.strength].filter(Boolean).join(' ')}{m.quantity?` · ${t('Qty {n}',{n:m.quantity})}`:''}{m.instructions&&<span className="sub">{m.instructions}</span>}{(!m.medicineId||!available.some(a=>a.id===m.medicineId))&&<span className="badge badge-warning">{m.medicineId?t('Out of stock'):t('Not in stock list')}</span>}</li>)}</ul>{suggestion.note&&<p>{suggestion.note}</p>}</div>}
    <label>{t('Patient')} <span className="optional">{showBills?t('Choose a patient to also take their doctor fee and lab bills'):t('Optional — leave empty for a walk-in sale')}</span>
     <select value={patientId} disabled={!!suggestion} onChange={e=>setPatientId(e.target.value)}><option value="">{t('Walk-in customer')}</option>{patients.map(p=><option key={p.id} value={p.id}>{p.name} · {p.mrn}</option>)}</select></label>
-   {billsError&&<div className="error" role="alert">{billsError}</div>}
+   {billsError&&<div className="error with-action" role="alert"><span>{t('The doctor fee and lab bills could not be loaded, so they are not part of this total.')} {billsError}</span><button type="button" className="secondary small" onClick={()=>setBillsKey(k=>k+1)}>{t('Try again')}</button></div>}
    {showBills&&!billsError&&<div className="bill-block">
     <div className="picker-head"><strong>{t('Doctor fee and lab bills')}</strong><span className="muted">{!patientId?'':billsLoading?t('Loading…'):bills.some(b=>!b.proposed)?t('{n} unpaid',{n:bills.filter(b=>!b.proposed).length}):t('Nothing unpaid')}</span></div>
     {!patientId?<p className="hint">{t('Choose a patient above to see their doctor fee and laboratory tests with prices.')}</p>
@@ -382,6 +406,7 @@ function SellTab({medicines,markup,organization,patients,doctors=[],treatments=[
     {!activeTreatments.length&&<p className="hint">{t('No dental treatments yet. Add them under Dental.')}</p>}
    </div>}
    <div className="picker-head"><strong>{t('Medicines')}</strong>{showBills&&<span className="muted">{t('Optional when paying bills')}</span>}</div>
+   {!medicines.length&&<p className="hint">{t('No medicines in stock')}. {t('Add or import medicines on the Stock tab before selling.')}</p>}
    <div className="tablewrap"><table className="table compact sale-lines"><thead><tr><th>{t('Medicine')}</th><th className="num">{t('Qty')}</th><th className="num">{t('Discount')}</th><th className="num">{t('Amount')}</th><th><span className="sr-only">{t('Remove')}</span></th></tr></thead>
     <tbody>{priced.map((l,i)=><tr key={l.key}>
      <td><select aria-label={t('Medicine {n}',{n:i+1})} value={l.medicineId} required={!picked.length&&!charges.length&&!dentalLines.length&&i===0} onChange={e=>{const m=medicines.find(x=>x.id===e.target.value);update(l.key,{medicineId:e.target.value,discount:m?.discount?String(m.discount):'',discountType:'percent'});}}><option value="" disabled>{t('Choose medicine')}</option>{available.filter(m=>m.id===l.medicineId||!lines.some(x=>x.medicineId===m.id)).map(m=><option key={m.id} value={m.id}>{label(m)} — {money(sellOf(m,markup))} ({t('{n} left',{n:m.stock})})</option>)}</select>
@@ -411,7 +436,7 @@ function SellTab({medicines,markup,organization,patients,doctors=[],treatments=[
    </div>
    {Number(paid)<total&&total>0&&<p className="hint">{t('{amount} will show as due in Accounting.',{amount:money(total-Number(paid||0))})}</p>}
    {error&&<div className="error" role="alert">{error}</div>}
-   <div className="form-actions"><button className="primary" disabled={busy||!(chosen.length||picked.length||chargeLines.length||dentalLines.length)||problems.length>0||Number(paid)>total}>{busy?t('Saving…'):picked.length||chargeLines.length||dentalLines.length?t('Complete payment'):t('Complete sale')}</button></div>
+   <div className="form-actions"><DraftStatus draft={draft}/><button className="primary" disabled={busy||!(chosen.length||picked.length||chargeLines.length||dentalLines.length)||problems.length>0||Number(paid)>total}>{busy?t('Saving…'):picked.length||chargeLines.length||dentalLines.length?t('Complete payment'):t('Complete sale')}</button></div>
   </form>
   <aside className="card pad" aria-live="polite">
    <div className="card-head-inline"><h2 className="card-title">{t('Last receipt')}</h2>{receipt&&<button type="button" className="secondary small" onClick={()=>printCheckout({organization,checkout:receipt})}><Icon name="print" size={15}/>{t('Print receipt')}</button>}</div>
@@ -430,27 +455,32 @@ function SellTab({medicines,markup,organization,patients,doctors=[],treatments=[
 }
 
 function SalesTab({refreshKey,organization}){
- const [sales,setSales]=useState(null),[error,setError]=useState('');
- useEffect(()=>{api('pharmacy/sales').then(setSales).catch(e=>setError(e.message));},[refreshKey]);
+ const load=useLoad(()=>api('pharmacy/sales'),[],refreshKey),sales=load.data,[query,setQuery]=useState('');
+ const q=query.trim().toLowerCase(),shown=(sales||[]).filter(s=>[s.number,s.patientName||t('Walk-in'),s.actor,...s.items.map(i=>i.name)].join(' ').toLowerCase().includes(q));
  return <section className="card">
-  {error&&<div className="error" role="alert">{error}</div>}
-  {!sales?<p className="muted pad" role="status">{t('Loading sales…')}</p>:!sales.length?<Empty icon="cart" title={t('No sales yet')} detail={t('Completed sales appear here.')}/>
+  {sales?.length>0&&<div className="toolbar"><SearchField label={t('Search sales')} placeholder={t('Sale number, customer or medicine')} value={query} onChange={setQuery}/></div>}
+  <LoadGate load={load} card={false} title={t('Sales could not be loaded')}>{()=>!sales.length?<Empty icon="cart" title={t('No sales yet')} detail={t('Completed sales appear here.')}/>
+  :!shown.length?<NoMatch title={t('No sales found')} query={query.trim()} onClear={()=>setQuery('')}/>
   :<div className="tablewrap"><table className="table"><thead><tr><th>{t('Sale')}</th><th>{t('Date')}</th><th>{t('Customer')}</th><th>{t('Items')}</th><th className="num">{t('Total')}</th><th>{t('By')}</th><th><span className="sr-only">{t('Actions')}</span></th></tr></thead>
-   <tbody>{sales.map(s=><tr key={s.id}><td><strong className="mono">{s.number}</strong></td><td className="nowrap">{date(s.createdAt)}</td><td>{s.patientName||<span className="muted">{t('Walk-in')}</span>}</td><td>{s.items.map(i=>`${i.quantity} × ${i.name}`).join(', ')}</td><td className="num">{money(s.total)}</td><td className="muted">{s.actor}</td><td className="row-actions"><IconButton icon="print" label={t('Print receipt {number}',{number:s.number})} onClick={()=>printReceipt({organization,sale:s,payment:null})}/></td></tr>)}</tbody></table></div>}
+   <tbody>{shown.map(s=><tr key={s.id}><td><strong className="mono">{s.number}</strong></td><td className="nowrap">{date(s.createdAt)}</td><td>{s.patientName||<span className="muted">{t('Walk-in')}</span>}</td><td>{s.items.map(i=>`${i.quantity} × ${i.name}`).join(', ')}</td><td className="num">{money(s.total)}</td><td className="muted">{s.actor}</td><td className="row-actions"><IconButton icon="print" label={t('Print receipt {number}',{number:s.number})} onClick={()=>printReceipt({organization,sale:s,payment:null})}/></td></tr>)}</tbody></table></div>}</LoadGate>
  </section>;
 }
 
-export default function PharmacyPage({medicines,patients,doctors,treatments,organization,onMedicineSaved,onReload,notify,tab:routeTab='stock',onTab,presetPatient,suggestion,onSuggestionDone}){
- const can=useCan(),[salesKey,setSalesKey]=useState(0),[markup,setMarkup]=useState(10);
- useEffect(()=>{api('pharmacy/settings').then(s=>setMarkup(s.markup)).catch(()=>{});},[]);
+export default function PharmacyPage({medicines,patients,doctors,treatments,organization,onMedicineSaved,onReload,notify,tab:routeTab='stock',onTab,presetPatient,suggestion,onSuggestionDone,gate,ready,refreshKey=0}){
+ const can=useCan(),[salesKey,setSalesKey]=useState(0);
+ // Sell prices depend on the markup, so they are never shown with a guessed one.
+ const settings=useLoad(()=>can('medicines.view')?api('pharmacy/settings'):Promise.resolve({markup:0}),[]),markup=settings.data?.markup;
+ const priced=body=><LoadGate load={settings} title={t('The pharmacy price settings could not be loaded')}>{body}</LoadGate>;
  const tabs=[can('medicines.view')&&['stock','Stock'],can('sales.create')&&['sell','Sell'],can('sales.view')&&['sales','Sales history']].filter(Boolean);
  const wanted=routeTab==='import'?'stock':routeTab,tab=tabs.some(([k])=>k===wanted)?wanted:tabs[0]?.[0],setTab=onTab;
  const low=useMemo(()=>medicines.filter(isLow).length,[medicines]);
  return <>
-  <PageHeader title={t('Pharmacy')} description={t('{n} medicines in use',{n:medicines.filter(m=>m.active).length})+(low?' · '+t('{n} at or below reorder level',{n:low}):'')}/>
-  <Tabs label={t('Pharmacy sections')} value={tab} onChange={setTab} tabs={tabs.map(([k,l])=>[k,t(l)])}/>
-  {tab==='stock'&&<StockTab markup={markup} onMarkup={(v,msg)=>{setMarkup(v.markup);if(v.reset)onReload();notify(msg);}} key={routeTab} startImport={routeTab==='import'} onImportClosed={()=>onTab('stock')} medicines={medicines} onSaved={onMedicineSaved} onImported={n=>{onReload();if(n)notify(plural(n,'{n} medicine imported.','{n} medicines imported.'));}}/>}
-  {tab==='sell'&&<SellTab markup={markup} organization={organization} key={suggestion?.id||presetPatient||'sell'} presetPatient={presetPatient} suggestion={suggestion} onSuggestionDone={onSuggestionDone} medicines={medicines} patients={patients} doctors={doctors} treatments={treatments} onSold={msg=>{onReload();setSalesKey(k=>k+1);notify(msg);}}/>}
-  {tab==='sales'&&<SalesTab organization={organization} refreshKey={salesKey}/>}
+  <PageHeader title={t('Pharmacy')} description={ready&&can('medicines.view')?t('{n} medicines in use',{n:medicines.filter(m=>m.active).length})+(low?' · '+t('{n} at or below reorder level',{n:low}):''):''}/>
+  <Tabs id="pharmacy" label={t('Pharmacy sections')} value={tab} onChange={setTab} tabs={tabs.map(([k,l])=>[k,t(l)])}/>
+  <TabPanel id="pharmacy" value={tab}>
+  {tab==='stock'&&gate(['medicines'],[],priced(()=><StockTab markup={markup} onMarkup={(v,msg)=>{settings.setData(v);if(v.reset)onReload();notify(msg);}} key={routeTab} startImport={routeTab==='import'} onImportClosed={()=>onTab('stock')} medicines={medicines} onSaved={onMedicineSaved} onImported={n=>{onReload();if(n)notify(plural(n,'{n} medicine imported.','{n} medicines imported.'));}}/>))}
+  {tab==='sell'&&gate(['medicines'],['patients','doctors','treatments'],priced(()=><SellTab markup={markup} organization={organization} key={suggestion?.id||presetPatient||'sell'} presetPatient={presetPatient} suggestion={suggestion} onSuggestionDone={onSuggestionDone} medicines={medicines} patients={patients} doctors={doctors} treatments={treatments} onSold={msg=>{onReload();setSalesKey(k=>k+1);notify(msg);}}/>))}
+  {tab==='sales'&&<SalesTab organization={organization} refreshKey={salesKey+refreshKey}/>}
+  </TabPanel>
  </>;
 }

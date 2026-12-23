@@ -94,10 +94,10 @@ export default function SampleSection({order,patient,demo,onOrderChanged}){
 
  return <section className="sample-section" aria-labelledby="samples-heading">
   <div className="sample-head">
-   <div><h3 id="samples-heading">{t('Samples')}</h3><p>{samples?t('{done} of {total} collected · one sample per investigation',{done:active.length-pending,total:active.length})+(rejectedCount?' · '+t('{n} rejected',{n:rejectedCount}):''):t('Loading samples…')}</p></div>
+   <div><h3 id="samples-heading">{t('Samples')}</h3><p>{samples?t('{done} of {total} collected · one sample per investigation',{done:active.length-pending,total:active.length})+(rejectedCount?' · '+t('{n} rejected',{n:rejectedCount}):''):error?'':t('Loading samples…')}</p></div>
    <button type="button" className="secondary" disabled={!active.length} onClick={printLabels}><Icon name="print" size={16}/>{t('Print labels')}</button>
   </div>
-  {error&&<div className="error" role="alert">{error}<button type="button" className="textbutton" onClick={load}>{t('Reload samples')}</button></div>}
+  {error&&<div className="error" role="alert">{error}<button type="button" className="textbutton" onClick={()=>load()}>{t('Reload samples')}</button></div>}
   {order.status==='Ordered'&&pending>0&&<p className="sample-hint">{t('Label each container, then confirm collection for each sample. The order moves to Collected when every sample is collected.')}</p>}
   {samples&&<ul className="sample-list">{samples.map(s=><li key={s.id} className={s.status==='Collected'?'collected':s.status==='Rejected'||s.status==='Rejecting'?'rejected':''}>
    <div className="sample-id">{s.status==='Rejected'||s.status==='Rejecting'?<span className="rejected-id">{t('Label withdrawn')}</span>:<Barcode value={s.id} className="sample-barcode"/>}<span className="mono">{s.id}</span></div>

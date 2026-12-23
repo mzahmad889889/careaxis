@@ -1,5 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {api,money,todayISO} from './ui.jsx';
+import {ErrorState,Skeleton} from './states.jsx';
 import {t} from './i18n.js';
 
 // Overview charts, drawn as plain SVG. Marks use the series colours (validated for colour-blind
@@ -132,15 +133,15 @@ export default function DashboardCharts({refreshKey}){
  // The chosen range is remembered in this browser only.
  const [preset,setPreset]=useState(()=>{try{const v=localStorage.getItem(PREF);return PRESETS.some(([k])=>k===v)&&v!=='custom'?v:'14';}catch{return '14';}});
  const [custom,setCustom]=useState(()=>rangeOf('14'));
- const [d,setD]=useState(null),[error,setError]=useState(''),[loading,setLoading]=useState(false);
+ const [d,setD]=useState(null),[error,setError]=useState(''),[loading,setLoading]=useState(false),[tries,setTries]=useState(0);
  const {from,to}=rangeOf(preset,custom),valid=!!from&&!!to&&from<=to&&(Date.parse(to)-Date.parse(from))/86400000<366;
  const choose=p=>{if(p==='custom')setCustom(rangeOf(preset,custom));setPreset(p);try{localStorage.setItem(PREF,p);}catch{/* not saved */}};
- useEffect(()=>{if(!valid)return;let alive=true;setLoading(true);api(`dashboard?tzOffset=${new Date().getTimezoneOffset()}&from=${from}&to=${to}`).then(x=>{if(alive){setD(x);setError('');}}).catch(e=>{if(alive)setError(e.message);}).finally(()=>{if(alive)setLoading(false);});return()=>{alive=false;};},[refreshKey,from,to,valid]);
+ useEffect(()=>{if(!valid)return;let alive=true;setLoading(true);api(`dashboard?tzOffset=${new Date().getTimezoneOffset()}&from=${from}&to=${to}`).then(x=>{if(alive){setD(x);setError('');}}).catch(e=>{if(alive)setError(e.message);}).finally(()=>{if(alive)setLoading(false);});return()=>{alive=false;};},[refreshKey,from,to,valid,tries]);
  const filter=<div className="toolbar card range-bar viz-filter"><div className="segmented scroll" role="group" aria-label={t('Chart date range')}>{PRESETS.map(([k,l])=><button key={k} type="button" aria-pressed={preset===k} className={preset===k?'active':''} onClick={()=>choose(k)}>{t(l)}</button>)}</div>
   {preset==='custom'&&<div className="range-inputs"><label>{t('From')}<input type="date" value={custom.from} max={custom.to||todayISO()} onChange={e=>setCustom(c=>({...c,from:e.target.value}))}/></label><label>{t('To')}<input type="date" value={custom.to} min={custom.from} max={todayISO()} onChange={e=>setCustom(c=>({...c,to:e.target.value}))}/></label></div>}
   {!valid&&<span className="field-error" role="alert">{t('Choose a range of up to one year, with the start before the end.')}</span>}</div>;
- if(error)return <>{filter}<div className="error" role="alert">{error}</div></>;
- if(!d)return filter;
+ if(error)return <>{filter}<section className="card"><ErrorState title={t('The charts could not be loaded')} error={error} busy={loading} onRetry={()=>setTries(n=>n+1)}/></section></>;
+ if(!d)return <>{filter}<Skeleton kind="cards"/></>;
  const unit=d.range.unit,labels=d.buckets.map(b=>labelOf(b,unit)),withLabels=rows=>rows.map((r,i)=>({...r,label:labels[i],tick:unit==='week'?short(d.buckets[i].from):unit==='month'?labels[i].slice(0,3):labels[i]}));
  const span=d.range.from===d.range.to?short(d.range.from):`${short(d.range.from)}${d.range.from.slice(0,4)===d.range.to.slice(0,4)?'':' '+d.range.from.slice(0,4)} – ${short(d.range.to)} ${d.range.to.slice(0,4)}`;
  const per=unit==='day'?t('by day'):unit==='week'?t('by week'):t('by month');

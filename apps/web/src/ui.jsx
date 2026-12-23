@@ -1,5 +1,6 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useEffect, useId, useRef, useState} from 'react';
 import {t} from './i18n.js';
+import {nextTab} from './keys.js';
 
 const paths={
  dashboard:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
@@ -43,46 +44,51 @@ export function Icon({name,size=20,...props}){return <svg width={size} height={s
 // Whole rupees show without decimals; amounts with paisa always show two decimals (Rs. 4.50).
 export const money=n=>{const v=Number(n||0),d=Number.isInteger(v)?0:2;return (v<0?'−':'')+'Rs. '+Math.abs(v).toLocaleString('en-PK',{minimumFractionDigits:d,maximumFractionDigits:d});};
 export const todayISO=()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10);};
-export function Tabs({tabs,value,onChange,label}){return <div className="tabs" role="tablist" aria-label={label}>{tabs.map(tx=>{const [key,text,count]=Array.isArray(tx)?tx:[tx,tx];return <button key={key} type="button" role="tab" aria-selected={value===key} className={value===key?'active':''} onClick={()=>onChange(key)}>{text}{count!==undefined&&<span className="count">{count}</span>}</button>;})}</div>;}
+/**
+ * Tab list: [key, text, count, icon]. Arrow keys, Home and End move between tabs (arrows follow the reading
+ * direction, so they are mirrored in Urdu) and only the selected tab is in the Tab order. Pair it with
+ * <TabPanel id={same id}> around the content.
+ */
+export function Tabs({id,tabs,value,onChange,label,className='tabs'}){
+ const list=useRef(null),items=tabs.map(tx=>Array.isArray(tx)?tx:[tx,tx]);
+ const onKeyDown=e=>{
+  const at=items.findIndex(([k])=>k===value),rtl=getComputedStyle(list.current).direction==='rtl';
+  const to=nextTab(e.key,at,items.length,rtl);
+  if(to===null)return;
+  e.preventDefault();onChange(items[to][0]);
+  const el=list.current.children[to];el.focus();el.scrollIntoView?.({block:'nearest',inline:'nearest'});
+ };
+ return <div className={className} role="tablist" aria-label={label} ref={list} onKeyDown={onKeyDown}>{items.map(([key,text,count,icon])=><button key={key} type="button" role="tab" id={id+'-tab-'+key} aria-controls={id+'-panel'} aria-selected={value===key} tabIndex={value===key?0:-1} className={value===key?'active':''} onClick={()=>onChange(key)}>{icon&&<Icon name={icon} size={16}/>}{text}{count!==undefined&&<span className="count">{count}</span>}</button>)}</div>;
+}
+export const TabPanel=({id,value,children})=><div role="tabpanel" id={id+'-panel'} aria-labelledby={id+'-tab-'+value} tabIndex={0} className="tab-panel">{children}</div>;
 export function PageHeader({title,description,children}){return <div className="page-header"><div><h1>{title}</h1>{description&&<p>{description}</p>}</div>{children&&<div className="page-actions">{children}</div>}</div>;}
 /** Icon-only action with a visible tooltip and an accessible name (label). */
-export function IconButton({icon,label,onClick,disabled,tone,...props}){return <button type="button" className={'icon-btn'+(tone?' '+tone:'')} aria-label={label} data-tip={label} onClick={onClick} disabled={disabled} {...props}><Icon name={icon} size={17}/></button>;}
+// Moves the tooltip sideways when the button is close to the edge of the screen.
+const keepTipVisible=e=>{const r=e.currentTarget.getBoundingClientRect(),half=Math.min(120,e.currentTarget.dataset.tip.length*3.6+10)+8,mid=r.left+r.width/2,edge=document.documentElement.clientWidth;e.currentTarget.style.setProperty('--tip-shift',Math.round(Math.max(half-mid,Math.min(0,edge-half-mid)))+'px');};
+export function IconButton({icon,label,onClick,disabled,tone,...props}){return <button type="button" className={'icon-btn'+(tone?' '+tone:'')} aria-label={label} data-tip={label} onPointerEnter={keepTipVisible} onFocus={keepTipVisible} onClick={onClick} disabled={disabled} {...props}><Icon name={icon} size={17}/></button>;}
 export const date=value=>value?new Date(value).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'—';
 export const stages=['Ordered','Collected','Processing','Review','Verified'];
 export const stageLabel={Ordered:'Awaiting collection',Collected:'Sample collected',Processing:'Processing',Review:'Awaiting review',Verified:'Verified'};
 export function Badge({status}){return <span className={'status-badge '+status}><span/>{t(stageLabel[status]||status)}</span>;}
 export function Empty({title,detail,action,onAction,icon='lab'}){return <div className="empty-state"><div><Icon name={icon} size={27}/></div><h3>{title}</h3><p>{detail}</p>{action&&<button className="secondary" onClick={onAction}>{action}<Icon name="arrow" size={16}/></button>}</div>;}
 export function Dialog({title,description,children,onClose,dirty=false,busy=false,wide=false}){
- const ref=useRef(null),[confirm,setConfirm]=useState(false);
+ const ref=useRef(null),[confirm,setConfirm]=useState(false),titleId=useId(),textId=useId();
  // showModal() focuses the first button (Close). For dialogs whose content is a form, start in the
  // form's first editable field instead so staff can type straight away.
  useEffect(()=>{
-  const el=ref.current;el.showModal();
-  el.querySelector(':scope > :is(form,.form) :is(input:not([type=hidden]):not([readonly]):not([disabled]),select:not([disabled]),textarea:not([disabled]))')?.focus();
-  return()=>el.close();
+  const el=ref.current,opener=document.activeElement;el.showModal();
+  el.querySelector(':scope > div > :is(form,.form) :is(input:not([type=hidden]):not([readonly]):not([disabled]),select:not([disabled]),textarea:not([disabled]))')?.focus();
+  // The dialog is already out of the page here, so the browser cannot give focus back by itself.
+  return()=>{el.close();if(opener?.isConnected&&(!document.activeElement||document.activeElement===document.body))opener.focus();};
  },[]);
  const close=()=>{if(busy)return;if(dirty)setConfirm(true);else onClose();};
- return <dialog ref={ref} aria-labelledby="dialog-title" className={'cx-dialog '+(wide?'wide':'')} onCancel={e=>{e.preventDefault();close();}}>
-  <div className="dialog-head"><div><h2 id="dialog-title">{title}</h2>{description&&<p>{description}</p>}</div><button className="icon-button" aria-label={t('Close dialog')} disabled={busy} onClick={close}><Icon name="close"/></button></div>
-  {confirm?<div className="discard-confirm"><Icon name="alert"/><h3>{t('Discard your unsaved changes?')}</h3><p>{t('Your entries have not been saved.')}</p><div className="actions"><button className="secondary" onClick={()=>setConfirm(false)}>{t('Keep editing')}</button><button className="danger" onClick={onClose}>{t('Discard changes')}</button></div></div>:children}
+ return <dialog ref={ref} aria-labelledby={titleId} aria-describedby={description?textId:undefined} className={'cx-dialog '+(wide?'wide':'')} onCancel={e=>{e.preventDefault();close();}}>
+  <div className="dialog-head"><div><h2 id={titleId}>{title}</h2>{description&&<p id={textId}>{description}</p>}</div><button type="button" className="icon-button" aria-label={t('Close dialog')} disabled={busy} onClick={close}><Icon name="close"/></button></div>
+  {confirm?<div className="discard-confirm" role="alertdialog" aria-label={t('Discard your unsaved changes?')}><Icon name="alert"/><h3>{t('Discard your unsaved changes?')}</h3><p>{t('Your entries have not been saved.')}</p><div className="actions"><button type="button" autoFocus className="secondary" onClick={()=>setConfirm(false)}>{t('Keep editing')}</button><button className="danger" onClick={onClose}>{t('Discard changes')}</button></div></div>:null}<div hidden={confirm}>{children}</div>
  </dialog>;
 }
 
-export async function api(path,body,method='POST'){
- // GET when there is no body unless a method is given (DELETE has no body).
- const r=await fetch('/api/'+path,{credentials:'same-origin',...(body!==undefined?{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:method!=='POST'?{method}:{})});
- const contentType=r.headers.get('content-type')||'';let data=null;
- if(contentType.includes('application/json')){try{data=await r.json();}catch{data=null;}}
- else {const text=(await r.text()).trim();if(text&&!text.startsWith('<'))data={message:text.slice(0,240)};}
- if(!r.ok){
-  if(r.status===401&&!['login','me','superadmin/login','superadmin/verify','superadmin/me'].includes(path)&&typeof window!=='undefined')window.dispatchEvent(new Event('careaxis:session-expired'));
-  // Server messages are English; known ones are shown in the chosen language.
-  const message=t(data?.error||data?.message||'')||(contentType.includes('application/json')?t('Request failed. Please retry.'):t('The server returned an unexpected response (HTTP {status}). Please try again.',{status:r.status}));
-  const err=new Error(message);err.status=r.status;throw err;
- }
- if(data===null)throw new Error(t('The server returned an unexpected response. Please retry.'));
- return data;
-}
+export {api} from './api.js';
 
 const plural=(n,word)=>t(n===1?`{n} ${word}`:`{n} ${word}s`,{n});
 /** Readable age from the registration fields; older records only have `age` in years. */

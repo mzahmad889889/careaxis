@@ -1,5 +1,5 @@
 import express from 'express';
-import { randomBytes,randomUUID,scryptSync,timingSafeEqual } from 'node:crypto';
+import { createHmac,randomBytes,randomUUID,scryptSync,timingSafeEqual } from 'node:crypto';
 import { MemoryStore,type Store,type Data } from './store.js';
 import { registerResults } from './results.js';
 import { registerCatalog} from './catalog.js';
@@ -21,6 +21,7 @@ import { registerDental } from './dental.js';
 import { registerDashboard } from './dashboard.js';
 import { registerDentalChart } from './dental-chart.js';
 import { registerReportSettings } from './report-templates.js';
+import { registerIdempotency } from './idempotency.js';
 function fail(message:string,status=400):never{throw Object.assign(new Error(message),{status});}
 const fail409=(message:string):never=>fail(message,409);
 type Config={email:string;password:string;tenant:string;demo?:boolean;organizationName?:string;trustProxy?:number;resetSuperAdmin2fa?:boolean;builtInStarter?:boolean};
@@ -129,10 +130,16 @@ export function createApp(raw:Store=new MemoryStore(),config:Config={email:'',pa
   runAs(session.user,()=>next());
  });
  app.post('/api/logout',(req,res)=>{sessions.delete(tokenOf(req));res.clearCookie('careaxis',{path:'/'}).json({ok:true});});
+ registerIdempotency(app);
+ // Unfinished forms are kept in the browser tab encrypted with this key. It is different for every user and
+ // workspace and only sent to that signed-in user, so nobody else can read the draft. It changes when the server restarts.
+ const draftSecret=randomBytes(32),draftKeyOf=(u:SessionUser,use:string)=>createHmac('sha256',draftSecret).update(JSON.stringify([use,u.tenant,u.id])).digest();
  const organizations=registerOrganization(app,raw,tenant,organizationName);
- app.get('/api/me',async(_req,res)=>{
-  const u=currentUser(),stored=u.owner?null:(await store.list('users',tenant)).find(x=>x.id===u.id);
+ app.get('/api/me',async(req,res)=>{
+  const session=sessions.get(tokenOf(req)),u=currentUser(),stored=u.owner?null:(await store.list('users',tenant)).find(x=>x.id===u.id);
   res.json({name:u.name,email:u.email,phone:stored?.phone||'',role:u.role,roleLabel:ROLE_LABELS[u.role],owner:u.owner,accountOwner:!!stored?.accountOwner,doctorId:u.doctorId,capabilities:CAPABILITIES[u.role],
+   // Milliseconds left rather than a clock time, so a wrong clock on the computer does not matter.
+   sessionEndsIn:Math.max(0,(session?.expiry??0)-Date.now()),draft:{scope:draftKeyOf(u,'scope').toString('hex').slice(0,24),key:draftKeyOf(u,'key').toString('base64')},
    organization:organizations.summary(await organizations.orgOf(u.tenant))});
  });
  // Users edit their own name and phone. Email and role are changed by an administrator.

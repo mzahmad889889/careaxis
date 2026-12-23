@@ -9,7 +9,7 @@ const norm=s=>String(s||'').toLowerCase();
  * Top-bar search over pages the user can open, plus patients and lab orders already loaded for their role.
  * Ctrl+K (or Cmd+K) focuses it; arrow keys move, Enter opens, Escape closes.
  */
-export default function GlobalSearch({pages,patients,orders,onGo,onPatient,onOrder}){
+export default function GlobalSearch({pages,patients,orders,onGo,onPatient,onOrder,missing=[]}){
  const [q,setQ]=useState(''),[open,setOpen]=useState(false),[active,setActive]=useState(0);
  const input=useRef(null),box=useRef(null);
  useEffect(()=>{
@@ -46,7 +46,7 @@ export default function GlobalSearch({pages,patients,orders,onGo,onPatient,onOrd
   <input ref={input} role="combobox" aria-expanded={open&&!!q.trim()} aria-controls="global-search-results" aria-autocomplete="list" aria-activedescendant={open&&results[active]?'gs-'+active:undefined}
    aria-label={t('Search pages, patients and lab orders')} placeholder={t('Search… (Ctrl+K)')} value={q} onChange={e=>{setQ(e.target.value);setOpen(true);}} onFocus={()=>setOpen(true)} onKeyDown={onKey} maxLength={60}/>
   {open&&q.trim()&&<ul id="global-search-results" role="listbox" className="search-results">
-   {!results.length?<li className="search-empty" role="option" aria-disabled="true" aria-selected="false">{t('No matches')}</li>
+   {!results.length?<li className="search-empty" role="option" aria-disabled="true" aria-selected="false">{t('No matches for “{query}”',{query:q.trim()})}{missing.length>0&&<small>{t('Not searched, because not loaded yet: {list}.',{list:missing.join(t(', '))})}</small>}</li>
    :results.map((r,i)=><li key={r.key} id={'gs-'+i} role="option" aria-selected={i===active} className={i===active?'active':''} onMouseEnter={()=>setActive(i)} onMouseDown={e=>{e.preventDefault();choose(r);}}>
     <Icon name={icon[r.kind]} size={15}/><span><strong>{r.title}</strong><small>{r.sub}</small></span>
    </li>)}

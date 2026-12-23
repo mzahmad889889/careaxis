@@ -1,6 +1,8 @@
 import React,{useCallback,useEffect,useState} from 'react';
 import {api,Icon} from './ui.jsx';
 import {t} from './i18n.js';
+import {useLoad} from './resources.js';
+import {LoadGate,ErrorState,ConnectionBanner} from './states.jsx';
 import {SubscriptionsPage,PlatformSettingsPage,AllUsersPage} from './PlatformPages.jsx';
 
 // Super admin console on its own link (#superadmin). Sign-in: owner email and password, then a 6-digit
@@ -60,10 +62,8 @@ function SignIn({onSignedIn,LangToggle,lang,onLang}){
 }
 
 function Overview({go}){
- const [data,setData]=useState(null),[error,setError]=useState('');
- useEffect(()=>{api('superadmin/overview').then(setData).catch(e=>setError(e.message));},[]);
- if(error)return <div className="error" role="alert">{error}</div>;
- if(!data)return <p className="muted" role="status">{t('Loading…')}</p>;
+ const load=useLoad(()=>api('superadmin/overview'),[]),data=load.data;
+ if(!data)return <LoadGate load={load} kind="kpis" title={t('The overview could not be loaded')}/>;
  const tiles=[['Clinics',data.clinics,'clinics'],['Users',data.users,'users'],['Payments to review',data.pendingPayments,'clinics'],['Free trial',data.trial,'clinics'],['Active',data.active,'clinics'],['Trial ended',data.expired,'clinics'],['Suspended',data.suspended,'clinics']];
  return <>
   <div className="page-header"><div><h1>{t('Overview')}</h1><p>{t('Everything registered in CareAxis.')}</p></div></div>
@@ -72,8 +72,11 @@ function Overview({go}){
 }
 
 export default function SuperAdminApp({LangToggle,lang,onLang,theme,onTheme}){
- const [state,setState]=useState('checking'),[tab,setTab]=useState('overview'),[toast,setToast]=useState('');
- const check=useCallback(()=>api('superadmin/me').then(()=>setState('in')).catch(()=>setState('out')),[]);
+ const [state,setState]=useState('checking'),[error,setError]=useState(''),[tab,setTab]=useState('overview'),[toast,setToast]=useState('');
+ const check=useCallback(()=>api('superadmin/me').then(()=>setState('in')).catch(e=>{
+  // Only a clear "not signed in" ends the console; a lost connection does not.
+  if(e.status===401||e.status===403||e.status===404)setState('out');else{setError(e.message);setState(s=>s==='in'?s:'failed');}
+ }),[]);
  useEffect(()=>{check();},[check]);
  useEffect(()=>{if(!toast)return;const tm=setTimeout(()=>setToast(''),5000);return()=>clearTimeout(tm);},[toast]);
  // An expired console session (any 401) returns to sign-in.
@@ -81,6 +84,7 @@ export default function SuperAdminApp({LangToggle,lang,onLang,theme,onTheme}){
  const notify=useCallback(m=>setToast(m),[]);
  const signOut=async()=>{try{await api('superadmin/logout',{});}catch{/* already signed out */}setState('out');};
  if(state==='checking')return <div className="boot-screen" role="status"><span className="logo" aria-hidden="true">+</span><p>{t('Loading…')}</p></div>;
+ if(state==='failed')return <main className="login"><div className="login-card"><ErrorState title={t('The console could not be opened')} error={error} onRetry={()=>{setState('checking');check();}}/></div></main>;
  if(state==='out')return <SignIn onSignedIn={()=>{setState('in');setTab('overview');}} LangToggle={LangToggle} lang={lang} onLang={onLang}/>;
  const tabs=[['overview','Overview','dashboard'],['clinics','Clinics','users'],['users','All users','user'],['settings','Plans and sign-up','wallet']];
  return <div className="sa-shell">
@@ -90,6 +94,7 @@ export default function SuperAdminApp({LangToggle,lang,onLang,theme,onTheme}){
    <div className="sa-actions"><LangToggle lang={lang} onChange={onLang}/><button className="ghost icon" onClick={onTheme} aria-label={t('Theme: {name}. Change theme',{name:t(theme==='dark'?'Dark':theme==='light'?'Light':'System')})}><Icon name={theme==='dark'?'moon':theme==='light'?'sun':'monitor'} size={18}/></button><button className="secondary" onClick={signOut}><Icon name="logout" size={16}/>{t('Sign out')}</button></div>
   </header>
   <main className="content sa-content">
+   <ConnectionBanner/>
    {tab==='overview'&&<Overview go={setTab}/>}
    {tab==='clinics'&&<SubscriptionsPage notify={notify}/>}
    {tab==='users'&&<AllUsersPage notify={notify}/>}

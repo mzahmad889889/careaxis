@@ -1,0 +1,956 @@
+{
+ "generated": "2026-12-23",
+ "note": "pending means not tested in this audit; nothing pending is claimed to work.",
+ "features": [
+  {
+   "id": "patients-list",
+   "name": "Patient list",
+   "cases": {
+    "normal": {
+     "status": "pass",
+     "evidence": "e2e/responsive.mjs and e2e/quality.mjs: opens in EN/UR, light/dark, 12 widths, no script errors"
+    },
+    "empty": {
+     "status": "pass",
+     "evidence": "resources.test.js: only a confirmed empty answer counts"
+    },
+    "loading": {
+     "status": "pass",
+     "evidence": "flows: slow lists show placeholders"
+    },
+    "error": {
+     "status": "pass",
+     "evidence": "flows: \"list patients fails alone\" (500 and lost connection), resources.test.js"
+    },
+    "offline": {
+     "status": "pass",
+     "evidence": "flows: a failed refresh keeps the list"
+    },
+    "slow": {
+     "status": "pass",
+     "evidence": "flows: slow notice"
+    },
+    "no-results": {
+     "status": "pass",
+     "evidence": "flows: search on patients"
+    },
+    "denied": {
+     "status": "pass",
+     "evidence": "flows: role tests; server route rules in API tests"
+    },
+    "expired": {
+     "status": "pass",
+     "evidence": "flows: returns after session ended"
+    },
+    "invalid": {
+     "status": "na",
+     "reason": "No form"
+    },
+    "success": {
+     "status": "na",
+     "reason": "Read only"
+    }
+   }
+  },
+  {
+   "id": "patient-registration",
+   "name": "Patient registration",
+   "cases": {
+    "normal": {
+     "status": "pass",
+     "evidence": "e2e/responsive.mjs and e2e/quality.mjs: opens in EN/UR, light/dark, 12 widths, no script errors"
+    },
+    "empty": {
+     "status": "na",
+     "reason": "Form"
+    },
+    "loading": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: patient-registration/loading+slow: saving is shown and cannot be pressed twice"
+    },
+    "error": {
+     "status": "pass",
+     "evidence": "api.test.js messages"
+    },
+    "offline": {
+     "status": "pass",
+     "evidence": "flows: offline, saved once after reconnecting"
+    },
+    "slow": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: patient-registration/loading+slow: saving is shown and cannot be pressed twice"
+    },
+    "no-results": {
+     "status": "na",
+     "reason": "No search"
+    },
+    "denied": {
+     "status": "pass",
+     "evidence": "flows: role tests; server route rules in API tests"
+    },
+    "expired": {
+     "status": "pass",
+     "evidence": "flows: returns; other user gets nothing; sign-out deletes"
+    },
+    "invalid": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: patient-registration/invalid: missing and wrong entries are explained, nothing is saved"
+    },
+    "success": {
+     "status": "pass",
+     "evidence": "flows: success mark, exactly one record"
+    }
+   }
+  },
+  {
+   "id": "patient-record",
+   "name": "Patient record and dental chart",
+   "cases": {
+    "normal": {
+     "status": "pass",
+     "evidence": "e2e/responsive.mjs and e2e/quality.mjs: opens in EN/UR, light/dark, 12 widths, no script errors"
+    },
+    "empty": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: patient-record/empty: a new patient has explained, empty sections"
+    },
+    "loading": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: patient-record/loading+slow: a waiting page says so and never claims to be empty | patient-record/loading+slow (dental tab): a waiting page says so and never claims to be empty"
+    },
+    "error": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: patient-record/error (dental tab): a failed load is named and can be retried | patient-record/error: a failed load is named and can be retried | patient-record/error (saving a tooth): the reason is shown in the tooth form"
+    },
+    "offline": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: patient-record/offline (dental tab): what is on screen stays, and the page recovers | patient-record/offline (saving): the entry stays and the user is told | patient-record/offline: what is on screen stays, and the page recovers"
+    },
+    "slow": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: patient-record/loading+slow: a waiting page says so and never claims to be empty | patient-record/loading+slow (dental tab): a waiting page says so and never claims to be empty"
+    },
+    "no-results": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: patient-record/no-results: searching tests while suggesting"
+    },
+    "denied": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: patient-record/denied: a doctor cannot open a patient of someone else"
+    },
+    "expired": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: patient-record/expired: the form comes back after signing in"
+    },
+    "invalid": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: patient-record/invalid: teeth that do not exist are refused | patient-record/invalid: missing and wrong entries are explained, nothing is saved"
+    },
+    "success": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: patient-record/success: saved once and confirmed | patient-record/success: a tooth is saved and shown again"
+    }
+   }
+  },
+  {
+   "id": "doctors",
+   "name": "Doctors",
+   "cases": {
+    "normal": {
+     "status": "pass",
+     "evidence": "e2e/responsive.mjs and e2e/quality.mjs: opens in EN/UR, light/dark, 12 widths, no script errors"
+    },
+    "empty": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: doctors/empty: an empty list says so, without an error"
+    },
+    "loading": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: doctors/loading+slow: a waiting page says so and never claims to be empty"
+    },
+    "error": {
+     "status": "pass",
+     "evidence": "flows: \"list doctors fails alone\" (500 and lost connection), resources.test.js"
+    },
+    "offline": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: doctors/offline: what is on screen stays, and the page recovers | doctors/offline (saving): the entry stays and the user is told"
+    },
+    "slow": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: doctors/loading+slow: a waiting page says so and never claims to be empty"
+    },
+    "no-results": {
+     "status": "pass",
+     "evidence": "flows: search on clinic/doctors"
+    },
+    "denied": {
+     "status": "pass",
+     "evidence": "flows: role tests; server route rules in API tests"
+    },
+    "expired": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: doctors/expired: the form comes back after signing in"
+    },
+    "invalid": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: doctors/invalid: missing and wrong entries are explained, nothing is saved"
+    },
+    "success": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: doctors/success: saved once and confirmed"
+    }
+   }
+  },
+  {
+   "id": "lab-orders",
+   "name": "Lab orders",
+   "cases": {
+    "normal": {
+     "status": "pass",
+     "evidence": "e2e/responsive.mjs and e2e/quality.mjs: opens in EN/UR, light/dark, 12 widths, no script errors"
+    },
+    "empty": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: lab-orders/empty: an empty list says so, without an error"
+    },
+    "loading": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: lab-orders/loading+slow: a waiting page says so and never claims to be empty"
+    },
+    "error": {
+     "status": "pass",
+     "evidence": "flows: \"list orders fails alone\" (500 and lost connection), resources.test.js"
+    },
+    "offline": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: lab-orders/offline: what is on screen stays, and the page recovers | lab-orders/offline (saving): the entry stays and the user is told"
+    },
+    "slow": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: lab-orders/loading+slow: a waiting page says so and never claims to be empty"
+    },
+    "no-results": {
+     "status": "pass",
+     "evidence": "flows: search on lab/orders"
+    },
+    "denied": {
+     "status": "pass",
+     "evidence": "flows: role tests; server route rules in API tests"
+    },
+    "expired": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: lab-orders/expired: the form comes back after signing in"
+    },
+    "invalid": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: lab-orders/invalid: missing and wrong entries are explained, nothing is saved"
+    },
+    "success": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: lab-orders/success: saved once and confirmed"
+    }
+   }
+  },
+  {
+   "id": "lab-tests",
+   "name": "Manage tests",
+   "cases": {
+    "normal": {
+     "status": "pass",
+     "evidence": "e2e/responsive.mjs and e2e/quality.mjs: opens in EN/UR, light/dark, 12 widths, no script errors"
+    },
+    "empty": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: lab-tests/empty: an empty list says so, without an error"
+    },
+    "loading": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: lab-tests/loading+slow: a waiting page says so and never claims to be empty"
+    },
+    "error": {
+     "status": "pass",
+     "evidence": "flows: \"list catalog fails alone\" (500 and lost connection), resources.test.js"
+    },
+    "offline": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: lab-tests/offline: what is on screen stays, and the page recovers | lab-tests/offline (saving): the entry stays and the user is told"
+    },
+    "slow": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: lab-tests/loading+slow: a waiting page says so and never claims to be empty"
+    },
+    "no-results": {
+     "status": "pass",
+     "evidence": "flows: search on lab/tests"
+    },
+    "denied": {
+     "status": "pass",
+     "evidence": "flows: role tests; server route rules in API tests"
+    },
+    "expired": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: lab-tests/expired: the user returns to the page and is told"
+    },
+    "invalid": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: lab-tests/invalid: missing and wrong entries are explained, nothing is saved"
+    },
+    "success": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: lab-tests/success: saved once and confirmed"
+    }
+   }
+  },
+  {
+   "id": "lab-packages",
+   "name": "Test packages",
+   "cases": {
+    "normal": {
+     "status": "pass",
+     "evidence": "e2e/responsive.mjs and e2e/quality.mjs: opens in EN/UR, light/dark, 12 widths, no script errors"
+    },
+    "empty": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: lab-packages/empty: an empty list says so, without an error"
+    },
+    "loading": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: lab-packages/loading+slow: a waiting page says so and never claims to be empty"
+    },
+    "error": {
+     "status": "pass",
+     "evidence": "flows: \"list lab-packages fails alone\" (500 and lost connection), resources.test.js"
+    },
+    "offline": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: lab-packages/offline: what is on screen stays, and the page recovers | lab-packages/offline (saving): the entry stays and the user is told"
+    },
+    "slow": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: lab-packages/loading+slow: a waiting page says so and never claims to be empty"
+    },
+    "no-results": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: lab-packages/no-results: lab/packages"
+    },
+    "denied": {
+     "status": "pass",
+     "evidence": "flows: role tests; server route rules in API tests"
+    },
+    "expired": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: lab-packages/expired: the user returns to the page and is told"
+    },
+    "invalid": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: lab-packages/invalid: missing and wrong entries are explained, nothing is saved"
+    },
+    "success": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: lab-packages/success: saved once and confirmed"
+    }
+   }
+  },
+  {
+   "id": "lab-results",
+   "name": "Samples, results, verification, reports, barcodes",
+   "cases": {
+    "normal": {
+     "status": "pass",
+     "evidence": "API tests; screens open in responsive run"
+    },
+    "empty": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: accounting/empty, settings/empty, lab-results/empty, users/empty: a brand-new workspace opens everywhere | lab-results/empty (reports): an empty list says so, without an error"
+    },
+    "loading": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: lab-results/loading+slow (reports): a waiting page says so and never claims to be empty"
+    },
+    "error": {
+     "status": "pass",
+     "evidence": "flows: \"samples of an order\" (samples panel only)"
+    },
+    "offline": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: lab-results/offline (reports): what is on screen stays, and the page recovers"
+    },
+    "slow": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: lab-results/loading+slow (reports): a waiting page says so and never claims to be empty"
+    },
+    "no-results": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: lab-results/no-results: lab/reports"
+    },
+    "denied": {
+     "status": "pass",
+     "evidence": "flows: role tests; server route rules in API tests"
+    },
+    "expired": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: lab-results/expired: a test report comes back after signing in"
+    },
+    "invalid": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: lab-results/normal+success+invalid: collect, process, enter, return, verify | lab-results/invalid: a sample is only rejected with a category and a reason, then replaced"
+    },
+    "success": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: lab-results/normal+success+invalid: collect, process, enter, return, verify"
+    }
+   }
+  },
+  {
+   "id": "dental",
+   "name": "Dental treatments and packages",
+   "cases": {
+    "normal": {
+     "status": "pass",
+     "evidence": "e2e/responsive.mjs and e2e/quality.mjs: opens in EN/UR, light/dark, 12 widths, no script errors"
+    },
+    "empty": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: dental/empty: an empty list says so, without an error"
+    },
+    "loading": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: dental/loading+slow: a waiting page says so and never claims to be empty"
+    },
+    "error": {
+     "status": "pass",
+     "evidence": "flows: \"list dental/treatments fails alone\" (500 and lost connection), resources.test.js"
+    },
+    "offline": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: dental/offline: what is on screen stays, and the page recovers | dental/offline (saving): the entry stays and the user is told"
+    },
+    "slow": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: dental/loading+slow: a waiting page says so and never claims to be empty"
+    },
+    "no-results": {
+     "status": "pass",
+     "evidence": "flows: dental search"
+    },
+    "denied": {
+     "status": "pass",
+     "evidence": "flows: role tests; server route rules in API tests"
+    },
+    "expired": {
+     "status": "pass",
+     "evidence": "flows: treatment and package forms return"
+    },
+    "invalid": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: dental/invalid: missing and wrong entries are explained, nothing is saved"
+    },
+    "success": {
+     "status": "pass",
+     "evidence": "flows: saved exactly once"
+    }
+   }
+  },
+  {
+   "id": "pharmacy-stock",
+   "name": "Medicine stock",
+   "cases": {
+    "normal": {
+     "status": "pass",
+     "evidence": "e2e/responsive.mjs and e2e/quality.mjs: opens in EN/UR, light/dark, 12 widths, no script errors"
+    },
+    "empty": {
+     "status": "pass",
+     "evidence": "flows: unmatched search versus empty stock"
+    },
+    "loading": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: pharmacy-stock/loading+slow: a waiting page says so and never claims to be empty"
+    },
+    "error": {
+     "status": "pass",
+     "evidence": "flows: \"list medicines fails alone\" (500 and lost connection), resources.test.js"
+    },
+    "offline": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: pharmacy-stock/offline: what is on screen stays, and the page recovers | pharmacy-stock/offline (saving): the entry stays and the user is told"
+    },
+    "slow": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: pharmacy-stock/loading+slow: a waiting page says so and never claims to be empty"
+    },
+    "no-results": {
+     "status": "pass",
+     "evidence": "flows: unmatched search"
+    },
+    "denied": {
+     "status": "pass",
+     "evidence": "flows: role tests; server route rules in API tests"
+    },
+    "expired": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: pharmacy-stock/expired: the form comes back after signing in"
+    },
+    "invalid": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: pharmacy-stock/invalid: missing and wrong entries are explained, nothing is saved"
+    },
+    "success": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: pharmacy-stock/success: saved once and confirmed | pharmacy-stock/success: set quantity is confirmed and recorded"
+    }
+   }
+  },
+  {
+   "id": "pharmacy-import",
+   "name": "Medicine import",
+   "cases": {
+    "normal": {
+     "status": "pass",
+     "evidence": "flows: 150 rows"
+    },
+    "empty": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: pharmacy-import/empty+invalid: empty, wrong and incomplete files are explained"
+    },
+    "loading": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: pharmacy-import/loading+slow+offline: progress is shown and an offline import keeps its rows"
+    },
+    "error": {
+     "status": "pass",
+     "evidence": "flows: interrupted half way, no stock doubled"
+    },
+    "offline": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: pharmacy-import/loading+slow+offline: progress is shown and an offline import keeps its rows"
+    },
+    "slow": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: pharmacy-import/loading+slow+offline: progress is shown and an offline import keeps its rows"
+    },
+    "no-results": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: pharmacy-import/no-results: no rows left to check is said, and all rows can be shown again"
+    },
+    "denied": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: pharmacy-import/denied: only pharmacy staff can import"
+    },
+    "expired": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: pharmacy-import/expired: an ended session is explained and nothing is saved"
+    },
+    "invalid": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: pharmacy-import/empty+invalid: empty, wrong and incomplete files are explained"
+    },
+    "success": {
+     "status": "pass",
+     "evidence": "flows: 150 records with stock 5"
+    }
+   }
+  },
+  {
+   "id": "pharmacy-sale",
+   "name": "Sale and checkout",
+   "cases": {
+    "normal": {
+     "status": "pass",
+     "evidence": "e2e/responsive.mjs and e2e/quality.mjs: opens in EN/UR, light/dark, 12 widths, no script errors"
+    },
+    "empty": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: pharmacy-sale/empty: an empty list says so, without an error | pharmacy-sale/empty (history): an empty list says so, without an error"
+    },
+    "loading": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: pharmacy-sale/loading+slow: a waiting page says so and never claims to be empty | pharmacy-sale/loading+slow (history): a waiting page says so and never claims to be empty"
+    },
+    "error": {
+     "status": "pass",
+     "evidence": "flows: lost answer lowers stock once"
+    },
+    "offline": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: pharmacy-sale/offline (history): what is on screen stays, and the page recovers | pharmacy-sale/offline: what is on screen stays, and the page recovers"
+    },
+    "slow": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: pharmacy-sale/loading+slow: a waiting page says so and never claims to be empty | pharmacy-sale/loading+slow (history): a waiting page says so and never claims to be empty"
+    },
+    "no-results": {
+     "status": "na",
+     "reason": "No search"
+    },
+    "denied": {
+     "status": "pass",
+     "evidence": "flows: role tests; server route rules in API tests"
+    },
+    "expired": {
+     "status": "pass",
+     "evidence": "flows: sale returns"
+    },
+    "invalid": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: pharmacy-sale/invalid: more than the stock is refused and nothing changes"
+    },
+    "success": {
+     "status": "pass",
+     "evidence": "flows: receipt shown"
+    }
+   }
+  },
+  {
+   "id": "accounting",
+   "name": "Payments, expenses, summary",
+   "cases": {
+    "normal": {
+     "status": "pass",
+     "evidence": "e2e/responsive.mjs and e2e/quality.mjs: opens in EN/UR, light/dark, 12 widths, no script errors"
+    },
+    "empty": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: accounting/empty (payments): an empty list says so, without an error | accounting/empty (expenses): an empty list says so, without an error | accounting/empty, settings/empty, lab-results/empty, users/empty: a brand-new workspace opens everywhere"
+    },
+    "loading": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: accounting/loading+slow (payments): a waiting page says so and never claims to be empty | accounting/loading+slow (expenses): a waiting page says so and never claims to be empty | accounting/loading+slow (summary): a waiting page says so and never claims to be empty"
+    },
+    "error": {
+     "status": "pass",
+     "evidence": "flows: lost answer, lost twice; idempotency.test.ts payment once"
+    },
+    "offline": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: accounting/offline (summary): what is on screen stays, and the page recovers | accounting/offline (saving): the entry stays and the user is told | accounting/offline (payments): what is on screen stays, and the page recovers | accounting/offline (expenses): what is on screen stays, and the page recovers"
+    },
+    "slow": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: accounting/loading+slow (payments): a waiting page says so and never claims to be empty | accounting/loading+slow (expenses): a waiting page says so and never claims to be empty | accounting/loading+slow (summary): a waiting page says so and never claims to be empty"
+    },
+    "no-results": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: accounting/no-results: a period without records shows zero and says so"
+    },
+    "denied": {
+     "status": "pass",
+     "evidence": "flows: role tests; server route rules in API tests"
+    },
+    "expired": {
+     "status": "pass",
+     "evidence": "flows: expense form returns"
+    },
+    "invalid": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: accounting/success+invalid: a payment cannot exceed the bill and is recorded once | accounting/invalid: missing and wrong entries are explained, nothing is saved"
+    },
+    "success": {
+     "status": "pass",
+     "evidence": "flows: double click saves once"
+    }
+   }
+  },
+  {
+   "id": "users",
+   "name": "Users",
+   "cases": {
+    "normal": {
+     "status": "pass",
+     "evidence": "e2e/responsive.mjs and e2e/quality.mjs: opens in EN/UR, light/dark, 12 widths, no script errors"
+    },
+    "empty": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: users/empty: an empty list says so, without an error | accounting/empty, settings/empty, lab-results/empty, users/empty: a brand-new workspace opens everywhere"
+    },
+    "loading": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: users/loading+slow: a waiting page says so and never claims to be empty"
+    },
+    "error": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: users/error: a failed load is named and can be retried"
+    },
+    "offline": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: users/offline (saving): the entry stays and the user is told | users/offline: what is on screen stays, and the page recovers"
+    },
+    "slow": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: users/loading+slow: a waiting page says so and never claims to be empty"
+    },
+    "no-results": {
+     "status": "pass",
+     "evidence": "flows: search on admin/users"
+    },
+    "denied": {
+     "status": "pass",
+     "evidence": "flows: \"Not available for your role\""
+    },
+    "expired": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: users/expired: the user returns to the page and is told"
+    },
+    "invalid": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: users/invalid: a used email and a weak password are refused | users/invalid: missing and wrong entries are explained, nothing is saved"
+    },
+    "success": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: users/success: saved once and confirmed"
+    }
+   }
+  },
+  {
+   "id": "settings",
+   "name": "Settings",
+   "cases": {
+    "normal": {
+     "status": "pass",
+     "evidence": "e2e/responsive.mjs and e2e/quality.mjs: opens in EN/UR, light/dark, 12 widths, no script errors"
+    },
+    "empty": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: accounting/empty, settings/empty, lab-results/empty, users/empty: a brand-new workspace opens everywhere"
+    },
+    "loading": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: settings/loading+slow: a waiting page says so and never claims to be empty"
+    },
+    "error": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: settings/error: a failed load is named and can be retried"
+    },
+    "offline": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: settings/offline (saving): the entry stays and the user is told | settings/offline: what is on screen stays, and the page recovers"
+    },
+    "slow": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: settings/loading+slow: a waiting page says so and never claims to be empty"
+    },
+    "no-results": {
+     "status": "na",
+     "reason": "Settings has no search or filter"
+    },
+    "denied": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: settings/denied: staff see their own profile, not the report header"
+    },
+    "expired": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: settings/expired: the form comes back after signing in"
+    },
+    "invalid": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: settings/invalid: missing and wrong entries are explained, nothing is saved"
+    },
+    "success": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: settings/success: saved once and confirmed"
+    }
+   }
+  },
+  {
+   "id": "sign-in",
+   "name": "Sign-in and session",
+   "cases": {
+    "normal": {
+     "status": "pass",
+     "evidence": "flows: role tests sign in"
+    },
+    "empty": {
+     "status": "na",
+     "reason": "Form"
+    },
+    "loading": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: sign-in/loading+slow+success: progress, then the workspace"
+    },
+    "error": {
+     "status": "pass",
+     "evidence": "flows: sign-in explains a connection problem"
+    },
+    "offline": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: sign-in/invalid+offline: a wrong password and no connection are explained"
+    },
+    "slow": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: sign-in/loading+slow+success: progress, then the workspace"
+    },
+    "no-results": {
+     "status": "na",
+     "reason": "No search"
+    },
+    "denied": {
+     "status": "na",
+     "reason": "Public"
+    },
+    "expired": {
+     "status": "pass",
+     "evidence": "flows: warning before the end; return to page"
+    },
+    "invalid": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: sign-in/invalid+offline: a wrong password and no connection are explained"
+    },
+    "success": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: sign-in/loading+slow+success: progress, then the workspace"
+    }
+   }
+  },
+  {
+   "id": "public-site",
+   "name": "Public website and sign-up",
+   "cases": {
+    "normal": {
+     "status": "pass",
+     "evidence": "e2e/responsive.mjs and e2e/quality.mjs: opens in EN/UR, light/dark, 12 widths, no script errors"
+    },
+    "empty": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: public-site/empty+offline: no plans yet, and no connection"
+    },
+    "loading": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: public-site/loading+slow+error: the home page stays useful without its plans"
+    },
+    "error": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: public-site/success+error: plans can be retried, then a new clinic opens its workspace | public-site/loading+slow+error: the home page stays useful without its plans"
+    },
+    "offline": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: public-site/empty+offline: no plans yet, and no connection"
+    },
+    "slow": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: public-site/loading+slow+error: the home page stays useful without its plans"
+    },
+    "no-results": {
+     "status": "na",
+     "reason": "No search"
+    },
+    "denied": {
+     "status": "na",
+     "reason": "Public"
+    },
+    "expired": {
+     "status": "na",
+     "reason": "Public"
+    },
+    "invalid": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: public-site/invalid: sign-up explains mismatched passwords and a used email"
+    },
+    "success": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: public-site/success+error: plans can be retried, then a new clinic opens its workspace"
+    }
+   }
+  },
+  {
+   "id": "super-admin",
+   "name": "Super Admin console",
+   "cases": {
+    "normal": {
+     "status": "pass",
+     "evidence": "e2e/responsive.mjs and e2e/quality.mjs: opens in EN/UR, light/dark, 12 widths, no script errors"
+    },
+    "empty": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: super-admin/empty (clinics): an empty list says so, without an error | super-admin/empty (users): an empty list says so, without an error"
+    },
+    "loading": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: super-admin/loading+slow (clinics): a waiting page says so and never claims to be empty | super-admin/loading+slow (users): a waiting page says so and never claims to be empty | super-admin/loading+slow (plans): a waiting page says so and never claims to be empty"
+    },
+    "error": {
+     "status": "pass",
+     "evidence": "flows: super admin error state"
+    },
+    "offline": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: super-admin/offline (saving): the entry stays and the user is told | super-admin/offline (clinics): what is on screen stays, and the page recovers | super-admin/offline (users): what is on screen stays, and the page recovers | super-admin/offline (plans): what is on screen stays, and the page recovers"
+    },
+    "slow": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: super-admin/loading+slow (clinics): a waiting page says so and never claims to be empty | super-admin/loading+slow (users): a waiting page says so and never claims to be empty | super-admin/loading+slow (plans): a waiting page says so and never claims to be empty"
+    },
+    "no-results": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: super-admin/no-results: superadmin clinics | super-admin/no-results: superadmin users"
+    },
+    "denied": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: super-admin/denied: a clinic administrator only gets the sign-in"
+    },
+    "expired": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: super-admin/expired: an ended session returns to the sign-in"
+    },
+    "invalid": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: super-admin/invalid: a wrong sign-in is explained | super-admin/invalid: missing and wrong entries are explained, nothing is saved"
+    },
+    "success": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: super-admin/success: saved once and confirmed | super-admin/success: a clinic is suspended and opened again"
+    }
+   }
+  },
+  {
+   "id": "notifications-search",
+   "name": "Notifications and global search",
+   "cases": {
+    "normal": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: notifications-search/normal+no-results: search finds people, orders and pages, and names a failed search"
+    },
+    "empty": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: notifications-search/empty: an empty list says so, without an error"
+    },
+    "loading": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: notifications-search/loading+slow: a waiting page says so and never claims to be empty"
+    },
+    "error": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: notifications-search/error: a failed load is named and can be retried"
+    },
+    "offline": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: notifications-search/offline: what is on screen stays, and the page recovers"
+    },
+    "slow": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: notifications-search/loading+slow: a waiting page says so and never claims to be empty"
+    },
+    "no-results": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: notifications-search/normal+no-results: search finds people, orders and pages, and names a failed search"
+    },
+    "denied": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: notifications-search/denied: search and bell show only what the role may see"
+    },
+    "expired": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: notifications-search/success+expired: a notification opens its record; an ended session leads to sign-in"
+    },
+    "invalid": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: notifications-search/invalid: unusual text is searched as plain text"
+    },
+    "success": {
+     "status": "pass",
+     "evidence": "e2e/states.mjs: notifications-search/success+expired: a notification opens its record; an ended session leads to sign-in | notifications-search/success (slow refresh): a notification that was opened does not come back as unread"
+    }
+   }
+  }
+ ]
+}

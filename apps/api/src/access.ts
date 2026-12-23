@@ -27,7 +27,7 @@ export const can=(user:SessionUser,cap:Capability)=>CAPABILITIES[user.role].incl
 const R=(method:string,pattern:string,cap:Capability|null):[string,RegExp,Capability|null]=>[method,new RegExp('^/api/'+pattern+'$'),cap];
 const ID='[^/]+';
 export const ROUTE_RULES:[string,RegExp,Capability|null][]=[
- R('GET','me',null),R('PATCH','me',null),R('POST','me/password',null),R('POST','logout',null),
+ R('GET','me',null),R('PATCH','me',null),R('POST','me/password',null),R('POST','logout',null),R('POST',`requests/${ID}/resolve`,null),
  R('GET','organization',null),R('GET','organization/logo',null),
  R('GET','notifications',null),R('GET','dashboard',null),R('POST','notifications/read',null),
  R('GET',`patients/${ID}/record`,'patients.view'),R('POST',`patients/${ID}/suggestions`,'suggestions.create'),

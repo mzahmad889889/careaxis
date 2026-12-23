@@ -193,10 +193,10 @@ describe('super admin console',()=>{
   expect((await request(app).post('/api/superadmin/login').send({email:OWNER.email,password:'Wrong-password-1'})).status).toBe(401);
   const step1=await request(app).post('/api/superadmin/login').send(OWNER);
   expect(step1.body.next).toBe('code');
-  const secret=(await raw.list('superadmin','_platform'))[0].secret;
+  const {secret,lastStep}=(await raw.list('superadmin','_platform'))[0];
   expect((await request(app).post('/api/superadmin/verify').send({token:step1.body.token,code:'000000'})).status).toBe(401);
-  // A code already used (by the beforeEach sign-in) cannot be used again.
-  expect((await request(app).post('/api/superadmin/verify').send({token:step1.body.token,code:totp(secret)})).status).toBe(401);
+  // The code already used (by the beforeEach sign-in) cannot be used again, also when a new 30-second step has begun.
+  expect((await request(app).post('/api/superadmin/verify').send({token:step1.body.token,code:totp(secret,lastStep*30_000)})).status).toBe(401);
   // Clinic sessions never open the console, and the console cookie never opens clinic data.
   expect((await owner.get('superadmin/users')).status).toBe(401);
   for(let i=0;i<5;i++)await request(app).post('/api/superadmin/login').send({email:OWNER.email,password:'Wrong-password-1'});

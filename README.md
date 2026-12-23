@@ -64,6 +64,7 @@ For MongoDB persistence, set `DEMO_MODE=false`, `MONGODB_URI`, `ADMIN_EMAIL`, an
 - Subscriptions with manual payment: clinics pay outside the app (bank transfer, JazzCash or EasyPaisa) and enter the transaction ID, at sign-up or later in Settings. New workspaces start on a free trial; a payment under review keeps them open; when the trial ends without a paid or pending subscription, the workspace can only sign in and send a payment. The super admin approves or rejects payments under Clinics, and sets the plans, monthly prices, trial length, payment instructions and whether sign-up is open under Plans and sign-up (super admin console). No prices or bank details are preset.
 - Settings (every role): edit your name and phone, change your password; workspace administrators also see the subscription and payment history.
 - Top-bar search (Ctrl+K): pages the user can open, plus patients (name, MR number, phone, CNIC) and lab orders (order number, patient) that the user's role can see.
+- Connection and session safety: lists fail and retry separately, unfinished forms are kept encrypted in the browser tab for the same user until they sign in again (up to 4 hours), and a save whose answer was lost is checked before it is sent again.
 
 ## Next milestones
 
@@ -73,12 +74,12 @@ Result correction from review back to processing is supported, with a required r
 
 | Area | Current state |
 | --- | --- |
-| Laboratory workflow | Demo supports patient registration, catalog lookup, priced order creation, collection/processing, results, review, verification and printing. The single administrator manages the catalog. Per-investigation samples with Code 128 labels, ID lookup, and sample rejection with recollection are implemented; label-printer integration and analyzer interfaces are not. |
+| Laboratory workflow | Demo supports patient registration, catalog lookup, priced order creation, collection/processing, results, review, verification and printing. Administrators manage the catalog. Per-investigation samples with Code 128 labels, ID lookup, and sample rejection with recollection are implemented; label-printer integration and analyzer interfaces are not. |
 | Clinic OPD | Doctors and patient assignment are implemented; appointments, queue, EMR, prescriptions and referrals are roadmap. |
 | Pharmacy | Stock, CSV import, quantity adjustments with history, low-stock flags and multi-item sales are implemented; suppliers and purchase orders, batch/lot tracking, returns and controlled-drug records are roadmap. |
 | Billing and finance | Payments against lab and pharmacy bills, amounts due, expenses and range summaries are implemented; refunds, discounts, double-entry ledger, shift/cash closing and invoices are roadmap. |
 | Employees | Staff profiles, roles, rosters, attendance, leave and payroll are roadmap. |
-| SaaS organization management | One configured organization and administrator per server; tenant onboarding, staff roles and branch access are roadmap. |
+| SaaS organization management | Clinic sign-up, trials, manual subscription payments, staff users with roles and the Super Admin console are implemented; branches are roadmap. |
 
 This is a development demo, not a production-ready clinical or financial system. See [PROGRESS.md](PROGRESS.md) for the current checkpoint and verification status.
 

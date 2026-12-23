@@ -66,6 +66,9 @@ describe('report header settings',()=>{
   const value={heading:'Example LABORATORY',address:'Example Road, Example City',phone:'03000000000',email:'lab@example.test',collectedAt:'Example Laboratory',signatures:[{title:'Medical Lab Technician',lines:'DMLT'},{title:'Dr Example',lines:'MBBS\nPathologist'}]};
   expect((await call('put','report-settings',value)).body).toEqual(value);
   expect((await call('put','report-settings',{...value,extra:1})).status).toBe(400);
+  expect((await call('put','report-settings',{...value,email:'not-an-email'})).status).toBe(400);
+  expect((await call('put','report-settings',{...value,email:''})).status).toBe(200);
+  expect((await call('put','report-settings',value)).status).toBe(200);
   await call('post','users',{name:'Example Lab',email:'lab.user@lab.test',role:'lab',password:PW});
   const lab=(await request(app).post('/api/login').send({email:'lab.user@lab.test',password:PW})).headers['set-cookie'];
   expect((await call('get','report-settings',undefined,lab)).body).toEqual(value);

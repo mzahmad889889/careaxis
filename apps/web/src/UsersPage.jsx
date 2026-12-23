@@ -1,6 +1,8 @@
 import React,{useEffect,useState} from 'react';
 import {IconButton,api,Icon,Dialog,Empty,PageHeader,date} from './ui.jsx';
 import {t} from './i18n.js';
+import {useLoad} from './resources.js';
+import {LoadGate,SearchField,NoMatch} from './states.jsx';
 import {SpecialtyField} from './doctorCategories.jsx';
 
 export const ROLE_OPTIONS=[['reception','Receptionist','Registers patients, creates lab orders, collects samples and takes payments.'],['lab','Lab assistant','Lab worklist: sample collection and rejection, entering results.'],['doctor','Doctor','Sees only assigned patients, their orders and reports; reviews and verifies results.'],['pharmacy','Pharmacist','Medicine stock, imports and sales.'],['accounts','Accountant','Accounting summary, payments and expenses.'],['admin','Administrator','Full access, including users, tests and prices.']];
@@ -76,25 +78,25 @@ export function ChangePasswordDialog({onClose,onSaved}){
 }
 
 export default function UsersPage({ownerEmail,notify,onDoctorsChanged,startAdding,onAddClosed}){
- const [users,setUsers]=useState(null),[error,setError]=useState(''),[editing,setEditing]=useState(startAdding?'new':null),[resetting,setResetting]=useState(null),[busyId,setBusyId]=useState(''),[role,setRole]=useState('');
- const load=()=>api('users').then(setUsers).catch(e=>setError(e.message));
- useEffect(()=>{load();},[]);
+ const [error,setError]=useState(''),[query,setQuery]=useState(''),[editing,setEditing]=useState(startAdding?'new':null),[resetting,setResetting]=useState(null),[busyId,setBusyId]=useState(''),[role,setRole]=useState('');
+ const list=useLoad(()=>api('users'),[]),users=list.data,load=list.retry;
  const saved=(u,msg)=>{if(editing==='new')onAddClosed?.();setEditing(null);load();if(u.role==='doctor')onDoctorsChanged();notify(msg);};
  const toggle=async u=>{setBusyId(u.id);setError('');try{await api('users/'+u.id,{active:!u.active},'PATCH');load();notify(u.active?t('{name} can no longer sign in.',{name:u.name}):t('{name} can sign in again.',{name:u.name}));}catch(e){setError(e.message);}finally{setBusyId('');}};
- const shown=(users||[]).filter(u=>!role||u.role===role);
+ const q=query.trim().toLowerCase(),shown=(users||[]).filter(u=>(!role||u.role===role)&&[u.name,u.email,u.phone].join(' ').toLowerCase().includes(q));
  return <>
   <PageHeader title={t('Users')} description={t('Staff accounts and what each role can do.')}><button className="primary" onClick={()=>setEditing('new')}><Icon name="plus" size={16}/>{t('Add user')}</button></PageHeader>
   {error&&<div className="error" role="alert">{error}</div>}
   <section className="card">
-   <div className="toolbar"><label className="inline-select">{t('Role')}<select value={role} onChange={e=>setRole(e.target.value)}><option value="">{t('All roles')}</option>{ROLE_OPTIONS.map(([k,l])=><option key={k} value={k}>{t(l)}</option>)}</select></label><span className="toolbar-note">{t('Owner account: {email} (set in server settings)',{email:ownerEmail})}</span></div>
-   {!users?<p className="muted pad" role="status">{t('Loading…')}</p>:!users.length?<Empty icon="users" title={t('No staff accounts yet')} detail={t('Add receptionists, lab assistants, doctors, pharmacists and accountants so each person signs in with their own account.')} action={t('Add user')} onAction={()=>setEditing('new')}/>
+   <div className="toolbar"><SearchField label={t('Search users')} placeholder={t('Name, email or phone')} value={query} onChange={setQuery}/><label className="inline-select">{t('Role')}<select value={role} onChange={e=>setRole(e.target.value)}><option value="">{t('All roles')}</option>{ROLE_OPTIONS.map(([k,l])=><option key={k} value={k}>{t(l)}</option>)}</select></label><span className="toolbar-note">{t('Owner account: {email} (set in server settings)',{email:ownerEmail})}</span></div>
+   <LoadGate load={list} card={false} title={t('Users could not be loaded')}>{()=>!users.length?<Empty icon="users" title={t('No staff accounts yet')} detail={t('Add receptionists, lab assistants, doctors, pharmacists and accountants so each person signs in with their own account.')} action={t('Add user')} onAction={()=>setEditing('new')}/>
+   :!shown.length?<NoMatch title={t('No users found')} query={query.trim()} filtered={!!role} onClear={()=>{setQuery('');setRole('');}}/>
    :<div className="tablewrap"><table className="table"><thead><tr><th>{t('Name')}</th><th>{t('Email')}</th><th>{t('Role')}</th><th>{t('Phone')}</th><th>{t('Status')}</th><th>{t('Updated')}</th><th><span className="sr-only">{t('Actions')}</span></th></tr></thead>
     <tbody>{shown.map(u=><tr key={u.id} className={u.active?'':'inactive'}>
      <td><strong>{u.name}</strong></td><td>{u.email}</td><td>{roleLabel(u.role)}</td><td>{u.phone||<span className="muted">—</span>}</td>
      <td><span className={'badge '+(u.active?'badge-success':'badge-neutral')}>{u.active?t('Active'):t('Disabled')}</span></td>
      <td className="nowrap">{date(u.updatedAt)}</td>
      <td className="row-actions"><IconButton icon="edit" label={t('Edit {name}',{name:u.name})} onClick={()=>setEditing(u)}/><IconButton icon="key" label={t('Reset password of {name}',{name:u.name})} onClick={()=>setResetting(u)}/>{u.active?<IconButton icon="ban" tone="danger" label={t('Disable {name}',{name:u.name})} disabled={busyId===u.id} onClick={()=>toggle(u)}/>:<IconButton icon="restore" tone="primary" label={t('Enable {name}',{name:u.name})} disabled={busyId===u.id} onClick={()=>toggle(u)}/>}</td>
-    </tr>)}</tbody></table>{!shown.length&&<p className="table-empty">{t('No users with this role.')}</p>}</div>}
+    </tr>)}</tbody></table></div>}</LoadGate>
   </section>
   {editing&&<UserForm user={editing==='new'?null:editing} onClose={()=>{if(editing==='new')onAddClosed?.();setEditing(null);}} onSaved={saved}/>}
   {resetting&&<ResetPasswordDialog user={resetting} onClose={()=>setResetting(null)} onSaved={msg=>{setResetting(null);notify(msg);}}/>}
