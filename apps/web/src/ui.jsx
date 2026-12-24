@@ -13,7 +13,7 @@ const paths={
  book:'M4 3h14a2 2 0 0 1 2 2v16H6a3 3 0 0 1 0-6h14 M4 3v15 M8 7h8 M8 11h5',
  report:'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6 M8 12h8 M8 16h6',
  search:'M21 21l-5-5 M18 10a8 8 0 1 0-16 0 8 8 0 0 0 16 0',
- plus:'M12 5v14 M5 12h14',arrow:'M5 12h14 M13 6l6 6-6 6',check:'M5 12l4 4L19 6',
+ plus:'M12 5v14 M5 12h14',arrow:'M5 12h14 M13 6l6 6-6 6',back:'M19 12H5 M11 6l-6 6 6 6',check:'M5 12l4 4L19 6',
  clock:'M12 8v4l3 2 M22 12a10 10 0 1 0-20 0 10 10 0 0 0 20 0',
  close:'M6 6l12 12 M18 6L6 18',logout:'M9 5H4v14h5 M10 12h11 M17 8l4 4-4 4',
  refresh:'M20 7v5h-5 M4 17v-5h5 M6 6a8 8 0 0 1 14 6 M18 18a8 8 0 0 1-14-6',
@@ -69,6 +69,8 @@ export function PageHeader({title,description,children}){return <div className="
 /** Icon-only action with a visible tooltip and an accessible name (label). */
 // Moves the tooltip sideways when the button is close to the edge of the screen.
 const keepTipVisible=e=>{const r=e.currentTarget.getBoundingClientRect(),half=Math.min(120,e.currentTarget.dataset.tip.length*3.6+10)+8,mid=r.left+r.width/2,edge=document.documentElement.clientWidth;e.currentTarget.style.setProperty('--tip-shift',Math.round(Math.max(half-mid,Math.min(0,edge-half-mid)))+'px');};
+/** "Back" as an arrow. The label is read aloud and shown as a tip; with href it is a link. */
+export function BackButton({label,href,...props}){const Tag=href?'a':'button';return <Tag {...(href?{href}:{type:'button'})} className="icon-btn back-btn" aria-label={label} data-tip={label} onPointerEnter={keepTipVisible} onFocus={keepTipVisible} {...props}><Icon name="back" size={18}/></Tag>;}
 export function IconButton({icon,label,onClick,disabled,tone,...props}){return <button type="button" className={'icon-btn'+(tone?' '+tone:'')} aria-label={label} data-tip={label} onPointerEnter={keepTipVisible} onFocus={keepTipVisible} onClick={onClick} disabled={disabled} {...props}><Icon name={icon} size={17}/></button>;}
 export const date=value=>value?new Date(value).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'—';
 export const stages=['Ordered','Collected','Processing','Review','Verified'];

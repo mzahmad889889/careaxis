@@ -1,5 +1,5 @@
 import React,{useEffect,useState} from 'react';
-import {api,Icon,BrandLogo,money} from './ui.jsx';
+import {api,Icon,BackButton,BrandLogo,money} from './ui.jsx';
 import {t,plural} from './i18n.js';
 import {useLoad} from './resources.js';
 import {LoadGate,ConnectionBanner} from './states.jsx';
@@ -55,7 +55,7 @@ export default function SignupPage({onDone,onCancel,plan:chosen}){
    await onDone();
   }catch(err){setError(err.message);if(err.status===409)setStep(0);}finally{setBusy(false);}
  };
- if(options&&!options.open)return <main className="login"><div className="login-card"><h1>{t('Create account')}</h1><div className="callout">{t('New sign-ups are closed. Contact the CareAxis team.')}</div><button className="secondary block" onClick={onCancel}>{t('Back to sign in')}</button></div></main>;
+ if(options&&!options.open)return <main className="login"><div className="login-card"><h1>{t('Create account')}</h1><div className="callout">{t('New sign-ups are closed. Contact the CareAxis team.')}</div><BackButton label={t('Back to sign in')} onClick={onCancel}/></div></main>;
  return <main className="login">
   <ConnectionBanner/>
   <div className="login-card signup-card">
@@ -74,7 +74,7 @@ export default function SignupPage({onDone,onCancel,plan:chosen}){
      <label>{t('Confirm password')}<input type="password" required value={f.confirm} onChange={e=>set('confirm',e.target.value)} autoComplete="new-password"/>{f.confirm&&f.confirm!==f.password&&<span className="field-error">{t('Passwords do not match.')}</span>}</label>
     </div>
     {error&&<div className="error" role="alert">{error}</div>}
-    <div className="form-actions"><button type="button" className="secondary" onClick={onCancel}>{t('Back to sign in')}</button><button className="primary">{t('Next')}</button></div>
+    <div className="form-actions"><BackButton label={t('Back to sign in')} onClick={onCancel}/><button className="primary">{t('Next')}</button></div>
    </form>}
    {step===1&&<form className="form" onSubmit={next}>
     <h1>{t('Logo and address')}</h1>
@@ -87,7 +87,7 @@ export default function SignupPage({onDone,onCancel,plan:chosen}){
     <label>{t('Address')} <span className="optional">{t('Optional')}</span><input maxLength={200} value={f.address} onChange={e=>set('address',e.target.value)} autoComplete="street-address"/></label>
     <label>{t('City')} <span className="optional">{t('Optional')}</span><input maxLength={60} value={f.city} onChange={e=>set('city',e.target.value)} autoComplete="address-level2"/></label>
     {error&&<div className="error" role="alert">{error}</div>}
-    <div className="form-actions"><button type="button" className="secondary" onClick={()=>{setError('');setStep(0);}}>{t('Back')}</button><button className="primary">{t('Next')}</button></div>
+    <div className="form-actions"><BackButton label={t('Back')} onClick={()=>{setError('');setStep(0);}}/><button className="primary">{t('Next')}</button></div>
    </form>}
    {step===2&&<form className="form" onSubmit={submit}>
     <h1>{t('Plan and payment')}</h1>
@@ -97,7 +97,7 @@ export default function SignupPage({onDone,onCancel,plan:chosen}){
       {payNow?<PaymentFields options={options} value={pay} onChange={setPay} setupDue/>:<><PlanPicker options={options} value={pay} onChange={c=>setPay(p=>({...p,...c,amount:planReady(c)?String(planPrice(c,options)+options.setupFee):''}))}/><p className="hint">{t('You pay nothing now. You can change the plan and send your payment any time from Settings.')}</p></>}
     </>}
     {error&&<div className="error" role="alert">{error}</div>}
-    <div className="form-actions"><button type="button" className="secondary" disabled={busy} onClick={()=>{setError('');setStep(1);}}>{t('Back')}</button><button className="primary" disabled={busy||!options||!planReady(pay)||(payNow&&!paymentReady(pay))}>{busy?t('Creating…'):t('Create account')}</button></div>
+    <div className="form-actions"><BackButton label={t('Back')} disabled={busy} onClick={()=>{setError('');setStep(1);}}/><button className="primary" disabled={busy||!options||!planReady(pay)||(payNow&&!paymentReady(pay))}>{busy?t('Creating…'):t('Create account')}</button></div>
    </form>}
   </div>
  </main>;

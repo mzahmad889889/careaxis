@@ -957,7 +957,7 @@ export default {
  "Clinic and laboratory management. Results are flagged only against limits your laboratory enters; CareAxis does not provide medical advice.":"کلینک اور لیبارٹری کا انتظام۔ نتائج پر نشان صرف آپ کی لیبارٹری کی درج کردہ حدود سے لگتا ہے؛ CareAxis طبی مشورہ نہیں دیتا۔",
  "{n}-day free trial. No card needed to start.":"{n} دن کی مفت آزمائش۔ شروع کرنے کے لیے کارڈ کی ضرورت نہیں۔",
  "per month":"ماہانہ",
- "← Home":"→ ہوم",
+ "Back to home":"ہوم پر واپس",
  "Add the quantity and update price and discount":"مقدار شامل کریں اور قیمت و رعایت اپ ڈیٹ کریں",
  "All rows":"تمام قطاریں",
  "Check":"جانچ",

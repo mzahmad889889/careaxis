@@ -1,5 +1,5 @@
 import React,{useCallback,useEffect,useState} from 'react';
-import {api,Icon,BrandLogo} from './ui.jsx';
+import {api,Icon,BackButton,BrandLogo} from './ui.jsx';
 import {t} from './i18n.js';
 import {useLoad} from './resources.js';
 import {LoadGate,ErrorState,ConnectionBanner} from './states.jsx';
@@ -25,7 +25,7 @@ function SignIn({onSignedIn,LangToggle,lang,onLang}){
  const copy=async()=>{try{await navigator.clipboard.writeText(setup.secret);setCopied(true);}catch{/* select manually */}};
  return <main className="login">
   <div className="login-card sa-card">
-   <div className="login-lang"><a className="link small-link" href="#home">{t('← Home')}</a><LangToggle lang={lang} onChange={onLang}/></div>
+   <div className="login-lang"><BackButton label={t('Back to home')} href="#home"/><LangToggle lang={lang} onChange={onLang}/></div>
    <div className="login-brand"><BrandLogo/><div><strong>CareAxis</strong><span>{t('Super admin console')}</span></div></div>
    {stage==='password'&&<form className="form" onSubmit={password}>
     <h1>{t('Super admin sign-in')}</h1>

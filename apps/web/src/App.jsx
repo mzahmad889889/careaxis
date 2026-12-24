@@ -1,5 +1,5 @@
 import React,{Suspense,useCallback,useEffect,useMemo,useState} from 'react';
-import {IconButton,api,Icon,BrandLogo,Dialog,Empty,Badge,PageHeader,money,date,stages,todayISO,ageText,CanContext} from './ui.jsx';
+import {IconButton,BackButton,api,Icon,BrandLogo,Dialog,Empty,Badge,PageHeader,money,date,stages,todayISO,ageText,CanContext} from './ui.jsx';
 import NotificationBell from './NotificationBell.jsx';
 import GlobalSearch from './GlobalSearch.jsx';
 import Landing from './Landing.jsx';
@@ -63,7 +63,7 @@ function Login({demo,organizationName,onLogin,notice,lang,onLang,onSignup,onHome
  const signIn=async body=>{setBusy(true);setError('');try{await api('login',body);await onLogin();}catch(e){setError(e.message);}finally{setBusy(false);}};
  return <main className="login">
   <div className="login-card">
-   <div className="login-lang"><button type="button" className="link small-link" onClick={onHome}>{t('← Home')}</button><LangToggle lang={lang} onChange={onLang}/></div>
+   <div className="login-lang"><BackButton label={t('Back to home')} onClick={onHome}/><LangToggle lang={lang} onChange={onLang}/></div>
    <div className="login-brand"><BrandLogo/><div><strong>{t('CareAxis')}</strong><span>{organizationName}</span></div></div>
    <h1>{t('Sign in')}</h1>
    {notice&&<div role="status" className="callout">{notice}</div>}

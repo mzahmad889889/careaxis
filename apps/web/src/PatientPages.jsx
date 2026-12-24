@@ -57,7 +57,7 @@ export function RegisterPatientPage({patients,doctors,patient,organization,notif
     <button className="action-tile" onClick={()=>onNewOrder(saved.id)}><Icon name="lab" size={20}/><span><strong>{t('Lab order')}</strong><small>{t('Order investigations for this patient')}</small></span></button>
     <button className="action-tile" onClick={()=>onSell(saved.id)}><Icon name="pill" size={20}/><span><strong>{t('Pharmacy sale')}</strong><small>{t('Dispense medicines')}</small></span></button>
     <button className="action-tile" onClick={()=>setSaved(null)}><Icon name="plus" size={20}/><span><strong>{t('Register another')}</strong><small>{t('Start a new registration')}</small></span></button>
-    <button className="action-tile" onClick={onViewAll}><Icon name="users" size={20}/><span><strong>{t('All patients')}</strong><small>{t('Back to the patient list')}</small></span></button>
+    <button className="action-tile" onClick={onViewAll}><Icon name="back" size={20} data-dir=""/><span><strong>{t('All patients')}</strong><small>{t('Back to the patient list')}</small></span></button>
    </div>
   </section>
   {slip&&<VisitSlipDialog patient={saved} doctors={doctors} visit={saved.visit} organization={organization} notify={notify} onClose={()=>setSlip(false)}/>}
