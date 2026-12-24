@@ -89,3 +89,12 @@ Run `npm test` for API tests and `npm run build` for API compilation and React p
 
 Set ORGANIZATION_NAME in your local environment and restart the API to change the workspace name and report header. Blank values use CareAxis Laboratory; names longer than 100 characters are rejected. This display name is public through /api/config. It is current deployment branding, not a historical issuer snapshot: reprinting an older report uses the current configured name.
 
+
+## Desktop app
+
+`desktop/` is a small Electron window for Windows and Mac that opens the live site. It stores no clinic data; the web app inside it updates with every deployment, so a new installer is needed only when `desktop/` changes (and now and then for Electron's own security updates).
+
+- Try it: `cd desktop && npm install && npm start`. Test it: `npm test` (uses a local test page only).
+- Windows installer: `npm run dist:win` writes `desktop/dist/CareAxis-Setup.exe`. The Mac file can only be built on a Mac.
+- Publish both: raise `version` in `desktop/package.json`, then push a tag such as `desktop-v1.0.0`. GitHub builds them and creates the release that the website's download buttons use. That release must be the repository's latest one.
+- The files are not signed with a paid certificate yet, so Windows and Mac show a warning the first time.

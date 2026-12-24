@@ -11,3 +11,5 @@ backups
 *.pem
 *.key
 docs
+desktop
+.github

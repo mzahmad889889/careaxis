@@ -5,6 +5,7 @@ import {useLoad} from './resources.js';
 import {LoadGate,useDraft,DraftNote,DraftStatus} from './states.jsx';
 import {ChangePasswordDialog} from './UsersPage.jsx';
 import {PaymentFields,paymentPayload,paymentReady,readLogo} from './SignupPage.jsx';
+import {DesktopDownloads,inDesktopApp} from './desktop.jsx';
 import {BranchSettings} from './branches.jsx';
 import {moduleNames,planPrice} from './plans.jsx';
 
@@ -116,6 +117,7 @@ export default function SettingsPage({me,onMeChanged,notify}){
     {me.owner?<p className="hint">{t('The owner password is set in the server settings (ADMIN_PASSWORD).')}</p>
     :<><p className="muted">{t('Changing your password signs you out on your other devices.')}</p><div className="form-actions start"><button className="secondary" onClick={()=>setChanging(true)}>{t('Change password')}</button></div></>}
    </section>
+   {!inDesktopApp&&<section className="card pad settings-section" aria-labelledby="desktop-head"><h2 id="desktop-head" className="card-title"><Icon name="monitor" size={18}/>{t('Desktop app')}</h2><p className="muted">{t('Open CareAxis from its own icon, in its own window. It uses the same account and records, and needs the internet.')}</p><DesktopDownloads/></section>}
    {me.role==='admin'&&!org?.blocked&&<LogoSettings organization={org} onChanged={onMeChanged} notify={notify}/>}
    {me.role==='admin'&&!org?.blocked&&(me.canAddBranches||me.branches.length>1)&&<BranchSettings me={me} onChanged={onMeChanged} notify={notify}/>}
    {me.role==='admin'&&!org?.blocked&&<ReportSettings notify={notify} several={me.branches.length>1}/>}

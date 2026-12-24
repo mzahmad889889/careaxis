@@ -1,6 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {api,Icon,BrandLogo,money} from './ui.jsx';
 import {t,plural} from './i18n.js';
+import {DesktopDownloads,inDesktopApp} from './desktop.jsx';
 import {CustomHint,ModuleChecks,PlanFeatures,customPrice,recommended} from './plans.jsx';
 
 // Public home page. Every statement here describes what the product actually does; there are no
@@ -54,7 +55,7 @@ const PROMISES=[
  ['moon','Light and dark mode, works on phones'],
 ];
 const FAQ=[
- ['Do I need to install anything?','No. CareAxis runs in the browser on a computer, tablet or phone. Create an account and your workspace is ready.'],
+ ['Do I need to install anything?','No. CareAxis runs in the browser on a computer, tablet or phone. If you prefer, there is also a desktop app for Windows and Mac.'],
  ['Can other clinics see our patients?','No. Each clinic gets its own workspace, and every request is limited to the signed-in user’s workspace. Within a clinic, each role sees only what it needs; doctors see only their assigned patients.'],
  ['Does CareAxis interpret results or suggest reference ranges?','No. Results are flagged only against the limits your laboratory enters. CareAxis does not add clinical ranges or interpretations.'],
  ['How do we pay?','Choose a plan, pay by bank transfer, JazzCash or EasyPaisa, and enter the transaction ID. The CareAxis team confirms it. You can keep working while the payment is reviewed.'],
@@ -202,6 +203,13 @@ export default function Landing({lang,onLang,theme,onTheme,onSignIn,onSignUp,dem
      :<div className="lp-plan-empty reveal"><p>{t('Plans and prices are announced when you create your account. Start with the free trial; you only pay when you choose a plan.')}</p>{signupOpen&&<button className="primary" onClick={onSignUp}>{t('Start free trial')}</button>}</div>}
     </div>
    </section>
+
+   {!inDesktopApp&&<section className="lp-section" id="desktop" aria-labelledby="desktop-h">
+    <div className="lp-wrap lp-card lp-desktop reveal">
+     <div><p className="lp-eyebrow">{t('Desktop app')}</p><h2 id="desktop-h">{t('CareAxis on your desktop')}</h2><p className="lp-lead lp-sub">{t('Open CareAxis from its own icon, in its own window. It uses the same account and records, and needs the internet.')}</p></div>
+     <DesktopDownloads large/>
+    </div>
+   </section>}
 
    <section className="lp-section" id="faq" aria-labelledby="faq-h">
     <div className="lp-wrap lp-two lp-faq-grid">
