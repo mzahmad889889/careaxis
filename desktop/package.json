@@ -1,7 +1,7 @@
 {
   "name": "careaxis-desktop",
   "productName": "CareAxis",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "CareAxis for Windows and Mac",
   "author": "CareAxis",
   "private": true,
@@ -21,11 +21,47 @@
   "build": {
     "appId": "tech.themz.careaxis",
     "productName": "CareAxis",
-    "files": ["main.cjs", "offline.html"],
-    "directories": { "output": "dist" },
-    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "build/icon.png", "artifactName": "CareAxis-Setup.${ext}" },
-    "nsis": { "oneClick": true, "perMachine": false, "createDesktopShortcut": true, "createStartMenuShortcut": true, "deleteAppDataOnUninstall": true },
-    "mac": { "target": [{ "target": "dmg", "arch": ["universal"] }], "icon": "build/icon-mac.png", "category": "public.app-category.medical", "identity": "-", "hardenedRuntime": false, "artifactName": "CareAxis.${ext}" },
+    "files": [
+      "main.cjs",
+      "offline.html"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "artifactName": "CareAxis-Setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "deleteAppDataOnUninstall": true
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "icon": "build/icon-mac.png",
+      "category": "public.app-category.medical",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "artifactName": "CareAxis.${ext}"
+    },
     "electronFuses": {
       "runAsNode": false,
       "enableNodeOptionsEnvironmentVariable": false,

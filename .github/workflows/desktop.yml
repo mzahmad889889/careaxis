@@ -13,7 +13,7 @@ jobs:
       matrix:
         include:
           - { os: windows-latest, script: 'dist:win', file: CareAxis-Setup.exe }
-          - { os: macos-latest, script: 'dist:mac', file: CareAxis.dmg }
+          - { os: macos-15-intel, script: 'dist:mac', file: CareAxis.dmg }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults: { run: { working-directory: desktop } }
