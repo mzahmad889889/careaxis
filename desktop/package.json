@@ -1,7 +1,7 @@
 {
   "name": "careaxis-desktop",
   "productName": "CareAxis",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "CareAxis for Windows and Mac",
   "author": "CareAxis",
   "private": true,
@@ -23,6 +23,7 @@
     "productName": "CareAxis",
     "files": [
       "main.cjs",
+      "update.cjs",
       "offline.html"
     ],
     "directories": {
@@ -45,7 +46,8 @@
       "perMachine": false,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "deleteAppDataOnUninstall": true
+      "deleteAppDataOnUninstall": true,
+      "differentialPackage": false
     },
     "mac": {
       "target": [
@@ -70,6 +72,18 @@
       "enableEmbeddedAsarIntegrityValidation": true,
       "onlyLoadAppFromAsar": true,
       "grantFileProtocolExtraPrivileges": false
+    },
+    "publish": {
+      "provider": "generic",
+      "url": "https://github.com/mzahmad889889/careaxis/releases/latest/download"
+    }
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
+  },
+  "overrides": {
+    "electron-updater": {
+      "semver": "^7.8.6"
     }
   }
 }

@@ -2,10 +2,11 @@
 // signing in, permissions and records stay on the server, and the page gets no access to the computer.
 const {app,BrowserWindow,Menu,dialog,nativeTheme,screen,session,shell}=require('electron');
 const fs=require('node:fs'),path=require('node:path');
+const updates=require('./update.cjs');
 
 // Only a development run may point at another server; an installed app always opens the live site.
 const HOME=new URL((!app.isPackaged&&process.env.CAREAXIS_URL)||'https://careaxis.themz.tech');
-const START=HOME.origin+'/#signin',DOWNLOADS='https://github.com/mzahmad889889/careaxis/releases/latest';
+const START=HOME.origin+'/#signin';
 const inApp=url=>{try{return new URL(url).origin===HOME.origin;}catch{return false;}};
 const openOutside=url=>{try{if(['https:','mailto:','tel:'].includes(new URL(url).protocol))shell.openExternal(url);}catch{/* not a link */}};
 
@@ -31,14 +32,14 @@ function createWindow(){
  if(maximized)win.maximize();
  const page=win.webContents;
  win.once('ready-to-show',()=>win.show());
- win.on('close',savePlace);win.on('closed',()=>{win=null;});
+ win.on('close',savePlace);win.on('closed',()=>{win=null;updates.windowClosed();});
  // No internet, or the server is being updated: show a page with "Try again" instead of a blank window.
  page.on('did-fail-load',(_e,code,_text,url,main)=>{if(main&&code!==-3&&inApp(url))showOffline();});
  page.on('did-navigate',(_e,url,status)=>{if(status>=500&&inApp(url))showOffline();});
  // The web page asks before unsaved entries are lost; without this the window would just refuse to close.
  page.on('will-prevent-unload',e=>{
   const answer=dialog.showMessageBoxSync(win,{type:'warning',title:'CareAxis',message:'You have unsaved entries.',detail:'If you leave now, they may be lost.',buttons:['Stay','Leave'],defaultId:0,cancelId:0,noLink:true});
-  if(answer===1)e.preventDefault();
+  if(answer===1)e.preventDefault();else updates.stay();
  });
  win.loadURL(START);
 }
@@ -58,7 +59,7 @@ function menu(){
   {role:'editMenu'},
   {label:'&View',submenu:[{label:'Reload',accelerator:'CmdOrCtrl+R',click:()=>win&&(inApp(win.webContents.getURL())?win.webContents.reload():win.loadURL(START))},{type:'separator'},{role:'resetZoom'},{role:'zoomIn'},{role:'zoomOut'},{type:'separator'},{role:'togglefullscreen'},...(app.isPackaged?[]:[{role:'toggleDevTools'}])]},
   {role:'windowMenu'},
-  {role:'help',submenu:[{label:'Open CareAxis in the browser',click:()=>openOutside(HOME.origin)},{label:'Get the latest version',click:()=>openOutside(DOWNLOADS)},{type:'separator'},{label:'About CareAxis',click:()=>dialog.showMessageBox(win,{type:'info',title:'About CareAxis',message:'CareAxis',detail:`Desktop version ${app.getVersion()}`,noLink:true})}]},
+  {role:'help',submenu:[{label:'Open CareAxis in the browser',click:()=>openOutside(HOME.origin)},{label:'Check for updates',click:()=>updates.check(true)},{type:'separator'},{label:'About CareAxis',click:()=>dialog.showMessageBox(win,{type:'info',title:'About CareAxis',message:'CareAxis',detail:`Desktop version ${app.getVersion()}`,noLink:true})}]},
  ]);
 }
 
@@ -70,7 +71,7 @@ else{
   const allowed=(permission,url)=>permission==='clipboard-sanitized-write'&&inApp(url);
   session.defaultSession.setPermissionRequestHandler((contents,permission,done)=>done(allowed(permission,contents?.getURL()||'')));
   session.defaultSession.setPermissionCheckHandler((_c,permission,origin)=>allowed(permission,origin));
-  Menu.setApplicationMenu(menu());createWindow();
+  Menu.setApplicationMenu(menu());createWindow();updates.start(()=>win);
   app.on('activate',()=>{if(!win)createWindow();});
  });
  app.on('window-all-closed',()=>{if(process.platform!=='darwin')app.quit();});

@@ -97,4 +97,5 @@ Set ORGANIZATION_NAME in your local environment and restart the API to change th
 - Try it: `cd desktop && npm install && npm start`. Test it: `npm test` (uses a local test page only).
 - Windows installer: `npm run dist:win` writes `desktop/dist/CareAxis-Setup.exe`. The Mac file can only be built on a Mac.
 - Publish both: raise `version` in `desktop/package.json`, then push a tag such as `desktop-v1.0.0`. GitHub builds them and creates the release that the website's download buttons use. That release must be the repository's latest one.
+- Updates: installed apps look at the latest release 15 seconds after opening and every 4 hours (or Help > Check for updates). Windows downloads the new version, checks it against `latest.yml` and installs it when CareAxis closes. Mac only offers the download, because Apple allows automatic updates only for apps signed with a paid certificate. Anyone who can publish a release here can send software to every clinic's computer, so protect the GitHub account with two-step sign-in.
 - The files are not signed with a paid certificate yet, so Windows and Mac show a warning the first time.

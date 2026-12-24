@@ -8,15 +8,16 @@ import {createRequire} from 'node:module';
 import {_electron} from 'playwright-core';
 const dir=path.dirname(path.dirname(fileURLToPath(import.meta.url))),electron=createRequire(import.meta.url)('electron');
 const results=[],check=(name,ok,note='')=>{results.push(ok);console.log((ok?'ok   ':'FAIL ')+name+(ok?'':' '+note));};
-let status=200;
+let status=200,release='';
 const server=http.createServer((q,r)=>{
+ if(q.url==='/latest'){r.writeHead(release?200:500,{'Content-Type':'application/json'});return r.end(JSON.stringify({tag_name:release}));}
  if(q.url==='/leave'){r.writeHead(302,{Location:'https://example.com/redirected'});return r.end();}
  r.writeHead(status,{'Content-Type':'text/html','Set-Cookie':'careaxis=test; HttpOnly; SameSite=Strict; Path=/'});
  r.end('<title>CareAxis test page</title><h1>Test page</h1><a id="out" href="https://example.com/a">out</a><a id="redirect" href="/leave">r</a><a id="tab" target="_blank" href="https://example.com/tab">tab</a><a id="file" target="_blank" href="file:///C:/Windows/win.ini">file</a>');
 });
 await new Promise(ok=>server.listen(0,'127.0.0.1',ok));
 const port=server.address().port,base='http://127.0.0.1:'+port,profile=mkdtempSync(path.join(os.tmpdir(),'careaxis-desktop-'));
-const start=()=>_electron.launch({executablePath:electron,args:[dir,'--user-data-dir='+profile],env:{...process.env,CAREAXIS_URL:base}});
+const start=(more={})=>_electron.launch({executablePath:electron,args:[dir,'--user-data-dir='+profile],env:{...process.env,CAREAXIS_URL:base,...more}});
 let app=await start(),page=await app.firstWindow();
 await page.waitForSelector('h1');
 check('opens on the sign-in page',page.url()===base+'/#signin',page.url());
@@ -48,6 +49,19 @@ check('Try again returns to CareAxis',page.url()===base+'/#signin',page.url());
 const second=await start().then(a=>a.waitForEvent('close',{timeout:8000}).then(()=>'ended'),()=>'ended').catch(()=>'still open');
 check('a second copy does not open',second==='ended'&&app.windows().length===1,second);
 await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setBounds({x:60,y:60,width:900,height:640}));
+await app.close();
+// A new version: told once, never pushed; the menu check always answers.
+release='desktop-v99.0.0';app=await start({CAREAXIS_LATEST:base+'/latest'});page=await app.firstWindow();
+await app.evaluate(({shell,dialog})=>{globalThis.said=[];globalThis.opened=[];globalThis.pick=1;dialog.showMessageBox=(...a)=>{const o=a.at(-1);globalThis.said.push(o);return Promise.resolve({response:globalThis.pick});};shell.openExternal=u=>{globalThis.opened.push(u);return Promise.resolve();};});
+const said=()=>app.evaluate(()=>globalThis.said.map(o=>({message:o.message,safe:!o.buttons||o.defaultId===1})));
+const ask=async()=>{const n=(await said()).length;await app.evaluate(({Menu})=>{Menu.getApplicationMenu().items.flatMap(i=>i.submenu?.items||[]).find(i=>i.label==='Check for updates').click();});for(let i=0;i<40&&(await said()).length===n;i++)await page.waitForTimeout(100);return (await said()).slice(n).map(s=>s.message).join('|');};
+for(let i=0;i<60&&!(await said()).length;i++)await page.waitForTimeout(100);
+const first=await said();check('says that a new version exists, with Later as the safe default',first.length===1&&/99\.0\.0/.test(first[0].message)&&first[0].safe,JSON.stringify(first));
+check('Later opens nothing',(await app.evaluate(()=>globalThis.opened.length))===0);
+await app.evaluate(()=>{globalThis.pick=0;});await ask();check('Download opens the published file',(await app.evaluate(()=>globalThis.opened.join()))==='https://github.com/mzahmad889889/careaxis/releases/latest/download/CareAxis.dmg');
+const answers={};for(const v of ['desktop-v0.0.1','desktop-v'+(await app.evaluate(({app})=>app.getVersion())),'desktop-v99.0','latest<b>']){release=v;answers[v]=await ask();}
+check('older, same and malformed versions are not offered',Object.values(answers).every(a=>a==='You have the latest version.'),JSON.stringify(answers));
+release='';check('a failed check says so',/could not check/.test(await ask()));
 await app.close();
 // Offline from the start; the window comes back where it was.
 await new Promise(ok=>{server.closeAllConnections();server.close(ok);});

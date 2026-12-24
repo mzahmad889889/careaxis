@@ -22,11 +22,21 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
+      # Installed apps compare this version with the release tag, so the two must agree.
+      - if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: test "$GITHUB_REF_NAME" = "desktop-v$(node -p "require('./package.json').version")"
       - run: npm ci
       - run: npm test
       - run: npm run ${{ matrix.script }}
       - uses: actions/upload-artifact@v4
-        with: { name: '${{ matrix.file }}', path: 'desktop/dist/${{ matrix.file }}', if-no-files-found: error }
+        with:
+          name: ${{ matrix.file }}
+          if-no-files-found: error
+          # latest.yml (Windows only) tells installed apps which version is newest, with its checksum.
+          path: |
+            desktop/dist/${{ matrix.file }}
+            desktop/dist/latest.yml
   release:
     if: startsWith(github.ref, 'refs/tags/desktop-v')
     needs: build
@@ -36,5 +46,5 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with: { path: files, merge-multiple: true }
-      - run: gh release create "$GITHUB_REF_NAME" files/CareAxis-Setup.exe files/CareAxis.dmg --repo "$GITHUB_REPOSITORY" --title "CareAxis ${GITHUB_REF_NAME#desktop-}" --notes "CareAxis for Windows and Mac. You need an internet connection and your CareAxis account."
+      - run: gh release create "$GITHUB_REF_NAME" files/CareAxis-Setup.exe files/CareAxis.dmg files/latest.yml --repo "$GITHUB_REPOSITORY" --title "CareAxis ${GITHUB_REF_NAME#desktop-}" --notes "CareAxis for Windows and Mac. You need an internet connection and your CareAxis account."
         env: { GH_TOKEN: '${{ github.token }}' }
