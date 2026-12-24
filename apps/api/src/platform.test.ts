@@ -57,6 +57,32 @@ describe('sign-up and separate workspaces',()=>{
   expect((await login('clinic1@example.test')).status).toBe(200);
  });
 
+ it('lets an administrator change and remove the logo of their own workspace',async()=>{
+  const JPG='data:image/jpeg;base64,'+Buffer.from([0xff,0xd8,0xff,0xe0,1,2,3]).toString('base64');
+  const a=await signup(1,{logo:PNG}),b=await signup(2),org=async(c:any)=>(await c.get('me')).body.organization;
+  const before=await org(a);expect(before.logoVersion).toBeTruthy();
+  const put=await a.put('organization/logo',{logo:JPG});expect(put.status).toBe(200);
+  expect(await org(a)).toMatchObject({hasLogo:true,logoVersion:put.body.logoVersion});expect(put.body.logoVersion).not.toBe(before.logoVersion);
+  expect((await a.get('organization/logo')).headers['content-type']).toBe('image/jpeg');
+  // Nobody else's workspace changed; a clinic and the main workspace without a logo can add one.
+  for(const c of [b,owner]){expect(await org(c)).toMatchObject({hasLogo:false,logoVersion:null});expect((await c.get('organization/logo')).status).toBe(404);}
+  for(const c of [b,owner]){expect((await c.put('organization/logo',{logo:PNG})).status).toBe(200);expect((await org(c)).hasLogo).toBe(true);expect((await c.get('organization/logo')).headers['content-type']).toBe('image/png');}
+  // The largest allowed file fits; anything else is refused and the saved logo stays.
+  const big=(n:number)=>'data:image/jpeg;base64,'+Buffer.concat([Buffer.from([0xff,0xd8,0xff]),Buffer.alloc(n-3)]).toString('base64');
+  expect((await a.put('organization/logo',{logo:big(300_000)})).status).toBe(200);
+  for(const bad of [{},{logo:''},{logo:FAKE_PNG},{logo:SVG},{logo:big(300_001)},{logo:PNG,tenant:'main'}])expect((await a.put('organization/logo',bad)).status).toBe(400);
+  expect((await a.get('organization/logo')).body.length).toBe(300_000);
+  // Staff see it but cannot change it; signed out nothing is possible.
+  await a.post('users',{name:'Example Lab A',email:'lab.a@example.test',role:'lab',password:PW});const lab=as(cookieOf(await login('lab.a@example.test')));
+  expect((await lab.get('organization/logo')).status).toBe(200);expect((await lab.put('organization/logo',{logo:PNG})).status).toBe(403);expect((await lab.del('organization/logo')).status).toBe(403);
+  expect((await request(app).put('/api/organization/logo').send({logo:PNG})).status).toBe(401);
+  for(const c of [a,owner]){expect((await c.del('organization/logo')).status).toBe(200);expect(await org(c)).toMatchObject({hasLogo:false,logoVersion:null});expect((await c.get('organization/logo')).status).toBe(404);expect((await c.del('organization/logo')).status).toBe(200);}
+  expect((await org(b)).hasLogo).toBe(true);
+  // Read-only once the trial is over.
+  await raw.update('organizations','_platform',(await raw.list('organizations','_platform')).find(o=>o.email==='clinic2@example.test')!.id,{trialEndsAt:new Date(0).toISOString()});
+  expect((await b.put('organization/logo',{logo:PNG})).status).toBe(402);expect((await b.del('organization/logo')).status).toBe(402);
+ });
+
  it('keeps each workspace’s records apart',async()=>{
   await owner.post('patients',{name:'Example Main Patient',sex:'Female',ageYears:30});
   const a=await signup(1),b=await signup(2);

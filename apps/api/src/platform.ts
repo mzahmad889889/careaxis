@@ -202,12 +202,15 @@ export function registerSignup(app:Express,raw:Store,startSession:SessionStarter
 /** Signed-in routes: the user's own workspace and its subscription payments. */
 export function registerOrganization(app:Express,raw:Store,defaultTenant:string,defaultName:string){
  const orgOf=async(tenant:string)=>tenant===defaultTenant?null:(await raw.list('organizations',PLATFORM)).find(o=>o.id===tenant)||null;
- const summary=(org:Data|null)=>org?{name:org.name,hasLogo:!!org.hasLogo,email:org.email,phone:org.phone,address:org.address,city:org.city,payments:org.payments||[],plan:planOf(org),setupDue:setupDue(org),...subscriptionState(org)}
-  :{name:defaultName,hasLogo:false,status:'active',until:null,daysLeft:null,blocked:false,payments:[],plan:planOf(null)};
+ // The main workspace has no organization record, so whether it has a logo is kept with the platform settings.
+ const mainLogo='logo:'+defaultTenant;
+ // logoVersion is part of the logo's address in the web app, so a changed logo is never shown from the browser's cache.
+ const summary=async(org:Data|null)=>org?{name:org.name,hasLogo:!!org.hasLogo,logoVersion:org.hasLogo?org.logoAt||org.createdAt:null,email:org.email,phone:org.phone,address:org.address,city:org.city,payments:org.payments||[],plan:planOf(org),setupDue:setupDue(org),...subscriptionState(org)}
+  :{name:defaultName,...await (async()=>{const at=(await raw.list('settings',PLATFORM)).find(x=>x.id===mainLogo)?.logoAt||null;return {hasLogo:!!at,logoVersion:at};})(),status:'active',until:null,daysLeft:null,blocked:false,payments:[],plan:planOf(null)};
 
  app.get('/api/organization',async(_req,res)=>{
   const u=currentUser(),org=await orgOf(u.tenant);
-  const s=summary(org);
+  const s=await summary(org);
   // Only workspace administrators see payment history.
   res.json(u.role==='admin'?s:{...s,payments:undefined,email:undefined,phone:undefined});
  });
@@ -216,13 +219,29 @@ export function registerOrganization(app:Express,raw:Store,defaultTenant:string,
   if(!logo){res.status(404).json({error:'No logo.'});return;}
   res.set('Content-Type',logo.mime).set('Content-Disposition','inline').set('Cache-Control','private, max-age=300').send(Buffer.from(logo.data,'base64'));
  });
+ // Saves what the logo route above serves. Administrators only (no route rule), and always their own workspace.
+ const markLogo=async(tenant:string,at:string|null)=>{
+  if(tenant!==defaultTenant){if(!await raw.update('organizations',PLATFORM,tenant,{hasLogo:!!at,logoAt:at}))fail('Workspace not found.',404);return;}
+  if(!await raw.update('settings',PLATFORM,mainLogo,{logoAt:at}))await raw.add('settings',PLATFORM,{id:mainLogo,logoAt:at});
+ };
+ app.put('/api/organization/logo',async(req,res)=>{
+  const u=currentUser(),b=req.body&&typeof req.body==='object'?req.body:{};
+  const unknown=Object.keys(b).filter(k=>k!=='logo');if(unknown.length)fail(`Unknown fields: ${unknown.join(', ')}.`);
+  const logo=parseLogo(b.logo);if(!logo)fail('Choose a PNG, JPEG or WebP image.');
+  const at=new Date().toISOString(),saved={...logo,updatedAt:at,updatedBy:u.email};
+  if(!await raw.update('logos',PLATFORM,u.tenant,saved))await raw.add('logos',PLATFORM,{id:u.tenant,...saved});
+  await markLogo(u.tenant,at);res.json({hasLogo:true,logoVersion:at});
+ });
+ app.delete('/api/organization/logo',async(_req,res)=>{
+  const {tenant}=currentUser();await markLogo(tenant,null);await raw.remove('logos',PLATFORM,tenant);res.json({hasLogo:false,logoVersion:null});
+ });
  app.post('/api/subscription/payment',async(req,res)=>{
   const u=currentUser(),org=await orgOf(u.tenant);
   if(!org)fail('This workspace is managed by the platform owner and has no subscription.',400);
   if((org.payments||[]).some((p:Data)=>p.status==='pending'))fail('A payment is already waiting for approval.',409);
   const payment={...parsePayment(req.body,await platformSettings(raw)),submittedAt:new Date().toISOString(),submittedBy:u.email};
   const updated=await raw.update('organizations',PLATFORM,org.id,{payments:[...(org.payments||[]),payment]});
-  res.status(201).json(summary(updated));
+  res.status(201).json(await summary(updated));
  });
 
  return {orgOf,summary};

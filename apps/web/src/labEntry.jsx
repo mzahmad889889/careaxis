@@ -30,7 +30,7 @@ export function TemplateFields({title,rows,sex,onValue}){
 }
 
 /** The workspace logo as a data URL for the printed report, or null when there is none (the CareAxis logo is printed then). */
-const logoData=async()=>{try{const r=await fetch('/api/organization/logo',{credentials:'same-origin'});if(!r.ok)return null;const b=await r.blob();return await new Promise(ok=>{const f=new FileReader();f.onload=()=>ok(f.result);f.onerror=()=>ok(null);f.readAsDataURL(b);});}catch{return null;}};
+const logoData=async()=>{try{const r=await fetch('/api/organization/logo',{credentials:'same-origin',cache:'no-cache'});if(!r.ok)return null;const b=await r.blob();return await new Promise(ok=>{const f=new FileReader();f.onload=()=>ok(f.result);f.onerror=()=>ok(null);f.readAsDataURL(b);});}catch{return null;}};
 
 /** Prints an order's report: 'a4' (one page per test or package) or 'slip' (80 mm). */
 export async function printOrderReport({kind,order,patient,doctors,catalog,organizationName,demo}){

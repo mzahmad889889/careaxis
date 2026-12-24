@@ -1,10 +1,10 @@
 import React,{useEffect,useState} from 'react';
-import {api,Icon,PageHeader,money,date} from './ui.jsx';
+import {api,Icon,BrandLogo,orgLogo,PageHeader,money,date} from './ui.jsx';
 import {t} from './i18n.js';
 import {useLoad} from './resources.js';
 import {LoadGate,useDraft,DraftNote,DraftStatus} from './states.jsx';
 import {ChangePasswordDialog} from './UsersPage.jsx';
-import {PaymentFields,paymentPayload,paymentReady} from './SignupPage.jsx';
+import {PaymentFields,paymentPayload,paymentReady,readLogo} from './SignupPage.jsx';
 import {BranchSettings} from './branches.jsx';
 import {moduleNames,planPrice} from './plans.jsx';
 
@@ -68,6 +68,27 @@ function ReportSettings({notify,several}){
  </section>;
 }
 
+/** The clinic's own logo. A chosen file is shown first and only saved with the button. */
+function LogoSettings({organization,onChanged,notify}){
+ // null: nothing chosen, '': remove it, otherwise the new image.
+ const [next,setNext]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const shown=next??orgLogo(organization);
+ const choose=async e=>{const input=e.target,file=input.files?.[0];if(!file)return;setError('');try{setNext(await readLogo(file));}catch(err){setError(err.message);}finally{input.value='';}};
+ const save=async()=>{setBusy(true);setError('');try{await (next?api('organization/logo',{logo:next},'PUT'):api('organization/logo',undefined,'DELETE'));await onChanged();setNext(null);notify(next?t('Logo saved.'):t('Logo removed.'));}catch(err){setError(err.message);}finally{setBusy(false);}};
+ return <section className="card pad settings-section" aria-labelledby="logo-head">
+  <h2 id="logo-head" className="card-title"><Icon name="upload" size={18}/>{t('Clinic logo')}</h2>
+  <p className="muted">{t('Shown in the sidebar and printed on A4 lab reports. Without one, the CareAxis logo is used.')}</p>
+  <div className="logo-picker">
+   <div className="logo-preview">{shown?<img src={shown} alt={t('Logo preview')} onError={()=>{if(next){setNext(null);setError(t('The file could not be read.'));}}}/>:<BrandLogo/>}</div>
+   <div><label className="secondary file-button">{shown?t('Change logo'):t('Upload logo')}<input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={choose}/></label>
+    {shown&&<button type="button" className="ghost" disabled={busy} onClick={()=>{setError('');setNext(organization?.hasLogo?'':null);}}>{t('Remove')}</button>}
+    <small className="hint">{t('PNG, JPEG or WebP, up to 300 KB.')}</small></div>
+  </div>
+  {error&&<div className="error" role="alert">{error}</div>}
+  {next!==null&&<div className="form-actions"><button type="button" className="secondary" disabled={busy} onClick={()=>{setNext(null);setError('');}}>{t('Cancel')}</button><button type="button" className="primary" disabled={busy} onClick={save}>{busy?t('Saving…'):t('Save changes')}</button></div>}
+ </section>;
+}
+
 export default function SettingsPage({me,onMeChanged,notify}){
  const [f,setF]=useState({name:me.name,phone:me.phone||''}),[busy,setBusy]=useState(false),[error,setError]=useState(''),[changing,setChanging]=useState(false);
  const dirty=f.name!==me.name||f.phone!==(me.phone||'');
@@ -95,6 +116,7 @@ export default function SettingsPage({me,onMeChanged,notify}){
     {me.owner?<p className="hint">{t('The owner password is set in the server settings (ADMIN_PASSWORD).')}</p>
     :<><p className="muted">{t('Changing your password signs you out on your other devices.')}</p><div className="form-actions start"><button className="secondary" onClick={()=>setChanging(true)}>{t('Change password')}</button></div></>}
    </section>
+   {me.role==='admin'&&!org?.blocked&&<LogoSettings organization={org} onChanged={onMeChanged} notify={notify}/>}
    {me.role==='admin'&&!org?.blocked&&(me.canAddBranches||me.branches.length>1)&&<BranchSettings me={me} onChanged={onMeChanged} notify={notify}/>}
    {me.role==='admin'&&!org?.blocked&&<ReportSettings notify={notify} several={me.branches.length>1}/>}
    {!hasSubscription&&org?.plan&&me.role==='admin'&&<section className="card pad settings-section" aria-labelledby="plan-head"><h2 id="plan-head" className="card-title">{t('Plan')}</h2><CurrentPlan plan={org.plan}/></section>}

@@ -63,9 +63,9 @@ export function createApp(raw:Store=new MemoryStore(),config:Config={email:'',pa
  const trustProxy=config.trustProxy??0;
  if(!Number.isInteger(trustProxy)||trustProxy<0||trustProxy>5)throw new Error('TRUST_PROXY must be a whole number of proxy hops from 0 to 5.');
  if(trustProxy)app.set('trust proxy',trustProxy);
- // Sign-up carries the logo (up to 300 KB as base64); every other request stays small.
- const smallJson=express.json({limit:'32kb'}),signupJson=express.json({limit:'450kb'});
- app.disable('x-powered-by');app.use((req,res,next)=>(req.path==='/api/signup'?signupJson:smallJson)(req,res,next));
+ // Sign-up and Settings carry the logo (up to 300 KB as base64); every other request stays small.
+ const smallJson=express.json({limit:'32kb'}),logoJson=express.json({limit:'450kb'}),LOGO_PATHS=['/api/signup','/api/organization/logo'];
+ app.disable('x-powered-by');app.use((req,res,next)=>(LOGO_PATHS.includes(req.path)?logoJson:smallJson)(req,res,next));
  app.use((_req,res,next)=>{res.set('X-Content-Type-Options','nosniff');res.set('Cache-Control','no-store');next();});
  app.get('/health',(_req,res)=>{res.json({status:'ok'});});
  app.get('/api/config',(_req,res)=>{res.json({demo:!!config.demo,organizationName});});
@@ -147,7 +147,7 @@ export function createApp(raw:Store=new MemoryStore(),config:Config={email:'',pa
    // Milliseconds left rather than a clock time, so a wrong clock on the computer does not matter.
    sessionEndsIn:Math.max(0,(session?.expiry??0)-Date.now()),draft:{scope:draftKeyOf(u,'scope').toString('hex').slice(0,24),key:draftKeyOf(u,'key').toString('base64')},
    branch:currentBranch(),branches:(await branchList(store,tenant)).map(b=>({...b,mine:mayUse(u,b.id)})),canAddBranches:u.role==='admin'&&mayAddBranches(org),
-   organization:organizations.summary(org)});
+   organization:await organizations.summary(org)});
  });
  // Users edit their own name and phone. Email and role are changed by an administrator.
  app.patch('/api/me',async(req,res)=>{

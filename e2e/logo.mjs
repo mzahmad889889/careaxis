@@ -10,7 +10,7 @@ const signed=async(email,password)=>{const c=new Client();await c.call('login',{
 const ok=(name,c,seen='')=>{count++;if(!c)failed.push(name+' '+JSON.stringify(seen));};
 const context=async client=>{const c=await browser.newContext({viewport:{width:1280,height:800},reducedMotion:'reduce'});c.setDefaultTimeout(9000);if(client)await c.addCookies(cookieFor(client,BASE));return c;};
 // Every logo on the page: it has loaded, is square, and is not squeezed.
-const logos=page=>page.evaluate(()=>[...document.querySelectorAll('img.logo,img.org-logo')].map(i=>({cls:i.className,own:i.src.endsWith('/api/organization/logo'),loaded:i.complete&&i.naturalWidth>0,w:i.offsetWidth,h:i.offsetHeight})));
+const logos=page=>page.evaluate(()=>[...document.querySelectorAll('img.logo,img.org-logo')].map(i=>({cls:i.className,own:i.src.includes('/api/organization/logo?v='),loaded:i.complete&&i.naturalWidth>0,w:i.offsetWidth,h:i.offsetHeight})));
 const visit=async(ctx,url,name,own=false)=>{
  const page=await ctx.newPage();await page.goto(BASE+url);await page.locator('img.logo,img.org-logo').first().waitFor();await page.waitForLoadState('networkidle');
  const l=await logos(page);ok(name,l.length&&l.every(x=>x.loaded&&x.own===own&&x.w===32&&x.h===32),l);
@@ -33,5 +33,20 @@ await page.goto(BASE+'/#lab/orders');await page.locator('#content tr',{hasText:f
 const html=await page.evaluate(()=>window.__printed.map(f=>f.srcdoc||f.contentDocument?.documentElement.outerHTML||'').join());
 ok('A4 report',/<div class="head"><img src="data:image\/svg/.test(html),html.slice(html.indexOf('class="head"'),html.indexOf('class="head"')+120));
 if(shots){await page.setContent(html);await page.setViewportSize({width:800,height:700});await page.screenshot({path:shots+'/a4.png'});}
+// Settings: a chosen file is previewed, saved, shown at once in the sidebar and on the report, then removed again.
+{
+ const c=await context(await signed(OWNER.email,OWNER.password)),p=await c.newPage(),file={name:'logo.png',mimeType:'image/png',buffer:Buffer.from(OWN.split(',')[1],'base64')};
+ await p.goto(BASE+'/#settings');const box=p.locator('section[aria-labelledby=logo-head]'),input=box.locator('input[type=file]'),b=n=>box.getByRole('button',{name:n,exact:true}),side=p.locator('.sidebar-brand img');
+ await box.getByText('Upload logo').waitFor();
+ await input.setInputFiles({...file,name:'x.svg',mimeType:'image/svg+xml'});ok('settings: wrong type',await box.getByText('Choose a PNG, JPEG or WebP image.').isVisible().catch(()=>false)||await box.getByRole('alert').innerText());
+ await input.setInputFiles({...file,buffer:Buffer.from('not an image')});await box.getByText('The file could not be read.').waitFor();ok('settings: broken file cannot be saved',!await b('Save changes').count());
+ await input.setInputFiles(file);await b('Save changes').waitFor();ok('settings: not saved before the button',(await side.getAttribute('class'))==='logo');
+ await b('Cancel').click();ok('settings: cancel',!await b('Save changes').count());
+ await input.setInputFiles(file);await b('Save changes').click();await p.getByText('Logo saved.').waitFor();ok('settings: sidebar changes at once',(await side.getAttribute('class'))==='org-logo'&&await side.evaluate(i=>i.decode().then(()=>true,()=>false)));
+ const first=await side.getAttribute('src');if(shots)await p.screenshot({path:shots+'/settings-logo.png'});
+ await p.waitForTimeout(20);await input.setInputFiles(file);await b('Save changes').click();await p.waitForFunction(s=>document.querySelector('.sidebar-brand img').getAttribute('src')!==s,first);ok('settings: a second change has a new address',true);
+ await b('Remove').click();await b('Save changes').click();await p.getByText('Logo removed.').waitFor();ok('settings: removed',(await side.getAttribute('class'))==='logo');
+ if(shots){await p.setViewportSize({width:320,height:700});await p.evaluate(()=>document.querySelector('#logo-head').scrollIntoView());await p.screenshot({path:shots+'/settings-logo-phone.png'});}
+}
 await browser.close();stopServer();console.log(`${count-failed.length} of ${count} passed`);for(const f of failed)console.log('FAIL',f);
 process.exit(failed.length?1:0);

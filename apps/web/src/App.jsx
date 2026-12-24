@@ -1,5 +1,5 @@
 import React,{Suspense,useCallback,useEffect,useMemo,useState} from 'react';
-import {IconButton,BackButton,api,Icon,BrandLogo,Dialog,Empty,Badge,PageHeader,money,date,stages,todayISO,ageText,CanContext} from './ui.jsx';
+import {IconButton,BackButton,api,Icon,BrandLogo,orgLogo,Dialog,Empty,Badge,PageHeader,money,date,stages,todayISO,ageText,CanContext} from './ui.jsx';
 import NotificationBell from './NotificationBell.jsx';
 import GlobalSearch from './GlobalSearch.jsx';
 import Landing from './Landing.jsx';
@@ -170,14 +170,14 @@ function OrderTable({orders,onOpen,empty}){
   </tr>)}</tbody></table></div>;
 }
 
-function Sidebar({route,go,organizationName,hasLogo,counts,lowStock,onSignOut,onChangePassword,open,can,me}){
+function Sidebar({route,go,organizationName,logo,counts,lowStock,onSignOut,onChangePassword,open,can,me}){
  const nav=NAV.map(n=>n.items?{...n,items:n.items.filter(([,,c])=>canAll(can,c))}:n).filter(n=>!n.items||n.items.length);
  const [expanded,setExpanded]=useState(()=>new Set([groupOf(route)].filter(Boolean)));
  useEffect(()=>{const g=groupOf(route);if(g)setExpanded(s=>s.has(g)?s:new Set([...s,g]));},[route]);
  const toggle=g=>setExpanded(s=>{const n=new Set(s);n.has(g)?n.delete(g):n.add(g);return n;});
  const badge=label=>label==='Laboratory'&&counts.Review>0?<em className="nav-count" aria-label={t('{n} awaiting review',{n:counts.Review})}>{counts.Review}</em>:label==='Pharmacy'&&lowStock>0?<em className="nav-count warn" aria-label={t('{n} low stock',{n:lowStock})}>{lowStock}</em>:null;
  return <aside className={'sidebar'+(open?' open':'')} aria-label={t('Sidebar')}>
-  <div className="sidebar-brand">{hasLogo?<img className="org-logo" src="/api/organization/logo" alt=""/>:<BrandLogo/>}<div><strong>{t('CareAxis')}</strong><span className="organization-name">{organizationName}</span></div></div>
+  <div className="sidebar-brand">{logo?<img className="org-logo" src={logo} alt=""/>:<BrandLogo/>}<div><strong>{t('CareAxis')}</strong><span className="organization-name">{organizationName}</span></div></div>
   <nav aria-label={t('Main navigation')}>{nav.map(n=>{
    if(!n.items)return <button key={n.label} className={'nav-item'+(route===n.route?' active':'')} aria-current={route===n.route?'page':undefined} onClick={()=>go(n.route)}><Icon name={n.icon} size={18}/><span>{t(n.label)}</span></button>;
    const isOpen=expanded.has(n.label),inGroup=groupOf(route)===n.label,id='nav-'+n.label.toLowerCase();
@@ -307,7 +307,7 @@ export default function App(){
  // Pages offered by the top-bar search: the same ones the sidebar shows for this role.
  const searchPages=NAV.flatMap(n=>n.items?n.items.filter(([,,c])=>canAll(has,c)).map(([r,l])=>({route:r,label:l,group:n.label})):[{route:n.route,label:n.label}]);
  return <CanContext.Provider value={can}><div className="shell">
-  <Sidebar route={route} go={go} organizationName={workspaceName} hasLogo={!!me.organization?.hasLogo} counts={counts} lowStock={lowStock.length} onSignOut={askSignOut} onChangePassword={()=>setChangingPassword(true)} open={mobile} can={has} me={me}/>
+  <Sidebar route={route} go={go} organizationName={workspaceName} logo={orgLogo(me.organization)} counts={counts} lowStock={lowStock.length} onSignOut={askSignOut} onChangePassword={()=>setChangingPassword(true)} open={mobile} can={has} me={me}/>
   {mobile&&<button className="scrim" aria-label={t('Close navigation')} onClick={()=>setMobile(false)}/>}
   <div className="main">
    <header className="topbar">
