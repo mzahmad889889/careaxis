@@ -1,6 +1,10 @@
+import brandLogo from './logo.svg';
 import React, {useEffect, useId, useRef, useState} from 'react';
 import {t} from './i18n.js';
 import {nextTab} from './keys.js';
+
+/** The CareAxis logo, shown wherever a clinic's own logo is not. The name always stands beside it, so it is decorative. */
+export const BrandLogo=()=><img className="logo" src={brandLogo} alt=""/>;
 
 const paths={
  dashboard:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',

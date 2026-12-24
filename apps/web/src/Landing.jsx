@@ -1,5 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {api,Icon,money} from './ui.jsx';
+import {api,Icon,BrandLogo,money} from './ui.jsx';
 import {t,plural} from './i18n.js';
 import {CustomHint,ModuleChecks,PlanFeatures,customPrice,recommended} from './plans.jsx';
 
@@ -128,7 +128,7 @@ export default function Landing({lang,onLang,theme,onTheme,onSignIn,onSignUp,dem
   <a className="skip-link" href="#lp-main" onClick={jump('lp-main')}>{t('Skip to content')}</a>
   <header className="lp-header">
    <div className="lp-wrap lp-header-row">
-    <a className="lp-brand" href="#home" onClick={jump('lp-main')}><span className="logo" aria-hidden="true">+</span><strong>CareAxis</strong></a>
+    <a className="lp-brand" href="#home" onClick={jump('lp-main')}><BrandLogo/><strong>CareAxis</strong></a>
     <nav className={'lp-nav'+(menu?' open':'')} aria-label={t('Main navigation')}>{nav.map(([id,l])=><a key={id} href={'#'+id} onClick={jump(id)}>{t(l)}</a>)}<div className="lp-nav-extra"><button className="secondary" onClick={onSignIn}>{t('Sign in')}</button><LangToggle lang={lang} onChange={onLang}/></div></nav>
     <div className="lp-actions">
      <LangToggle lang={lang} onChange={onLang}/>
@@ -221,7 +221,7 @@ export default function Landing({lang,onLang,theme,onTheme,onSignIn,onSignUp,dem
 
   <footer className="lp-footer">
    <div className="lp-wrap lp-footer-row">
-    <span className="lp-brand"><span className="logo" aria-hidden="true">+</span><strong>CareAxis</strong></span>
+    <span className="lp-brand"><BrandLogo/><strong>CareAxis</strong></span>
     <p>{t('Clinic and laboratory management. Results are flagged only against limits your laboratory enters; CareAxis does not provide medical advice.')}</p>
     <span className="muted">© {new Date().getFullYear()} CareAxis</span>
    </div>

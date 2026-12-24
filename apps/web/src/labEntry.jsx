@@ -1,4 +1,5 @@
 import React from 'react';
+import brandLogo from './logo.svg?inline';
 import {api,ageText} from './ui.jsx';
 import {limitsFor,numberOf,printReportA4,printReportSlip} from './labReport.js';
 import {printBranch} from './branch.js';
@@ -28,7 +29,7 @@ export function TemplateFields({title,rows,sex,onValue}){
  </section>;
 }
 
-/** The workspace logo as a data URL for the printed report, or null when there is none. */
+/** The workspace logo as a data URL for the printed report, or null when there is none (the CareAxis logo is printed then). */
 const logoData=async()=>{try{const r=await fetch('/api/organization/logo',{credentials:'same-origin'});if(!r.ok)return null;const b=await r.blob();return await new Promise(ok=>{const f=new FileReader();f.onload=()=>ok(f.result);f.onerror=()=>ok(null);f.readAsDataURL(b);});}catch{return null;}};
 
 /** Prints an order's report: 'a4' (one page per test or package) or 'slip' (80 mm). */
@@ -39,6 +40,6 @@ export async function printOrderReport({kind,order,patient,doctors,catalog,organ
  const collectedOn=ids=>collected.filter(s=>ids.includes(s.testId)).map(s=>s.collectedAt).sort().pop()||order.history.find(h=>h.status==='Collected')?.at;
  // Orders made before templates existed print with the template shown on screen (the catalog's).
  const data={order:{...order,tests:order.tests.map(x=>({...x,template:templateOf(x,catalog)}))},patient:patient?{mrn:patient.mrn,sex:patient.sex,ageText:ageText(patient)}:null,doctorName:doctors.find(d=>d.id===patient?.doctorId)?.name,organization:organizationName,branch:place,demo,settings};
- if(kind==='a4')printReportA4({...data,collectedOn,logo:await logoData()});
+ if(kind==='a4')printReportA4({...data,collectedOn,logo:await logoData()||brandLogo});
  else printReportSlip({...data,sampleIds:collected.length?collected.map(s=>s.id):order.sampleLabel?[order.sampleLabel]:[]});
 }

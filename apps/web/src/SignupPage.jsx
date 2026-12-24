@@ -1,5 +1,5 @@
 import React,{useEffect,useState} from 'react';
-import {api,Icon,money} from './ui.jsx';
+import {api,Icon,BrandLogo,money} from './ui.jsx';
 import {t,plural} from './i18n.js';
 import {useLoad} from './resources.js';
 import {LoadGate,ConnectionBanner} from './states.jsx';
@@ -59,7 +59,7 @@ export default function SignupPage({onDone,onCancel,plan:chosen}){
  return <main className="login">
   <ConnectionBanner/>
   <div className="login-card signup-card">
-   <div className="login-brand"><span className="logo" aria-hidden="true">+</span><div><strong>CareAxis</strong><span>{t('Create your clinic workspace')}</span></div></div>
+   <div className="login-brand"><BrandLogo/><div><strong>CareAxis</strong><span>{t('Create your clinic workspace')}</span></div></div>
    <ol className="steps" aria-label={t('Sign-up steps')}>{STEPS.map((s,i)=><li key={s} className={i===step?'current':i<step?'done':''} aria-current={i===step?'step':undefined}><span>{i<step?<Icon name="check" size={14}/>:i+1}</span>{t(s)}</li>)}</ol>
    {step===0&&<form className="form" onSubmit={next}>
     <h1>{t('Business details')}</h1>

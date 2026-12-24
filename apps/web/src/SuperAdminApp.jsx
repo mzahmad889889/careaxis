@@ -1,5 +1,5 @@
 import React,{useCallback,useEffect,useState} from 'react';
-import {api,Icon} from './ui.jsx';
+import {api,Icon,BrandLogo} from './ui.jsx';
 import {t} from './i18n.js';
 import {useLoad} from './resources.js';
 import {LoadGate,ErrorState,ConnectionBanner} from './states.jsx';
@@ -26,7 +26,7 @@ function SignIn({onSignedIn,LangToggle,lang,onLang}){
  return <main className="login">
   <div className="login-card sa-card">
    <div className="login-lang"><a className="link small-link" href="#home">{t('← Home')}</a><LangToggle lang={lang} onChange={onLang}/></div>
-   <div className="login-brand"><span className="logo sa-logo" aria-hidden="true"><Icon name="shield" size={18}/></span><div><strong>CareAxis</strong><span>{t('Super admin console')}</span></div></div>
+   <div className="login-brand"><BrandLogo/><div><strong>CareAxis</strong><span>{t('Super admin console')}</span></div></div>
    {stage==='password'&&<form className="form" onSubmit={password}>
     <h1>{t('Super admin sign-in')}</h1>
     <label>{t('Email')}<input name="email" type="email" required autoComplete="username" autoFocus/></label>
@@ -83,13 +83,13 @@ export default function SuperAdminApp({LangToggle,lang,onLang,theme,onTheme}){
  useEffect(()=>{const fn=()=>{if(state==='in')check();};window.addEventListener('careaxis:session-expired',fn);return()=>window.removeEventListener('careaxis:session-expired',fn);},[state,check]);
  const notify=useCallback(m=>setToast(m),[]);
  const signOut=async()=>{try{await api('superadmin/logout',{});}catch{/* already signed out */}setState('out');};
- if(state==='checking')return <div className="boot-screen" role="status"><span className="logo" aria-hidden="true">+</span><p>{t('Loading…')}</p></div>;
+ if(state==='checking')return <div className="boot-screen" role="status"><BrandLogo/><p>{t('Loading…')}</p></div>;
  if(state==='failed')return <main className="login"><div className="login-card"><ErrorState title={t('The console could not be opened')} error={error} onRetry={()=>{setState('checking');check();}}/></div></main>;
  if(state==='out')return <SignIn onSignedIn={()=>{setState('in');setTab('overview');}} LangToggle={LangToggle} lang={lang} onLang={onLang}/>;
  const tabs=[['overview','Overview','dashboard'],['clinics','Clinics','users'],['users','All users','user'],['settings','Plans and sign-up','wallet']];
  return <div className="sa-shell">
   <header className="sa-top">
-   <div className="sa-brand"><span className="logo sa-logo" aria-hidden="true"><Icon name="shield" size={16}/></span><strong>CareAxis</strong><span className="badge badge-warning">{t('Super admin')}</span></div>
+   <div className="sa-brand"><BrandLogo/><strong>CareAxis</strong><span className="badge badge-warning">{t('Super admin')}</span></div>
    <nav className="sa-tabs" aria-label={t('Super admin sections')}>{tabs.map(([k,l,i])=><button key={k} className={tab===k?'active':''} aria-current={tab===k?'page':undefined} onClick={()=>setTab(k)}><Icon name={i} size={16}/>{t(l)}</button>)}</nav>
    <div className="sa-actions"><LangToggle lang={lang} onChange={onLang}/><button className="ghost icon" onClick={onTheme} aria-label={t('Theme: {name}. Change theme',{name:t(theme==='dark'?'Dark':theme==='light'?'Light':'System')})}><Icon name={theme==='dark'?'moon':theme==='light'?'sun':'monitor'} size={18}/></button><button className="secondary" onClick={signOut}><Icon name="logout" size={16}/>{t('Sign out')}</button></div>
   </header>

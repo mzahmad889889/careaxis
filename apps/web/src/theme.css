@@ -96,7 +96,7 @@ input[type=file]{padding:6px;background:var(--surface-2)}
 
 /* Shell */
 .shell{min-height:100vh}
-.logo{display:inline-grid;place-items:center;width:32px;height:32px;border-radius:8px;background:var(--primary);color:#fff;font-weight:700;font-size:20px;line-height:1;flex:none}
+.logo{display:block;width:32px;height:32px;flex:none}
 .sidebar{position:fixed;inset-block:0;inset-inline-start:0;width:var(--sidebar);background:var(--surface);border-inline-end:1px solid var(--border);display:flex;flex-direction:column;z-index:40}
 .sidebar-brand{display:flex;align-items:center;gap:10px;height:var(--topbar);padding:0 16px;border-bottom:1px solid var(--border)}
 .sidebar-brand>div{display:flex;flex-direction:column;min-width:0}
@@ -967,7 +967,6 @@ textarea{width:100%;resize:vertical}
 
 /* Super admin console */
 .sa-card{width:min(480px,100%)}
-.sa-logo{background:#1e293b}
 .sa-steps{margin:0;padding-inline-start:20px;display:flex;flex-direction:column;gap:10px;color:var(--text-2);line-height:1.55}
 .sa-secret{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 4px}
 .sa-secret code{font-size:15px;letter-spacing:.08em;padding:6px 10px;background:var(--surface-3);border:1px solid var(--border);border-radius:var(--radius-sm);word-break:break-all;direction:ltr}

@@ -1,5 +1,5 @@
 import React,{Suspense,useCallback,useEffect,useMemo,useState} from 'react';
-import {IconButton,api,Icon,Dialog,Empty,Badge,PageHeader,money,date,stages,todayISO,ageText,CanContext} from './ui.jsx';
+import {IconButton,api,Icon,BrandLogo,Dialog,Empty,Badge,PageHeader,money,date,stages,todayISO,ageText,CanContext} from './ui.jsx';
 import NotificationBell from './NotificationBell.jsx';
 import GlobalSearch from './GlobalSearch.jsx';
 import Landing from './Landing.jsx';
@@ -64,7 +64,7 @@ function Login({demo,organizationName,onLogin,notice,lang,onLang,onSignup,onHome
  return <main className="login">
   <div className="login-card">
    <div className="login-lang"><button type="button" className="link small-link" onClick={onHome}>{t('← Home')}</button><LangToggle lang={lang} onChange={onLang}/></div>
-   <div className="login-brand"><span className="logo" aria-hidden="true">+</span><div><strong>{t('CareAxis')}</strong><span>{organizationName}</span></div></div>
+   <div className="login-brand"><BrandLogo/><div><strong>{t('CareAxis')}</strong><span>{organizationName}</span></div></div>
    <h1>{t('Sign in')}</h1>
    {notice&&<div role="status" className="callout">{notice}</div>}
    <form className="form" onSubmit={e=>{e.preventDefault();signIn(Object.fromEntries(new FormData(e.currentTarget)));}}>
@@ -177,7 +177,7 @@ function Sidebar({route,go,organizationName,hasLogo,counts,lowStock,onSignOut,on
  const toggle=g=>setExpanded(s=>{const n=new Set(s);n.has(g)?n.delete(g):n.add(g);return n;});
  const badge=label=>label==='Laboratory'&&counts.Review>0?<em className="nav-count" aria-label={t('{n} awaiting review',{n:counts.Review})}>{counts.Review}</em>:label==='Pharmacy'&&lowStock>0?<em className="nav-count warn" aria-label={t('{n} low stock',{n:lowStock})}>{lowStock}</em>:null;
  return <aside className={'sidebar'+(open?' open':'')} aria-label={t('Sidebar')}>
-  <div className="sidebar-brand">{hasLogo?<img className="org-logo" src="/api/organization/logo" alt=""/>:<span className="logo" aria-hidden="true">+</span>}<div><strong>{t('CareAxis')}</strong><span className="organization-name">{organizationName}</span></div></div>
+  <div className="sidebar-brand">{hasLogo?<img className="org-logo" src="/api/organization/logo" alt=""/>:<BrandLogo/>}<div><strong>{t('CareAxis')}</strong><span className="organization-name">{organizationName}</span></div></div>
   <nav aria-label={t('Main navigation')}>{nav.map(n=>{
    if(!n.items)return <button key={n.label} className={'nav-item'+(route===n.route?' active':'')} aria-current={route===n.route?'page':undefined} onClick={()=>go(n.route)}><Icon name={n.icon} size={18}/><span>{t(n.label)}</span></button>;
    const isOpen=expanded.has(n.label),inGroup=groupOf(route)===n.label,id='nav-'+n.label.toLowerCase();
@@ -254,7 +254,7 @@ export default function App(){
  const chooseBranch=id=>{if(id===me.branch)return;hasActiveDraft()?setNextBranch(id):switchBranch(id);};
  const reloadDoctors=()=>{if(can('doctors.view'))resources.load('doctors');};
 
- const bootScreen=<div className="boot-screen" role="status"><span className="logo" aria-hidden="true">+</span><p>{t('Loading CareAxis…')}</p></div>;
+ const bootScreen=<div className="boot-screen" role="status"><BrandLogo/><p>{t('Loading CareAxis…')}</p></div>;
  const whole=body=><ErrorBoundary><Suspense fallback={bootScreen}>{body}</Suspense></ErrorBoundary>;
  if(superView)return whole(<SuperAdminApp lang={lang} onLang={changeLang} theme={theme} onTheme={cycleTheme} LangToggle={LangToggle}/>);
  if(boot)return bootScreen;
