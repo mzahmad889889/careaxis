@@ -919,6 +919,7 @@ export default {
  "Do I need to install anything?":"کیا مجھے کچھ انسٹال کرنا ہوگا؟",
  "No. CareAxis runs in the browser on a computer, tablet or phone. If you prefer, there is also a desktop app for Windows and Mac.":"نہیں۔ CareAxis کمپیوٹر، ٹیبلٹ یا فون کے براؤزر میں چلتا ہے۔ اگر آپ چاہیں تو Windows اور Mac کے لیے ڈیسک ٹاپ ایپ بھی موجود ہے۔",
  "Desktop app":"ڈیسک ٹاپ ایپ",
+ "Download the desktop app":"ڈیسک ٹاپ ایپ ڈاؤن لوڈ کریں",
  "CareAxis on your desktop":"CareAxis آپ کے ڈیسک ٹاپ پر",
  "Open CareAxis from its own icon, in its own window. It uses the same account and records, and needs the internet.":"CareAxis کو اس کے اپنے آئیکن سے، اپنی ونڈو میں کھولیں۔ اکاؤنٹ اور ریکارڈ وہی رہتے ہیں، اور انٹرنیٹ ضروری ہے۔",
  "Download for Windows":"Windows کے لیے ڈاؤن لوڈ کریں",

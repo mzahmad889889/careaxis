@@ -655,6 +655,13 @@ textarea{width:100%;resize:vertical}
 }
 @media(max-width:600px){.topbar-right .badge{display:none}.topbar-right{gap:4px}}
 
+/* Desktop app: in the header on wide screens, always in the left panel */
+.sidebar-app{padding:8px 10px;border-top:1px solid var(--border)}
+.sidebar-app .nav-item{width:100%}
+@media(max-width:1360px){.get-app span{display:none}}
+@media(max-width:1600px){.branch-switch~.get-app span{display:none}}
+@media(max-width:900px){.get-app{display:none}}
+
 /* Branches */
 .branch-totals{margin-block:16px}
 @media(max-width:1360px){.branch-switch~.topbar-date{display:none}}

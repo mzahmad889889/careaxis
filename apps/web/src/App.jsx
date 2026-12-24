@@ -8,6 +8,7 @@ import {useResources,isReady,isFailed} from './resources.js';
 import {Gate,ConnectionBanner,SessionWarning,SearchField,NoMatch,ErrorBoundary,Skeleton,useDraft,DraftNote,DraftStatus} from './states.jsx';
 import {openDrafts,sessionEnded,signedOut,drafts,hasActiveDraft,branchChanged} from './drafts.js';
 import {ALL,MAIN,setActiveBranch,setBranches} from './branch.js';
+import {DesktopDialog,inDesktopApp} from './desktop.jsx';
 import {BranchSwitch,BranchTag,ChooseBranch} from './branches.jsx';
 
 // Each page's code is downloaded when first needed. After sign-in the rest is fetched in the background,
@@ -170,7 +171,7 @@ function OrderTable({orders,onOpen,empty}){
   </tr>)}</tbody></table></div>;
 }
 
-function Sidebar({route,go,organizationName,logo,counts,lowStock,onSignOut,onChangePassword,open,can,me}){
+function Sidebar({route,go,organizationName,logo,counts,lowStock,onSignOut,onChangePassword,onDesktop,open,can,me}){
  const nav=NAV.map(n=>n.items?{...n,items:n.items.filter(([,,c])=>canAll(can,c))}:n).filter(n=>!n.items||n.items.length);
  const [expanded,setExpanded]=useState(()=>new Set([groupOf(route)].filter(Boolean)));
  useEffect(()=>{const g=groupOf(route);if(g)setExpanded(s=>s.has(g)?s:new Set([...s,g]));},[route]);
@@ -186,6 +187,7 @@ function Sidebar({route,go,organizationName,logo,counts,lowStock,onSignOut,onCha
     {isOpen&&<div className="nav-sub" id={id}>{n.items.map(([r,l])=><button key={r} className={'nav-subitem'+(route===r?' active':'')} aria-current={route===r?'page':undefined} onClick={()=>go(r)}>{t(l)}</button>)}</div>}
    </div>;
   })}</nav>
+  {!inDesktopApp&&<div className="sidebar-app"><button className="nav-item" aria-haspopup="dialog" title={t('Download the desktop app')} onClick={onDesktop}><Icon name="download" size={18}/><span>{t('Desktop app')}</span></button></div>}
   <div className="sidebar-user"><span className="avatar" aria-hidden="true">{initials(me.name)||'U'}</span><div><strong>{me.name}</strong><span>{t(me.roleLabel)}{!me.owner&&<> · <button className="link small-link" onClick={onChangePassword}>{t('Change password')}</button></>}</span></div><button className="ghost icon" onClick={onSignOut} aria-label={t('Sign out')} title={t('Sign out')}><Icon name="logout" size={18}/></button></div>
  </aside>;
 }
@@ -200,7 +202,7 @@ export default function App(){
  const loadMe=async()=>{const {draft,sessionEndsIn,...user}=await api('me');setBranches(user.branches,user.branch);await openDrafts(draft);setEndsAt(sessionEndsIn?Date.now()+sessionEndsIn:0);return user;};
  const gate=(need,also,children,options)=><Gate need={need} also={also} lists={lists} retry={resources.load} {...options}>{children}</Gate>;
  const [error,setError]=useState(''),[orderForm,setOrderForm]=useState(null),[search,setSearch]=useState(''),[filter,setFilter]=useState('All'),[doctorFilter,setDoctorFilter]=useState(''),[showArchived,setShowArchived]=useState(false);
- const [detail,setDetail]=useState(null),[detailTab,setDetailTab]=useState(null),[assigning,setAssigning]=useState(null),[removing,setRemoving]=useState(null),[salePatient,setSalePatient]=useState(''),[changingPassword,setChangingPassword]=useState(false),[saleSuggestion,setSaleSuggestion]=useState(null),[lang,setLang]=useState(getLang()),[theme,setTheme]=useState(getTheme()),[suggestKey,setSuggestKey]=useState(0),[toast,setToast]=useState(''),[mobile,setMobile]=useState(false);
+ const [detail,setDetail]=useState(null),[detailTab,setDetailTab]=useState(null),[assigning,setAssigning]=useState(null),[removing,setRemoving]=useState(null),[salePatient,setSalePatient]=useState(''),[changingPassword,setChangingPassword]=useState(false),[desktopOpen,setDesktopOpen]=useState(false),[saleSuggestion,setSaleSuggestion]=useState(null),[lang,setLang]=useState(getLang()),[theme,setTheme]=useState(getTheme()),[suggestKey,setSuggestKey]=useState(0),[toast,setToast]=useState(''),[mobile,setMobile]=useState(false);
  const has=useCallback(cap=>!!me?.capabilities?.includes(cap),[me]),every=me?.branch===ALL;
  const can=useCallback(cap=>has(cap)&&!(every&&ONE_BRANCH_CAPS.includes(cap)),[has,every]);
  // The super admin console has its own link (#superadmin) and sign-in, separate from clinic accounts.
@@ -307,7 +309,7 @@ export default function App(){
  // Pages offered by the top-bar search: the same ones the sidebar shows for this role.
  const searchPages=NAV.flatMap(n=>n.items?n.items.filter(([,,c])=>canAll(has,c)).map(([r,l])=>({route:r,label:l,group:n.label})):[{route:n.route,label:n.label}]);
  return <CanContext.Provider value={can}><div className="shell">
-  <Sidebar route={route} go={go} organizationName={workspaceName} logo={orgLogo(me.organization)} counts={counts} lowStock={lowStock.length} onSignOut={askSignOut} onChangePassword={()=>setChangingPassword(true)} open={mobile} can={has} me={me}/>
+  <Sidebar route={route} go={go} organizationName={workspaceName} logo={orgLogo(me.organization)} counts={counts} lowStock={lowStock.length} onSignOut={askSignOut} onChangePassword={()=>setChangingPassword(true)} onDesktop={()=>{setMobile(false);setDesktopOpen(true);}} open={mobile} can={has} me={me}/>
   {mobile&&<button className="scrim" aria-label={t('Close navigation')} onClick={()=>setMobile(false)}/>}
   <div className="main">
    <header className="topbar">
@@ -322,6 +324,7 @@ export default function App(){
      <LangToggle lang={lang} onChange={changeLang}/>
      <button className="ghost icon" onClick={cycleTheme} title={t(theme==='dark'?'Dark theme':theme==='light'?'Light theme':'System theme')} aria-label={t('Theme: {name}. Change theme',{name:t(theme==='dark'?'Dark':theme==='light'?'Light':'System')})}><Icon name={theme==='dark'?'moon':theme==='light'?'sun':'monitor'} size={18}/></button>
      <NotificationBell onOpen={openNotification}/>
+     {!inDesktopApp&&<button className="secondary get-app" aria-haspopup="dialog" title={t('Download the desktop app')} aria-label={t('Download the desktop app')} onClick={()=>setDesktopOpen(true)}><Icon name="download" size={16}/><span>{t('Desktop app')}</span></button>}
      <button className="secondary signout" onClick={askSignOut}><Icon name="logout" size={16}/><span>{t('Sign out')}</span></button>
     </div>
    </header>
@@ -440,6 +443,7 @@ export default function App(){
   {!blocked&&orderForm&&(!['patients','catalog','packages'].every(k=>isReady(lists[k]))?<Dialog title={t('New lab order')} onClose={()=>setOrderForm(null)} wide>{gate(['patients','catalog','packages'],[],null,{card:false})}</Dialog>:<OrderForm notice={gate(['patients','catalog','packages'],[],null)} packages={packages} presetPatient={orderForm.presetPatient} presetTests={orderForm.presetTests} suggestion={orderForm.suggestion} patients={activePatients} catalog={catalog} onClose={()=>setOrderForm(null)} onSaved={data=>{setOrders(o=>[...o,data]);if(orderForm.suggestion){setSuggestKey(k=>k+1);orderForm.onDone?.();}setOrderForm(null);if(route!=='lab/orders')go('lab/orders');setDetailTab(null);setDetail(data);notify(t('Lab order created. Ready for sample collection.'));}}/>)}
   {!blocked&&assigning&&<AssignDoctorDialog patient={assigning} doctors={doctors} onClose={()=>setAssigning(null)} onSaved={p=>{setAssigning(null);upsert(setPatients)(p);notify(p.doctorId?t('{name} assigned to {doctor}.',{name:p.name,doctor:doctorName(p.doctorId)}):t('Doctor removed from {name}.',{name:p.name}));}}/>}
   {!blocked&&removing&&<RemovePatientDialog patient={removing} orderCount={orders.filter(o=>o.patientId===removing.id).length} onClose={()=>setRemoving(null)} onDeleted={()=>{setPatients(ps=>ps.filter(x=>x.id!==removing.id));notify(t('{name} deleted.',{name:removing.name}));setRemoving(null);}} onArchived={p=>{upsert(setPatients)(p);notify(t('{name} archived.',{name:p.name}));setRemoving(null);}}/>}
+  {desktopOpen&&<DesktopDialog onClose={()=>setDesktopOpen(false)}/>}
   {changingPassword&&<ChangePasswordDialog onClose={()=>setChangingPassword(false)} onSaved={()=>{setChangingPassword(false);notify(t('Password changed.'));}}/>}
   {slipFor&&<VisitSlipDialog patient={slipFor} doctors={doctors} organization={workspaceName} notify={notify} onClose={()=>setSlipFor(null)}/>}
   {/* Result fields and reference values come from the test list, so results are never entered without it. */}
